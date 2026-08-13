@@ -1,4 +1,11 @@
 package com.jvjhs.erp.auth.application.dto;
 
-public record LoginRequest(String username, String password) {
+import jakarta.validation.constraints.NotBlank;
+
+public record LoginRequest(
+        @NotBlank(message = "User Name is required")
+        String username,
+
+        @NotBlank(message = "Password is required")
+        String password) {
 }
