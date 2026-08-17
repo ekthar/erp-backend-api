@@ -11,6 +11,8 @@ public interface UserRepository {
 
     Optional<User> findByUsername(String username);
 
+    Optional<User> findByEmail(String email);
+
     List<String> findRoleCodesByUserId(Long userId);
 
     User save(User user);

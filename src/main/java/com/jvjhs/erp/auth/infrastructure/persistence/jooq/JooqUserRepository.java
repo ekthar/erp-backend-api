@@ -34,7 +34,9 @@ public class JooqUserRepository implements UserRepository {
                         r.get("display_name", String.class),
                         r.get("is_active", Boolean.class),
                         r.get("created_at", OffsetDateTime.class),
-                        r.get("updated_at", OffsetDateTime.class)
+                        r.get("updated_at", OffsetDateTime.class),
+                        r.get("email", String.class),
+                        r.get("phone_number", String.class)
                 ));
     }
 
@@ -51,7 +53,28 @@ public class JooqUserRepository implements UserRepository {
                         r.get("display_name", String.class),
                         r.get("is_active", Boolean.class),
                         r.get("created_at", OffsetDateTime.class),
-                        r.get("updated_at", OffsetDateTime.class)
+                        r.get("updated_at", OffsetDateTime.class),
+                        r.get("email", String.class),
+                        r.get("phone_number", String.class)
+                ));
+    }
+
+    @Override
+    public Optional<User> findByEmail(String email) {
+        return dsl.selectFrom(table("users"))
+                .where(field("email", String.class).eq(email))
+                .fetchOptional()
+                .map(r -> new User(
+                        r.get("id", Long.class),
+                        r.get("organization_id", Long.class),
+                        r.get("username", String.class),
+                        r.get("password_hash", String.class),
+                        r.get("display_name", String.class),
+                        r.get("is_active", Boolean.class),
+                        r.get("created_at", OffsetDateTime.class),
+                        r.get("updated_at", OffsetDateTime.class),
+                        r.get("email", String.class),
+                        r.get("phone_number", String.class)
                 ));
     }
 
@@ -87,7 +110,9 @@ public class JooqUserRepository implements UserRepository {
                     user.getDisplayName(),
                     user.isActive(),
                     user.getCreatedAt(),
-                    user.getUpdatedAt()
+                    user.getUpdatedAt(),
+                    user.getEmail(),
+                    user.getPhoneNumber()
             );
         } else {
             dsl.update(table("users"))

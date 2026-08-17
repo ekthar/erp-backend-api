@@ -25,13 +25,15 @@ public class EndpointPermissionRegistrar implements CommandLineRunner {
 
     private final RequestMappingHandlerMapping handlerMapping;
     private final DSLContext dsl;
-
+    private final UserPermissionCacheService userPermissionCacheService;
     @Value("${app.permissions.auto-sync.enabled:true}")
     private boolean autoSyncEnabled;
 
-    public EndpointPermissionRegistrar(@Qualifier("requestMappingHandlerMapping") RequestMappingHandlerMapping handlerMapping, DSLContext dsl) {
+    public EndpointPermissionRegistrar(@Qualifier("requestMappingHandlerMapping") RequestMappingHandlerMapping handlerMapping,
+                                       DSLContext dsl, UserPermissionCacheService userPermissionCacheService) {
         this.handlerMapping = handlerMapping;
         this.dsl = dsl;
+        this.userPermissionCacheService = userPermissionCacheService;
     }
 
     @Override
