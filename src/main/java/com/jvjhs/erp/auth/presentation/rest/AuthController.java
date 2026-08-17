@@ -8,8 +8,11 @@ import com.jvjhs.erp.shared.infrastructure.security.CurrentUserContext;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import jakarta.servlet.http.HttpServletRequest;
+
+import java.util.HashMap;
 import java.util.Map;
 
 @RestController
@@ -50,17 +53,19 @@ public class AuthController {
     }
 
     // Admin endpoint to forcefully invalidate all sessions for a specific user
+    @PreAuthorize("hasAuthority('auth:force-logout')")
     @PostMapping("/force-logout/{userId}")
     public ResponseEntity<Map<String, String>> forceLogoutUser(@PathVariable Long userId) {
         authService.forceLogoutUser(userId);
         return ResponseEntity.ok(Map.of("message", "User sessions revoked successfully"));
     }
 
+    @PreAuthorize("hasAuthority('auth:me')")
     @GetMapping("/me")
     public ResponseEntity<Map<String, Object>> getCurrentUserInfo() {
-        return ResponseEntity.ok(Map.of(
-                "userId", CurrentUserContext.getCurrentUserId().orElse(null),
-                "organizationId", CurrentUserContext.getCurrentOrganizationId().orElse(null)
-        ));
+        Map<String, Object> response = new HashMap<>();
+        response.put("userId", CurrentUserContext.getCurrentUserId().orElse(null));
+        response.put("organizationId", CurrentUserContext.getCurrentOrganizationId().orElse(null));
+        return ResponseEntity.ok(response);
     }
 }

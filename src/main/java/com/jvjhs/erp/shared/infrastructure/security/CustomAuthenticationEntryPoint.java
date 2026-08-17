@@ -31,8 +31,10 @@ public class CustomAuthenticationEntryPoint implements AuthenticationEntryPoint 
         ApiErrorResponse error = ApiErrorResponse.of(
                 HttpStatus.UNAUTHORIZED.value(),
                 HttpStatus.UNAUTHORIZED.getReasonPhrase(),
-                "Full authentication is required to access this resource.",
+//                "Full authentication is required to access this resource.",
+                authException.getMessage(),
                 request.getRequestURI()
+
         );
 
         mapper.writeValue(response.getOutputStream(), error);

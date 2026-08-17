@@ -6,10 +6,12 @@ import com.jvjhs.erp.auth.domain.model.User;
 import com.jvjhs.erp.auth.domain.repository.UserRepository;
 import com.jvjhs.erp.shared.infrastructure.security.JwtTokenService;
 import org.jooq.DSLContext;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.jvjhs.erp.auth.domain.repository.PermissionRepository;
 
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -25,15 +27,19 @@ public class AuthenticationApplicationService {
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenService jwtTokenService;
     private final DSLContext dsl;
+    private final PermissionRepository permissionRepository;
 
     public AuthenticationApplicationService(UserRepository userRepository,
                                             PasswordEncoder passwordEncoder,
                                             JwtTokenService jwtTokenService,
+                                            PermissionRepository permissionRepository,
                                             DSLContext dsl) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtTokenService = jwtTokenService;
         this.dsl = dsl;
+        this.permissionRepository = permissionRepository;
+
     }
 
     @Transactional
@@ -50,13 +56,15 @@ public class AuthenticationApplicationService {
         }
 
         List<String> roles = userRepository.findRoleCodesByUserId(user.getId());
+        List<String> permissions = permissionRepository.findPermissionCodesByUserId(user.getId());
 
         // 1. Generate short-lived Access Token (15 mins - configured in application.properties)
         String accessToken = jwtTokenService.generateAccessToken(
                 user.getId(),
                 user.getOrganizationId(),
                 user.getUsername(),
-                roles
+                roles,
+                permissions
         );
 
         // 2. Generate opaque Refresh Token (UUID string)
@@ -123,12 +131,14 @@ public class AuthenticationApplicationService {
         }
 
         List<String> roles = userRepository.findRoleCodesByUserId(user.getId());
+        List<String> permissions = permissionRepository.findPermissionCodesByUserId(user.getId());
 
         String newAccessToken = jwtTokenService.generateAccessToken(
                 user.getId(),
                 user.getOrganizationId(),
                 user.getUsername(),
-                roles
+                roles,
+                permissions
         );
 
         return AuthTokenResponse.of(newAccessToken, refreshToken, jwtTokenService.getExpirationInSeconds());

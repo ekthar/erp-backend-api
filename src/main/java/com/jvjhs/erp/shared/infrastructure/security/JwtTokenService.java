@@ -18,10 +18,10 @@ public class JwtTokenService {
     private final SecretKey key;
     private final long expirationInMs;
 
-    public JwtTokenService(
-            @Value("${jwt.secret:401b657120db07d4f4a2d1d115201740d12e624d7756f70a1e3e7f2238478d10}") String secret,
+    public JwtTokenService(@Value("${jwt.secret:401b657120db07d4f4a2d1d115201740d12e624d7756f70a1e3e7f2238478d10}") String secret,
             @Value("${jwt.expiration-ms:86400000}") long expirationInMs) {
-
+        System.out.println("SECRET:"+secret);
+        System.out.println("EXPIRATION:"+expirationInMs);
         // Ensure key length is at least 32 bytes (256 bits) to prevent JJWT WeakKeyException
         String safeSecret = secret;
         if (safeSecret.length() < 32) {
@@ -32,7 +32,7 @@ public class JwtTokenService {
         this.expirationInMs = expirationInMs;
     }
 
-    public String generateAccessToken(Long userId, Long organizationId, String username, List<String> roles) {
+    public String generateAccessToken(Long userId, Long organizationId, String username, List<String> roles, List<String> permission) {
         Date now = new Date();
         Date expiryDate = new Date(now.getTime() + expirationInMs);
 
@@ -41,6 +41,7 @@ public class JwtTokenService {
                 .claim("userId", userId)
                 .claim("organizationId", organizationId)
                 .claim("roles", roles)
+//                .claim("permissions", permission)
                 .issuedAt(now)
                 .expiration(expiryDate)
                 .signWith(key)
@@ -48,12 +49,15 @@ public class JwtTokenService {
     }
 
     public boolean validateToken(String token) {
-        try {
-            Jwts.parser().verifyWith(key).build().parseSignedClaims(token);
-            return true;
-        } catch (JwtException | IllegalArgumentException e) {
-            return false;
-        }
+//        try {
+//            Jwts.parser().verifyWith(key).build().parseSignedClaims(token);
+//            return true;
+//        } catch (JwtException | IllegalArgumentException e) {
+//            System.out.println(e.getMessage());
+//            return false;
+//        }
+        Jwts.parser().verifyWith(key).build().parseSignedClaims(token);
+        return true;
     }
 
     public Claims extractAllClaims(String token) {

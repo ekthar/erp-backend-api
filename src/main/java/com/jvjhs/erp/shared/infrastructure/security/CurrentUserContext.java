@@ -1,26 +1,26 @@
 package com.jvjhs.erp.shared.infrastructure.security;
 
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 import java.util.Optional;
 
-public final class CurrentUserContext {
+public class CurrentUserContext {
+    private static final ThreadLocal<Long> CURRENT_USER_ID = new ThreadLocal<>();
+    private static final ThreadLocal<Long> CURRENT_ORG_ID = new ThreadLocal<>();
 
-    private CurrentUserContext() {}
+    public static void set(Long userId, Long orgId) {
+        CURRENT_USER_ID.set(userId);
+        CURRENT_ORG_ID.set(orgId);
+    }
 
     public static Optional<Long> getCurrentUserId() {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth != null && auth.getPrincipal() instanceof AuthenticatedUser user) {
-            return Optional.of(user.getUserId());
-        }
-        return Optional.empty();
+        return Optional.ofNullable(CURRENT_USER_ID.get());
     }
 
     public static Optional<Long> getCurrentOrganizationId() {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth != null && auth.getPrincipal() instanceof AuthenticatedUser user) {
-            return Optional.of(user.getOrganizationId());
-        }
-        return Optional.empty();
+        return Optional.ofNullable(CURRENT_ORG_ID.get());
+    }
+
+    public static void clear() {
+        CURRENT_USER_ID.remove();
+        CURRENT_ORG_ID.remove();
     }
 }

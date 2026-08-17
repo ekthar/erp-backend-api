@@ -1,6 +1,7 @@
 package com.jvjhs.erp.auth.presentation.rest;
 
 import com.jvjhs.erp.shared.application.dto.ApiErrorResponse;
+import io.jsonwebtoken.ExpiredJwtException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -64,6 +65,9 @@ public class AuthExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiErrorResponse> handleGenericException(Exception ex, HttpServletRequest request) {
+        System.out.println(ex instanceof ExpiredJwtException);
+        System.out.println(ex.getStackTrace());
+        System.out.println(ex.getMessage());
         ApiErrorResponse response = ApiErrorResponse.of(
                 HttpStatus.INTERNAL_SERVER_ERROR.value(),
                 HttpStatus.INTERNAL_SERVER_ERROR.getReasonPhrase(),
@@ -88,5 +92,20 @@ public class AuthExceptionHandler {
         response.put("errors", errors); // Will contain: {"username": "User Name is required"}
 
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(response);
+    }
+
+    @ExceptionHandler({IllegalArgumentException.class, ExpiredJwtException.class})
+    public ResponseEntity<ApiErrorResponse> handleUnauthorizedExceptions(Exception ex, HttpServletRequest request) {
+        String message = (ex instanceof ExpiredJwtException)
+                ? "JWT token has expired. Please refresh your session."
+                : ex.getMessage();
+
+        ApiErrorResponse response = ApiErrorResponse.of(
+                HttpStatus.UNAUTHORIZED.value(),
+                HttpStatus.UNAUTHORIZED.getReasonPhrase(),
+                message,
+                request.getRequestURI()
+        );
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(response);
     }
 }

@@ -57,7 +57,7 @@ public class JooqUserRepository implements UserRepository {
 
     @Override
     public List<String> findRoleCodesByUserId(Long userId) {
-        return dsl.select(field("r.id", String.class))
+        return dsl.select(field("r.code", String.class))
                 .from(table("roles").as("r"))
                 .join(table("user_roles").as("ur")).on(field("r.id").eq(field("ur.role_id")))
                 .where(field("ur.user_id", Long.class).eq(userId))
