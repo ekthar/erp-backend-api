@@ -1,5 +1,6 @@
 package com.jvjhs.erp.store.application.dto;
 
+import com.jvjhs.erp.address.application.dto.AddressDto;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
@@ -36,6 +37,7 @@ public class StoreDto {
             String phone,
             String email,
             Long addressId,
+//            AddressDto.AddressResponse address,
             Boolean isActive,
             OffsetDateTime createdAt,
             OffsetDateTime updatedAt

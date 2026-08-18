@@ -1,0 +1,54 @@
+package com.jvjhs.erp.register.presentation.rest;
+
+import com.jvjhs.erp.register.application.dto.RegisterSessionDto.*;
+import com.jvjhs.erp.register.application.service.RegisterSessionService;
+import com.jvjhs.erp.shared.application.dto.PageResponse;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/v1/register-sessions")
+public class RegisterSessionController {
+
+    private final RegisterSessionService sessionService;
+
+    public RegisterSessionController(RegisterSessionService sessionService) {
+        this.sessionService = sessionService;
+    }
+
+    @PostMapping("/open")
+    @PreAuthorize("hasAuthority('register-sessions:create')")
+    public ResponseEntity<RegisterSessionResponse> openSession(
+            @RequestHeader("X-Store-Id") Long storeId,
+            @Valid @RequestBody OpenSessionRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(sessionService.openSession(request, storeId));
+    }
+
+    @PostMapping("/{id}/close")
+    @PreAuthorize("hasAuthority('register-sessions:update')")
+    public ResponseEntity<RegisterSessionResponse> closeSession(
+            @RequestHeader("X-Store-Id") Long storeId,
+            @PathVariable Long id,
+            @Valid @RequestBody CloseSessionRequest request) {
+        return ResponseEntity.ok(sessionService.closeSession(id, request, storeId));
+    }
+
+    @GetMapping("/{id}")
+    @PreAuthorize("hasAuthority('register-sessions:read')")
+    public ResponseEntity<RegisterSessionResponse> getById( @RequestHeader("X-Store-Id") Long storeId, @PathVariable Long id) {
+        return ResponseEntity.ok(sessionService.getSessionById(id, storeId));
+    }
+
+    @GetMapping
+    @PreAuthorize("hasAuthority('register-sessions:read')")
+    public ResponseEntity<PageResponse<RegisterSessionResponse>> getAll(
+            @RequestHeader("X-Store-Id") Long storeId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return ResponseEntity.ok(sessionService.getAllSessions(page, size, storeId));
+    }
+}
