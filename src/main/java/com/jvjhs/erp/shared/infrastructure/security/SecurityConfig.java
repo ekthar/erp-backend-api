@@ -39,7 +39,14 @@ public class SecurityConfig {
                 // Permit auth endpoints while protecting the rest
                 .authorizeHttpRequests(auth -> auth
                         // Public endpoints
-                        .requestMatchers("/api/v1/auth/login", "/api/v1/auth/refresh", "/actuator/health", "/error").permitAll()
+                        .requestMatchers(
+                                "/api/v1/auth/login",
+                                "/api/v1/auth/refresh",
+                                "/actuator/health",
+                                "/error",
+                                "/v3/api-docs/**",
+                                "/swagger-ui/**",
+                                "/swagger-ui.html").permitAll()
 
                         // RESTRICT: Force logout endpoint checks for 'auth:force-logout' permission
                         .requestMatchers("/api/v1/auth/force-logout/**").hasAuthority("auth:force-logout")

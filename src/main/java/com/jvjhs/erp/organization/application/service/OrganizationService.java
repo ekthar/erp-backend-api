@@ -1,10 +1,14 @@
 package com.jvjhs.erp.organization.application.service;
 
+import com.jvjhs.erp.organization.application.dto.OrganizationDto;
 import com.jvjhs.erp.organization.application.dto.OrganizationDto.*;
 import com.jvjhs.erp.organization.domain.exception.OrganizationAlreadyExistsException;
 import com.jvjhs.erp.organization.domain.exception.OrganizationNotFoundException;
 import com.jvjhs.erp.organization.domain.model.Organization;
 import com.jvjhs.erp.organization.domain.repository.OrganizationRepository;
+import com.jvjhs.erp.shared.application.dto.PageResponse;
+import com.jvjhs.erp.user.application.dto.UserDto;
+import com.jvjhs.erp.user.domain.model.User;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -52,11 +56,20 @@ public class OrganizationService {
     }
 
     @Transactional(readOnly = true)
-    public List<OrganizationResponse> getAllOrganizations(int page, int size) {
+    public PageResponse<OrganizationResponse> getAllOrganizations(int page, int size) {
         int offset = page * size;
-        return organizationRepository.findAll(size, offset).stream()
+        long totalElements = organizationRepository.count();
+        List<Organization> organizations = organizationRepository.findAll(size, offset);
+
+//        return organizationRepository.findAll(size, offset).stream()
+//                .map(this::mapToResponse)
+//                .toList();
+
+        List<OrganizationDto.OrganizationResponse> content = organizations.stream()
                 .map(this::mapToResponse)
                 .toList();
+
+        return PageResponse.of(content, page, size, totalElements);
     }
 
     @Transactional

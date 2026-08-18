@@ -2,6 +2,8 @@ package com.jvjhs.erp.organization.presentation.rest;
 
 import com.jvjhs.erp.organization.application.dto.OrganizationDto.*;
 import com.jvjhs.erp.organization.application.service.OrganizationService;
+import com.jvjhs.erp.shared.application.dto.PageResponse;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -12,6 +14,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/organizations")
+@Tag(name = "Organizations", description = "Endpoints for managing organizations")
 public class OrganizationController {
 
     private final OrganizationService organizationService;
@@ -34,7 +37,7 @@ public class OrganizationController {
 
     @GetMapping
     @PreAuthorize("hasAuthority('organizations:access')")
-    public ResponseEntity<List<OrganizationResponse>> getAll(
+    public ResponseEntity<PageResponse<OrganizationResponse>> getAll(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         return ResponseEntity.ok(organizationService.getAllOrganizations(page, size));

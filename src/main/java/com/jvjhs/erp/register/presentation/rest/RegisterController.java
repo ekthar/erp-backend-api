@@ -4,6 +4,7 @@ import com.jvjhs.erp.register.application.dto.RegisterDto.*;
 import com.jvjhs.erp.register.application.service.RegisterService;
 import com.jvjhs.erp.shared.application.dto.PageResponse;
 import com.jvjhs.erp.shared.infrastructure.security.CurrentUserContext;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -12,6 +13,7 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/v1/registers")
+@Tag(name = "Registers", description = "Endpoints for managing registers")
 public class RegisterController {
 
     private final RegisterService registerService;

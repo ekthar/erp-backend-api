@@ -5,6 +5,7 @@ import com.jvjhs.erp.auth.application.dto.LoginRequest;
 import com.jvjhs.erp.auth.application.service.AuthenticationApplicationService;
 import com.jvjhs.erp.common.util.NetworkUtils;
 import com.jvjhs.erp.shared.infrastructure.security.CurrentUserContext;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -17,6 +18,7 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/auth")
+@Tag(name = "Authentication", description = "Endpoints for managing authentication")
 public class AuthController {
 
     private final AuthenticationApplicationService authService;

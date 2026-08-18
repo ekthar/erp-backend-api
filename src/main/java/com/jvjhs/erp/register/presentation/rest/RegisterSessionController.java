@@ -3,6 +3,7 @@ package com.jvjhs.erp.register.presentation.rest;
 import com.jvjhs.erp.register.application.dto.RegisterSessionDto.*;
 import com.jvjhs.erp.register.application.service.RegisterSessionService;
 import com.jvjhs.erp.shared.application.dto.PageResponse;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -11,6 +12,7 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/v1/register-sessions")
+@Tag(name = "Register Sessions", description = "Endpoints for managing register sessions")
 public class RegisterSessionController {
 
     private final RegisterSessionService sessionService;

@@ -3,6 +3,7 @@ package com.jvjhs.erp.store.presentation.rest;
 import com.jvjhs.erp.shared.application.dto.PageResponse;
 import com.jvjhs.erp.store.application.dto.StoreDto.*;
 import com.jvjhs.erp.store.application.service.StoreService;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -11,6 +12,7 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/v1/stores")
+@Tag(name = "Stores", description = "Endpoints for managing stores")
 public class StoreController {
 
     private final StoreService storeService;

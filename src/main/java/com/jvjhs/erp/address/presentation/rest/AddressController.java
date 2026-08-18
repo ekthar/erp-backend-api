@@ -3,6 +3,7 @@ package com.jvjhs.erp.address.presentation.rest;
 import com.jvjhs.erp.address.application.dto.AddressDto.*;
 import com.jvjhs.erp.address.application.service.AddressService;
 import com.jvjhs.erp.shared.application.dto.PageResponse;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -11,6 +12,7 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/v1/addresses")
+@Tag(name = "Address", description = "Endpoints for managing address records")
 public class AddressController {
 
     private final AddressService addressService;

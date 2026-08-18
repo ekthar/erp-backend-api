@@ -2,6 +2,7 @@ package com.jvjhs.erp.shared.presentation.rest;
 
 import com.jvjhs.erp.shared.infrastructure.security.UserPermissionCacheService;
 import com.jvjhs.erp.store.application.service.StoreService;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -10,6 +11,7 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1")
+@Tag(name = "Health", description = "Endpoints for managing API health pings")
 public class HealthController {
 
     private final UserPermissionCacheService permissionCacheService;
