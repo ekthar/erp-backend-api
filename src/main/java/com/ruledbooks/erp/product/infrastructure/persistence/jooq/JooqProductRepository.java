@@ -7,7 +7,6 @@ import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.jooq.exception.DataAccessException;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Repository;
 
 import java.sql.SQLException;
@@ -87,8 +86,6 @@ public class JooqProductRepository implements ProductRepository {
                     .set(field("updated_at"), product.getUpdatedAt())
                     .returning(field("id", Long.class))
                     .fetchOne();
-        } catch (DuplicateKeyException ex) {
-            throw new ProductAlreadyExistsException(product.getSku());
         } catch (DataAccessException ex) {
             throw translateInsertFailure(ex, product);
         }
@@ -140,13 +137,12 @@ public class JooqProductRepository implements ProductRepository {
         return findByIdAndOrganizationId(product.getId(), product.getOrganizationId());
     }
 
-    private ProductAlreadyExistsException translateInsertFailure(DataAccessException ex, Product product) {
+    private RuntimeException translateInsertFailure(DataAccessException ex, Product product) {
         SQLException sqlException = findSqlException(ex);
-        String state = sqlException != null ? sqlException.getSQLState() : null;
-        if (state != null && state.startsWith("23")) {
+        if (sqlException != null && "23505".equals(sqlException.getSQLState())) {
             return new ProductAlreadyExistsException(product.getSku());
         }
-        throw ex;
+        return ex;
     }
 
     private SQLException findSqlException(Throwable throwable) {

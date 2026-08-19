@@ -234,16 +234,35 @@ class ProductServiceTest {
     }
 
     @Test
-    void createProductRejectsUnknownProductType() {
+    void createProductNormalizesUnrestrictedProductType() {
         CurrentUserContext.set(7L, 42L);
+        when(productRepository.existsBySku("SKU-003")).thenReturn(false);
+        when(productRepository.create(any(Product.class))).thenAnswer(invocation -> {
+            Product product = invocation.getArgument(0);
+            return new Product(
+                    102L,
+                    product.getOrganizationId(),
+                    product.getSku(),
+                    product.getName(),
+                    product.getDescription(),
+                    product.getProductType(),
+                    product.isTrackBatch(),
+                    product.isTrackSerial(),
+                    product.isTrackExpiry(),
+                    product.isActive(),
+                    product.getVersion(),
+                    product.getCreatedAt(),
+                    product.getUpdatedAt()
+            );
+        });
 
-        assertThatThrownBy(() -> productService.createProduct(
-                new CreateProductRequest("SKU-003", "Tea", null, "GADGET", null, null, null)
-        )).isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("productType");
+        ProductResponse response = productService.createProduct(
+                new CreateProductRequest("SKU-003", "Tea", null, " gadget ", null, null, null)
+        );
 
-        verify(productRepository, never()).existsBySku(any());
-        verify(productRepository, never()).create(any(Product.class));
+        assertThat(response.productType()).isEqualTo("GADGET");
+        verify(productRepository).existsBySku("SKU-003");
+        verify(productRepository).create(any(Product.class));
     }
 
     @Test

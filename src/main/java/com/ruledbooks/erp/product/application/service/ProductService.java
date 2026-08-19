@@ -21,16 +21,11 @@ import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 @Service
 public class ProductService {
 
     private static final int MAX_PAGE_SIZE = 100;
-
-    private static final Set<String> ALLOWED_PRODUCT_TYPES = Set.of(
-            "STOCK", "SERVICE", "RAW_MATERIAL", "CONSUMABLE", "ASSET"
-    );
 
     private final ProductRepository productRepository;
     private final AuditLogWriter auditLogWriter;
@@ -48,7 +43,7 @@ public class ProductService {
     public ProductResponse createProduct(CreateProductRequest request) {
         Long organizationId = requiredOrganizationId();
         String sku = normalize(request.sku());
-        String productType = normalizeProductType(request.productType());
+        String productType = normalize(request.productType()).toUpperCase();
 
         // The existing schema defines SKU as globally unique. Preserve that rule
         // until the product owner explicitly changes it to organization scope.
@@ -123,7 +118,7 @@ public class ProductService {
                 existing.getSku(),
                 normalize(request.name()),
                 normalizeNullable(request.description()),
-                normalizeProductType(request.productType()),
+                normalize(request.productType()).toUpperCase(),
                 request.trackBatch() != null ? request.trackBatch() : existing.isTrackBatch(),
                 request.trackSerial() != null ? request.trackSerial() : existing.isTrackSerial(),
                 request.trackExpiry() != null ? request.trackExpiry() : existing.isTrackExpiry(),
@@ -217,15 +212,6 @@ public class ProductService {
         }
         String normalized = value.trim();
         return normalized.isEmpty() ? null : normalized;
-    }
-
-    private String normalizeProductType(String value) {
-        String normalized = normalize(value).toUpperCase();
-        if (!ALLOWED_PRODUCT_TYPES.contains(normalized)) {
-            throw new IllegalArgumentException(
-                    "productType must be one of " + ALLOWED_PRODUCT_TYPES + " (case-insensitive)");
-        }
-        return normalized;
     }
 
     private ProductResponse mapToResponse(Product product) {
