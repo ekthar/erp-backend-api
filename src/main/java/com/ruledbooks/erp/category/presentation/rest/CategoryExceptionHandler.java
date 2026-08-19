@@ -9,6 +9,6 @@ import org.springframework.web.bind.annotation.*;
 @RestControllerAdvice(basePackages="com.ruledbooks.erp.category")
 public class CategoryExceptionHandler {
     @ExceptionHandler({CategoryExceptions.NotFound.class}) public ResponseEntity<ApiErrorResponse> notFound(RuntimeException e,HttpServletRequest r){return error(HttpStatus.NOT_FOUND,e,r);}
-    @ExceptionHandler({CategoryExceptions.AlreadyExists.class,CategoryExceptions.VersionConflict.class,CategoryExceptions.InvalidParent.class,CategoryExceptions.SelfParent.class}) public ResponseEntity<ApiErrorResponse> conflict(RuntimeException e,HttpServletRequest r){return error(HttpStatus.CONFLICT,e,r);}
+    @ExceptionHandler({CategoryExceptions.AlreadyExists.class,CategoryExceptions.VersionConflict.class,CategoryExceptions.InvalidParent.class,CategoryExceptions.SelfParent.class,CategoryExceptions.Cycle.class}) public ResponseEntity<ApiErrorResponse> conflict(RuntimeException e,HttpServletRequest r){return error(HttpStatus.CONFLICT,e,r);}
     private ResponseEntity<ApiErrorResponse> error(HttpStatus s,RuntimeException e,HttpServletRequest r){return ResponseEntity.status(s).body(ApiErrorResponse.of(s.value(),s.getReasonPhrase(),e.getMessage(),r.getRequestURI()));}
 }

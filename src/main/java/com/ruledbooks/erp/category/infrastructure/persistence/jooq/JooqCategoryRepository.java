@@ -6,7 +6,7 @@ import com.ruledbooks.erp.category.domain.repository.CategoryRepository;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record;
-import org.springframework.dao.DataAccessException;
+import org.jooq.exception.DataAccessException;
 import org.springframework.stereotype.Repository;
 
 import java.sql.SQLException;
