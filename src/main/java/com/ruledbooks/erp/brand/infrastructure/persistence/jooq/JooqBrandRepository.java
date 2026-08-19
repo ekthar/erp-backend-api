@@ -6,7 +6,7 @@ import com.ruledbooks.erp.brand.domain.repository.BrandRepository;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record;
-import org.jooq.exception.DataAccessException;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Repository;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;

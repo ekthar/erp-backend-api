@@ -18,4 +18,7 @@ public final class CategoryExceptions {
     public static class SelfParent extends RuntimeException {
         public SelfParent() { super("A category cannot be its own parent"); }
     }
+    public static class Cycle extends RuntimeException {
+        public Cycle() { super("A category cannot be a parent of its own ancestor"); }
+    }
 }

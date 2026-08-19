@@ -14,10 +14,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Locale;
+import java.util.Set;
 
 @Service
 public class CategoryService {
@@ -64,6 +66,15 @@ public class CategoryService {
         if (parentId == null) return;
         if (categoryId != null && categoryId.equals(parentId)) throw new CategoryExceptions.SelfParent();
         if (!repository.existsByIdAndOrganizationId(parentId, org)) throw new CategoryExceptions.InvalidParent(parentId);
+        if (categoryId == null) return;
+        Long cursor = parentId;
+        Set<Long> visited = new HashSet<>();
+        while (cursor != null) {
+            if (cursor.equals(categoryId)) throw new CategoryExceptions.Cycle();
+            if (!visited.add(cursor)) return;
+            Category parent = repository.findByIdAndOrganizationId(cursor, org).orElse(null);
+            cursor = parent == null ? null : parent.getParentId();
+        }
     }
     private Long organizationId() { return CurrentUserContext.getCurrentOrganizationId().orElseThrow(MissingOrganizationContextException::new); }
     private Long userId() { return CurrentUserContext.getCurrentUserId().orElse(null); }
