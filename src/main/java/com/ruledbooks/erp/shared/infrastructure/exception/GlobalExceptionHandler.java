@@ -5,8 +5,8 @@ import io.jsonwebtoken.ExpiredJwtException;
 import io.jsonwebtoken.JwtException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.jooq.exception.DataAccessException;
-//import org.slf.Logger;
-//import org.slf.LoggerFactory;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -25,7 +25,7 @@ import java.util.Map;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
-//    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     @ExceptionHandler(ExpiredJwtException.class)
     public ResponseEntity<Map<String, Object>> handleExpiredJwtException(ExpiredJwtException ex, HttpServletRequest request) {
@@ -112,9 +112,22 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(response);
     }
 
+    @ExceptionHandler(MissingOrganizationContextException.class)
+    public ResponseEntity<ApiErrorResponse> handleMissingContext(
+            MissingOrganizationContextException ex,
+            HttpServletRequest request) {
+        ApiErrorResponse response = ApiErrorResponse.of(
+                HttpStatus.UNAUTHORIZED.value(),
+                HttpStatus.UNAUTHORIZED.getReasonPhrase(),
+                ex.getMessage(),
+                request.getRequestURI()
+        );
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(response);
+    }
+
     @ExceptionHandler(DataAccessException.class)
     public ResponseEntity<ApiErrorResponse> handleDataAccessExceptions(DataAccessException ex, HttpServletRequest request) {
-//        log.error("Database error occurred at path {}: ", request.getRequestURI(), ex);
+        log.error("Database error occurred at path {}: {}", request.getRequestURI(), ex.getMessage(), ex);
 
         ApiErrorResponse response = ApiErrorResponse.of(
                 HttpStatus.INTERNAL_SERVER_ERROR.value(),
@@ -127,6 +140,8 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler({AuthorizationDeniedException.class, AccessDeniedException.class})
     public ResponseEntity<ApiErrorResponse> handleAccessDeniedExceptions(Exception ex, HttpServletRequest request) {
+        log.warn("Access denied at path {}: {}", request.getRequestURI(), ex.getMessage());
+
         ApiErrorResponse response = ApiErrorResponse.of(
                 HttpStatus.FORBIDDEN.value(),
                 HttpStatus.FORBIDDEN.getReasonPhrase(),
@@ -139,7 +154,7 @@ public class GlobalExceptionHandler {
     // Catch-all safety net for unexpected runtime exceptions
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiErrorResponse> handleGenericException(Exception ex, HttpServletRequest request) {
-//        log.error("Unhandled exception at path {}: ", request.getRequestURI(), ex);
+        log.error("Unhandled exception at path {}: ", request.getRequestURI(), ex);
 
         ApiErrorResponse response = ApiErrorResponse.of(
                 HttpStatus.INTERNAL_SERVER_ERROR.value(),

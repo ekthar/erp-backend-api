@@ -7,10 +7,12 @@ import com.ruledbooks.erp.product.application.dto.ProductDto.ProductResponse;
 import com.ruledbooks.erp.product.application.dto.ProductDto.UpdateProductRequest;
 import com.ruledbooks.erp.product.domain.exception.ProductAlreadyExistsException;
 import com.ruledbooks.erp.product.domain.exception.ProductNotFoundException;
+import com.ruledbooks.erp.product.domain.exception.ProductVersionConflictException;
 import com.ruledbooks.erp.product.domain.model.Product;
 import com.ruledbooks.erp.product.domain.repository.ProductRepository;
 import com.ruledbooks.erp.shared.application.dto.PageResponse;
 import com.ruledbooks.erp.shared.infrastructure.audit.AuditLogWriter;
+import com.ruledbooks.erp.shared.infrastructure.exception.MissingOrganizationContextException;
 import com.ruledbooks.erp.shared.infrastructure.security.CurrentUserContext;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,11 +21,16 @@ import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Service
 public class ProductService {
 
     private static final int MAX_PAGE_SIZE = 100;
+
+    private static final Set<String> ALLOWED_PRODUCT_TYPES = Set.of(
+            "STOCK", "SERVICE", "RAW_MATERIAL", "CONSUMABLE", "ASSET"
+    );
 
     private final ProductRepository productRepository;
     private final AuditLogWriter auditLogWriter;
@@ -41,6 +48,7 @@ public class ProductService {
     public ProductResponse createProduct(CreateProductRequest request) {
         Long organizationId = requiredOrganizationId();
         String sku = normalize(request.sku());
+        String productType = normalizeProductType(request.productType());
 
         // The existing schema defines SKU as globally unique. Preserve that rule
         // until the product owner explicitly changes it to organization scope.
@@ -55,7 +63,7 @@ public class ProductService {
                 sku,
                 normalize(request.name()),
                 normalizeNullable(request.description()),
-                normalize(request.productType()),
+                productType,
                 Boolean.TRUE.equals(request.trackBatch()),
                 Boolean.TRUE.equals(request.trackSerial()),
                 Boolean.TRUE.equals(request.trackExpiry()),
@@ -115,7 +123,7 @@ public class ProductService {
                 existing.getSku(),
                 normalize(request.name()),
                 normalizeNullable(request.description()),
-                normalize(request.productType()),
+                normalizeProductType(request.productType()),
                 request.trackBatch() != null ? request.trackBatch() : existing.isTrackBatch(),
                 request.trackSerial() != null ? request.trackSerial() : existing.isTrackSerial(),
                 request.trackExpiry() != null ? request.trackExpiry() : existing.isTrackExpiry(),
@@ -126,8 +134,7 @@ public class ProductService {
         );
 
         Product saved = productRepository.update(updated, request.expectedVersion())
-                .orElseThrow(() -> new IllegalStateException(
-                        "Product was modified by another request; reload it and try again"));
+                .orElseThrow(() -> new ProductVersionConflictException(id));
 
         auditLogWriter.write(
                 organizationId,
@@ -163,8 +170,7 @@ public class ProductService {
         );
 
         Product saved = productRepository.update(updated, expectedVersion)
-                .orElseThrow(() -> new IllegalStateException(
-                        "Product was modified by another request; reload it and try again"));
+                .orElseThrow(() -> new ProductVersionConflictException(id));
 
         auditLogWriter.write(
                 organizationId,
@@ -185,7 +191,7 @@ public class ProductService {
 
     private Long requiredOrganizationId() {
         return CurrentUserContext.getCurrentOrganizationId()
-                .orElseThrow(() -> new IllegalStateException("Authenticated organization context is required"));
+                .orElseThrow(MissingOrganizationContextException::new);
     }
 
     private Long currentUserId() {
@@ -211,6 +217,15 @@ public class ProductService {
         }
         String normalized = value.trim();
         return normalized.isEmpty() ? null : normalized;
+    }
+
+    private String normalizeProductType(String value) {
+        String normalized = normalize(value).toUpperCase();
+        if (!ALLOWED_PRODUCT_TYPES.contains(normalized)) {
+            throw new IllegalArgumentException(
+                    "productType must be one of " + ALLOWED_PRODUCT_TYPES + " (case-insensitive)");
+        }
+        return normalized;
     }
 
     private ProductResponse mapToResponse(Product product) {

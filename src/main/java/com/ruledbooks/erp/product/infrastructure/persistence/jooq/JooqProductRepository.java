@@ -1,12 +1,16 @@
 package com.ruledbooks.erp.product.infrastructure.persistence.jooq;
 
+import com.ruledbooks.erp.product.domain.exception.ProductAlreadyExistsException;
 import com.ruledbooks.erp.product.domain.model.Product;
 import com.ruledbooks.erp.product.domain.repository.ProductRepository;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record;
+import org.jooq.exception.DataAccessException;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Repository;
 
+import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -66,22 +70,34 @@ public class JooqProductRepository implements ProductRepository {
 
     @Override
     public Product create(Product product) {
-        Long generatedId = dsl.insertInto(table("products"))
-                .set(field("organization_id"), product.getOrganizationId())
-                .set(field("sku"), product.getSku())
-                .set(field("name"), product.getName())
-                .set(field("description"), product.getDescription())
-                .set(field("product_type"), product.getProductType())
-                .set(field("track_batch"), product.isTrackBatch())
-                .set(field("track_serial"), product.isTrackSerial())
-                .set(field("track_expiry"), product.isTrackExpiry())
-                .set(field("is_active"), product.isActive())
-                .set(field("version"), product.getVersion())
-                .set(field("created_at"), product.getCreatedAt())
-                .set(field("updated_at"), product.getUpdatedAt())
-                .returning(field("id", Long.class))
-                .fetchOne()
-                .get("id", Long.class);
+        Record inserted;
+        try {
+            inserted = dsl.insertInto(table("products"))
+                    .set(field("organization_id"), product.getOrganizationId())
+                    .set(field("sku"), product.getSku())
+                    .set(field("name"), product.getName())
+                    .set(field("description"), product.getDescription())
+                    .set(field("product_type"), product.getProductType())
+                    .set(field("track_batch"), product.isTrackBatch())
+                    .set(field("track_serial"), product.isTrackSerial())
+                    .set(field("track_expiry"), product.isTrackExpiry())
+                    .set(field("is_active"), product.isActive())
+                    .set(field("version"), product.getVersion())
+                    .set(field("created_at"), product.getCreatedAt())
+                    .set(field("updated_at"), product.getUpdatedAt())
+                    .returning(field("id", Long.class))
+                    .fetchOne();
+        } catch (DuplicateKeyException ex) {
+            throw new ProductAlreadyExistsException(product.getSku());
+        } catch (DataAccessException ex) {
+            throw translateInsertFailure(ex, product);
+        }
+
+        if (inserted == null) {
+            throw new IllegalStateException("Product insert returned no row");
+        }
+
+        Long generatedId = inserted.get("id", Long.class);
 
         return new Product(
                 generatedId,
@@ -122,6 +138,23 @@ public class JooqProductRepository implements ProductRepository {
         }
 
         return findByIdAndOrganizationId(product.getId(), product.getOrganizationId());
+    }
+
+    private ProductAlreadyExistsException translateInsertFailure(DataAccessException ex, Product product) {
+        SQLException sqlException = findSqlException(ex);
+        String state = sqlException != null ? sqlException.getSQLState() : null;
+        if (state != null && state.startsWith("23")) {
+            return new ProductAlreadyExistsException(product.getSku());
+        }
+        throw ex;
+    }
+
+    private SQLException findSqlException(Throwable throwable) {
+        Throwable current = throwable;
+        while (current != null && !(current instanceof SQLException)) {
+            current = current.getCause();
+        }
+        return current instanceof SQLException sqle ? sqle : null;
     }
 
     private Condition buildFilter(Long organizationId, String search, Boolean active) {

@@ -5,9 +5,13 @@ import com.ruledbooks.erp.product.application.dto.ProductDto.CreateProductReques
 import com.ruledbooks.erp.product.application.dto.ProductDto.ProductResponse;
 import com.ruledbooks.erp.product.application.dto.ProductDto.UpdateProductRequest;
 import com.ruledbooks.erp.product.domain.exception.ProductAlreadyExistsException;
+import com.ruledbooks.erp.product.domain.exception.ProductNotFoundException;
+import com.ruledbooks.erp.product.domain.exception.ProductVersionConflictException;
 import com.ruledbooks.erp.product.domain.model.Product;
 import com.ruledbooks.erp.product.domain.repository.ProductRepository;
+import com.ruledbooks.erp.shared.application.dto.PageResponse;
 import com.ruledbooks.erp.shared.infrastructure.audit.AuditLogWriter;
+import com.ruledbooks.erp.shared.infrastructure.exception.MissingOrganizationContextException;
 import com.ruledbooks.erp.shared.infrastructure.security.CurrentUserContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -19,6 +23,7 @@ import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -125,14 +130,136 @@ class ProductServiceTest {
         assertThatThrownBy(() -> productService.updateProduct(
                 100L,
                 new UpdateProductRequest("New name", null, "STOCK", null, null, null, true, 2L)
-        )).isInstanceOf(IllegalStateException.class)
+        )).isInstanceOf(ProductVersionConflictException.class)
                 .hasMessageContaining("modified by another request");
 
         verify(productRepository).update(any(Product.class), eq(2L));
         verify(auditLogWriter, never()).write(any(), any(), any(), any(), any(), any(), any());
     }
 
+    @Test
+    void getProductThrowsNotFoundWhenOutsideOrganizationScope() {
+        CurrentUserContext.set(7L, 42L);
+        when(productRepository.findByIdAndOrganizationId(999L, 42L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> productService.getProductById(999L))
+                .isInstanceOf(ProductNotFoundException.class);
+
+        verify(productRepository).findByIdAndOrganizationId(999L, 42L);
+    }
+
+    @Test
+    void listProductsAppliesSearchAndActiveFilterAndPagination() {
+        CurrentUserContext.set(7L, 42L);
+        Product first = product(100L, 42L, 0L);
+        Product second = product(101L, 42L, 0L);
+        when(productRepository.countByOrganizationId(42L, "latte", true)).thenReturn(2L);
+        when(productRepository.findAllByOrganizationId(42L, 10, 0, "latte", true))
+                .thenReturn(List.of(first, second));
+
+        PageResponse<ProductResponse> page =
+                productService.getProducts(0, 10, "latte", true);
+
+        assertThat(page.content()).hasSize(2);
+        assertThat(page.totalElements()).isEqualTo(2L);
+        assertThat(page.page()).isZero();
+        assertThat(page.totalPages()).isEqualTo(1);
+        assertThat(page.isFirst()).isTrue();
+        assertThat(page.isLast()).isTrue();
+
+        verify(productRepository).countByOrganizationId(42L, "latte", true);
+        verify(productRepository).findAllByOrganizationId(42L, 10, 0, "latte", true);
+    }
+
+    @Test
+    void listProductsRejectsOversizedPages() {
+        CurrentUserContext.set(7L, 42L);
+
+        assertThatThrownBy(() -> productService.getProducts(0, 101, null, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Page size");
+
+        verify(productRepository, never()).countByOrganizationId(any(), any(), any());
+    }
+
+    @Test
+    void changeStatusDeactivatesAndAuditsTheTransition() {
+        CurrentUserContext.set(7L, 42L);
+        Product existing = product(100L, 42L, 3L);
+        when(productRepository.findByIdAndOrganizationId(100L, 42L)).thenReturn(Optional.of(existing));
+        when(productRepository.update(any(Product.class), eq(3L)))
+                .thenAnswer(invocation -> Optional.of(
+                        product(100L, 42L, 4L, false)));
+
+        ProductResponse response = productService.changeStatus(100L, false, 3L);
+
+        assertThat(response.isActive()).isFalse();
+        verify(productRepository).update(any(Product.class), eq(3L));
+        verify(auditLogWriter).write(eq(42L), eq(7L), eq("PRODUCT"), eq(100L), eq("DEACTIVATE"), any(String.class), any(String.class));
+    }
+
+    @Test
+    void createProductNormalizesAndValidatesProductType() {
+        CurrentUserContext.set(7L, 42L);
+        when(productRepository.existsBySku("SKU-002")).thenReturn(false);
+        when(productRepository.create(any(Product.class))).thenAnswer(invocation -> {
+            Product product = invocation.getArgument(0);
+            return new Product(
+                    101L,
+                    product.getOrganizationId(),
+                    product.getSku(),
+                    product.getName(),
+                    product.getDescription(),
+                    product.getProductType(),
+                    product.isTrackBatch(),
+                    product.isTrackSerial(),
+                    product.isTrackExpiry(),
+                    product.isActive(),
+                    product.getVersion(),
+                    product.getCreatedAt(),
+                    product.getUpdatedAt()
+            );
+        });
+
+        ProductResponse response = productService.createProduct(
+                new CreateProductRequest("SKU-002", "Tea", null, "service", null, null, null)
+        );
+
+        assertThat(response.productType()).isEqualTo("SERVICE");
+
+        ArgumentCaptor<Product> productCaptor = ArgumentCaptor.forClass(Product.class);
+        verify(productRepository).create(productCaptor.capture());
+        assertThat(productCaptor.getValue().getProductType()).isEqualTo("SERVICE");
+        verify(auditLogWriter).write(eq(42L), eq(7L), eq("PRODUCT"), eq(101L), eq("CREATE"), eq(null), any(String.class));
+    }
+
+    @Test
+    void createProductRejectsUnknownProductType() {
+        CurrentUserContext.set(7L, 42L);
+
+        assertThatThrownBy(() -> productService.createProduct(
+                new CreateProductRequest("SKU-003", "Tea", null, "GADGET", null, null, null)
+        )).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("productType");
+
+        verify(productRepository, never()).existsBySku(any());
+        verify(productRepository, never()).create(any(Product.class));
+    }
+
+    @Test
+    void mutationsRequireOrganizationContext() {
+        assertThatThrownBy(() -> productService.createProduct(
+                new CreateProductRequest("SKU-004", "Tea", null, "STOCK", null, null, null)
+        )).isInstanceOf(MissingOrganizationContextException.class);
+
+        verify(productRepository, never()).create(any(Product.class));
+    }
+
     private Product product(Long id, Long organizationId, Long version) {
+        return product(id, organizationId, version, true);
+    }
+
+    private Product product(Long id, Long organizationId, Long version, boolean active) {
         OffsetDateTime now = OffsetDateTime.now();
         return new Product(
                 id,
@@ -144,7 +271,7 @@ class ProductServiceTest {
                 false,
                 false,
                 false,
-                true,
+                active,
                 version,
                 now,
                 now

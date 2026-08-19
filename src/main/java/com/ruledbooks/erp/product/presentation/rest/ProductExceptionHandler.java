@@ -2,6 +2,7 @@ package com.ruledbooks.erp.product.presentation.rest;
 
 import com.ruledbooks.erp.product.domain.exception.ProductAlreadyExistsException;
 import com.ruledbooks.erp.product.domain.exception.ProductNotFoundException;
+import com.ruledbooks.erp.product.domain.exception.ProductVersionConflictException;
 import com.ruledbooks.erp.shared.application.dto.ApiErrorResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
@@ -22,6 +23,13 @@ public class ProductExceptionHandler {
     @ExceptionHandler(ProductAlreadyExistsException.class)
     public ResponseEntity<ApiErrorResponse> handleProductAlreadyExists(
             ProductAlreadyExistsException ex,
+            HttpServletRequest request) {
+        return error(HttpStatus.CONFLICT, ex.getMessage(), request);
+    }
+
+    @ExceptionHandler(ProductVersionConflictException.class)
+    public ResponseEntity<ApiErrorResponse> handleVersionConflict(
+            ProductVersionConflictException ex,
             HttpServletRequest request) {
         return error(HttpStatus.CONFLICT, ex.getMessage(), request);
     }
