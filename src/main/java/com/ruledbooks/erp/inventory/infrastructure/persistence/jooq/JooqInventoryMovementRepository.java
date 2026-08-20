@@ -51,6 +51,18 @@ public class JooqInventoryMovementRepository implements InventoryMovementReposit
     }
 
     @Override
+    public Optional<InventoryMovement> findReversalOf(
+            Long originalMovementId,
+            Long organizationId
+    ) {
+        return dsl.selectFrom(table("inventory_movements"))
+                .where(field("organization_id", Long.class).eq(organizationId))
+                .and(field("reversal_of_movement_id", Long.class).eq(originalMovementId))
+                .fetchOptional()
+                .map(this::mapRecordToMovement);
+    }
+
+    @Override
     public List<InventoryMovement> findAll(
             Long warehouseId,
             Long productId,
@@ -110,6 +122,7 @@ public class JooqInventoryMovementRepository implements InventoryMovementReposit
                     .set(field("unit_cost"), movement.getUnitCost())
                     .set(field("reference_type"), movement.getReferenceType())
                     .set(field("reference_id"), movement.getReferenceId())
+                    .set(field("reversal_of_movement_id"), movement.getReversalOfMovementId())
                     .set(field("occurred_at"), movement.getOccurredAt())
                     .set(field("idempotency_key"), movement.getIdempotencyKey())
                     .set(field("created_at"), movement.getCreatedAt())
@@ -133,6 +146,7 @@ public class JooqInventoryMovementRepository implements InventoryMovementReposit
                     movement.getUnitCost(),
                     movement.getReferenceType(),
                     movement.getReferenceId(),
+                    movement.getReversalOfMovementId(),
                     movement.getOccurredAt(),
                     movement.getIdempotencyKey(),
                     movement.getCreatedAt()
@@ -239,6 +253,14 @@ public class JooqInventoryMovementRepository implements InventoryMovementReposit
     }
 
     @Override
+    public void lockMovement(Long movementId, Long organizationId) {
+        dsl.fetch(
+                "SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
+                organizationId + ":movement:" + movementId
+        );
+    }
+
+    @Override
     public void lockIdempotencyKey(Long organizationId, String idempotencyKey) {
         dsl.fetch(
                 "SELECT pg_advisory_xact_lock(hashtext(?))",
@@ -260,6 +282,7 @@ public class JooqInventoryMovementRepository implements InventoryMovementReposit
                 record.get("unit_cost", BigDecimal.class),
                 record.get("reference_type", String.class),
                 record.get("reference_id", Long.class),
+                record.get("reversal_of_movement_id", Long.class),
                 record.get("occurred_at", OffsetDateTime.class),
                 record.get("idempotency_key", String.class),
                 record.get("created_at", OffsetDateTime.class)

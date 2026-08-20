@@ -31,7 +31,7 @@ public class InventoryMovementService {
     private static final int MAX_PAGE_SIZE = 100;
     private static final int MAX_BALANCE_UPDATE_RETRIES = 3;
     private static final Set<String> ALLOWED_MOVEMENT_TYPES =
-            Set.of("IN", "OUT", "RETURN", "RECEIVED", "ADJUSTMENT", "TRANSFER", "SALE", "DAMAGE");
+            Set.of("IN", "OUT", "RETURN", "RECEIVED", "ADJUSTMENT", "TRANSFER", "SALE", "DAMAGE", "REVERSAL");
 
     private final InventoryMovementRepository movementRepository;
     private final InventoryBalanceRepository balanceRepository;
@@ -118,6 +118,7 @@ public class InventoryMovementService {
                 request.unitCost(),
                 referenceType,
                 request.referenceId(),
+                null,
                 occurredAt,
                 idempotencyKey,
                 OffsetDateTime.now()
@@ -139,6 +140,121 @@ public class InventoryMovementService {
                 "INVENTORY_BALANCE",
                 balance.getId(),
                 "APPLY_MOVEMENT",
+                null,
+                toBalanceAuditJson(balance)
+        );
+
+        return new InventoryDto.PostMovementResponse(
+                mapToMovementResponse(saved),
+                mapToBalanceResponse(balance)
+        );
+    }
+
+    @Transactional
+    public InventoryDto.PostMovementResponse reverse(
+            Long id,
+            InventoryDto.ReversalRequest request
+    ) {
+        Long organizationId = requiredOrganizationId();
+        Long userId = currentUserId();
+        movementRepository.lockMovement(id, organizationId);
+
+        InventoryMovement original = movementRepository.findById(id, organizationId)
+                .orElseThrow(() -> new InventoryExceptions.MovementNotFound(id));
+        if (original.getReversalOfMovementId() != null
+                || "REVERSAL".equals(original.getMovementType())) {
+            throw new InventoryExceptions.InvalidReversal(
+                    "A compensating reversal movement cannot be reversed"
+            );
+        }
+        String idempotencyKey = normalizeRequired(request.idempotencyKey());
+        OffsetDateTime occurredAt = request.occurredAt() == null
+                ? OffsetDateTime.now()
+                : request.occurredAt();
+        movementRepository.lockIdempotencyKey(organizationId, idempotencyKey);
+
+        InventoryMovement existing = movementRepository
+                .findByIdempotencyKey(idempotencyKey, organizationId)
+                .orElse(null);
+        if (existing != null) {
+            if (!Objects.equals(existing.getReversalOfMovementId(), id)) {
+                throw new InventoryExceptions.IdempotencyConflict(idempotencyKey);
+            }
+
+            InventoryScope existingScope = movementRepository.findScope(
+                            existing.getWarehouseId(),
+                            existing.getProductId(),
+                            existing.getProductBatchId(),
+                            existing.getProductUnitId(),
+                            organizationId
+                    )
+                    .orElseThrow(() -> new IllegalStateException(
+                            "Unable to resolve inventory scope for an existing reversal"
+                    ));
+            balanceRepository.lockScope(existingScope);
+            InventoryBalance balance = balanceRepository.findByKey(existingScope)
+                    .orElseThrow(() -> new IllegalStateException(
+                            "Inventory balance is missing for an existing reversal"
+                    ));
+            return new InventoryDto.PostMovementResponse(
+                    mapToMovementResponse(existing),
+                    mapToBalanceResponse(balance)
+            );
+        }
+
+        if (movementRepository.findReversalOf(id, organizationId).isPresent()) {
+            throw new InventoryExceptions.AlreadyReversed(id);
+        }
+
+        InventoryScope scope = movementRepository.findScope(
+                        original.getWarehouseId(),
+                        original.getProductId(),
+                        original.getProductBatchId(),
+                        original.getProductUnitId(),
+                        organizationId
+                )
+                .orElseThrow(() -> new IllegalStateException(
+                        "Unable to resolve inventory scope for movement " + id
+                ));
+        balanceRepository.lockScope(scope);
+
+        BigDecimal compensatingQuantity = original.getQuantity().negate();
+        InventoryBalance balance = applyDeltaWithRetry(scope, compensatingQuantity);
+        InventoryMovement reversal = new InventoryMovement(
+                null,
+                original.getOrganizationId(),
+                original.getStoreId(),
+                original.getWarehouseId(),
+                original.getProductId(),
+                original.getProductBatchId(),
+                original.getProductUnitId(),
+                "REVERSAL",
+                compensatingQuantity,
+                original.getUnitCost(),
+                "INVENTORY_MOVEMENT_REVERSAL",
+                original.getId(),
+                original.getId(),
+                occurredAt,
+                idempotencyKey,
+                OffsetDateTime.now()
+        );
+        InventoryMovement saved = movementRepository.create(reversal);
+
+        auditLogWriter.write(
+                organizationId,
+                userId,
+                "INVENTORY_MOVEMENT",
+                saved.getId(),
+                "REVERSE",
+                toMovementAuditJson(original),
+                toMovementAuditJson(saved)
+        );
+        auditLogWriter.write(
+                organizationId,
+                userId,
+                "INVENTORY_BALANCE",
+                balance.getId(),
+                "APPLY_REVERSAL",
                 null,
                 toBalanceAuditJson(balance)
         );
@@ -333,6 +449,7 @@ public class InventoryMovementService {
         snapshot.put("unitCost", movement.getUnitCost());
         snapshot.put("referenceType", movement.getReferenceType());
         snapshot.put("referenceId", movement.getReferenceId());
+        snapshot.put("reversalOfMovementId", movement.getReversalOfMovementId());
         snapshot.put("idempotencyKey", movement.getIdempotencyKey());
         return serializeAuditSnapshot(snapshot);
     }
@@ -372,6 +489,7 @@ public class InventoryMovementService {
                 movement.getUnitCost(),
                 movement.getReferenceType(),
                 movement.getReferenceId(),
+                movement.getReversalOfMovementId(),
                 movement.getOccurredAt(),
                 movement.getIdempotencyKey(),
                 movement.getCreatedAt()

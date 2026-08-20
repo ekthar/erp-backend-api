@@ -36,6 +36,16 @@ public class InventoryMovementController {
                 .body(movementService.post(request));
     }
 
+    @PostMapping("/{id}/reverse")
+    @PreAuthorize("hasAuthority('inventory-movements:reverse')")
+    public ResponseEntity<InventoryDto.PostMovementResponse> reverse(
+            @PathVariable Long id,
+            @Valid @RequestBody InventoryDto.ReversalRequest request
+    ) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(movementService.reverse(id, request));
+    }
+
     @GetMapping("/{id}")
     @PreAuthorize("hasAuthority('inventory-movements:read')")
     public ResponseEntity<InventoryDto.MovementResponse> getById(@PathVariable Long id) {

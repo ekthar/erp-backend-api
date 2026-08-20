@@ -47,6 +47,18 @@ public final class InventoryExceptions {
         }
     }
 
+    public static class AlreadyReversed extends RuntimeException {
+        public AlreadyReversed(Long id) {
+            super("Inventory movement has already been reversed: " + id);
+        }
+    }
+
+    public static class InvalidReversal extends RuntimeException {
+        public InvalidReversal(String message) {
+            super(message);
+        }
+    }
+
     public static class InsufficientStock extends RuntimeException {
         public InsufficientStock(Long warehouseId, Long productId) {
             super("Insufficient stock for product " + productId + " in warehouse " + warehouseId);

@@ -50,6 +50,12 @@ public final class InventoryDto {
     ) {
     }
 
+    public record ReversalRequest(
+            @NotBlank @Size(max = 100) String idempotencyKey,
+            OffsetDateTime occurredAt
+    ) {
+    }
+
     public record MovementResponse(
             Long id,
             Long organizationId,
@@ -63,6 +69,7 @@ public final class InventoryDto {
             BigDecimal unitCost,
             String referenceType,
             Long referenceId,
+            Long reversalOfMovementId,
             OffsetDateTime occurredAt,
             String idempotencyKey,
             OffsetDateTime createdAt

@@ -17,6 +17,7 @@ public class InventoryMovement {
     private final BigDecimal unitCost;
     private final String referenceType;
     private final Long referenceId;
+    private final Long reversalOfMovementId;
     private final OffsetDateTime occurredAt;
     private final String idempotencyKey;
     private final OffsetDateTime createdAt;
@@ -34,6 +35,7 @@ public class InventoryMovement {
             BigDecimal unitCost,
             String referenceType,
             Long referenceId,
+            Long reversalOfMovementId,
             OffsetDateTime occurredAt,
             String idempotencyKey,
             OffsetDateTime createdAt
@@ -50,6 +52,7 @@ public class InventoryMovement {
         this.unitCost = unitCost;
         this.referenceType = referenceType;
         this.referenceId = referenceId;
+        this.reversalOfMovementId = reversalOfMovementId;
         this.occurredAt = occurredAt;
         this.idempotencyKey = idempotencyKey;
         this.createdAt = createdAt;
@@ -101,6 +104,10 @@ public class InventoryMovement {
 
     public Long getReferenceId() {
         return referenceId;
+    }
+
+    public Long getReversalOfMovementId() {
+        return reversalOfMovementId;
     }
 
     public OffsetDateTime getOccurredAt() {

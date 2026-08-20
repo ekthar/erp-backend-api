@@ -124,6 +124,109 @@ class InventoryMovementServiceTest {
     }
 
     @Test
+    void reversesMovementWithCompensatingQuantityAndLineage() {
+        InventoryScope scope = scope(false);
+        InventoryMovement original = movement(100L, BigDecimal.valueOf(-2));
+        InventoryMovement savedReversal = movement(101L, BigDecimal.valueOf(2), 100L, "REVERSAL");
+        InventoryBalance current = balance(50L, BigDecimal.valueOf(5), 1L);
+        InventoryBalance updated = balance(50L, BigDecimal.valueOf(7), 2L);
+
+        when(movementRepository.findById(100L, 42L)).thenReturn(Optional.of(original));
+        when(movementRepository.findByIdempotencyKey("reverse-1", 42L))
+                .thenReturn(Optional.empty());
+        when(movementRepository.findReversalOf(100L, 42L)).thenReturn(Optional.empty());
+        when(movementRepository.findScope(10L, 20L, null, 30L, 42L))
+                .thenReturn(Optional.of(scope));
+        when(balanceRepository.findByKey(scope)).thenReturn(Optional.of(current));
+        when(balanceRepository.applyDelta(
+                any(InventoryBalance.class),
+                eq(BigDecimal.valueOf(2)),
+                eq(42L),
+                eq(1L),
+                eq(false)
+        )).thenReturn(Optional.of(updated));
+        when(movementRepository.create(any(InventoryMovement.class)))
+                .thenReturn(savedReversal);
+
+        InventoryDto.PostMovementResponse response = movementService.reverse(
+                100L,
+                new InventoryDto.ReversalRequest(
+                        "reverse-1",
+                        OffsetDateTime.parse("2026-08-20T11:00:00Z")
+                )
+        );
+
+        assertThat(response.movement().movementType()).isEqualTo("REVERSAL");
+        assertThat(response.movement().quantity()).isEqualByComparingTo("2");
+        assertThat(response.movement().reversalOfMovementId()).isEqualTo(100L);
+        assertThat(response.balance().quantity()).isEqualByComparingTo("7");
+        verify(balanceRepository).lockScope(scope);
+        verify(auditLogWriter, times(2)).write(
+                eq(42L),
+                eq(7L),
+                any(String.class),
+                any(Long.class),
+                any(String.class),
+                any(),
+                any(String.class)
+        );
+    }
+
+    @Test
+    void replaysAnExistingReversalWithoutChangingStockAgain() {
+        InventoryScope scope = scope(false);
+        InventoryMovement original = movement(100L, BigDecimal.valueOf(-2));
+        InventoryMovement existingReversal = movement(101L, BigDecimal.valueOf(2), 100L, "REVERSAL");
+        InventoryBalance current = balance(50L, BigDecimal.valueOf(7), 2L);
+
+        when(movementRepository.findById(100L, 42L)).thenReturn(Optional.of(original));
+        when(movementRepository.findByIdempotencyKey("reverse-1", 42L))
+                .thenReturn(Optional.of(existingReversal));
+        when(movementRepository.findScope(10L, 20L, null, 30L, 42L))
+                .thenReturn(Optional.of(scope));
+        when(balanceRepository.findByKey(scope)).thenReturn(Optional.of(current));
+
+        InventoryDto.PostMovementResponse response = movementService.reverse(
+                100L,
+                new InventoryDto.ReversalRequest("reverse-1", null)
+        );
+
+        assertThat(response.movement().id()).isEqualTo(101L);
+        assertThat(response.balance().quantity()).isEqualByComparingTo("7");
+        verify(balanceRepository, never()).applyDelta(any(), any(), any(), any(), any(Boolean.TYPE));
+        verify(movementRepository, never()).create(any(InventoryMovement.class));
+        verify(auditLogWriter, never()).write(any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void rejectsASecondReversalWithAnotherIdempotencyKey() {
+        InventoryMovement original = movement(100L, BigDecimal.valueOf(-2));
+        InventoryMovement existingReversal = movement(101L, BigDecimal.valueOf(2), 100L, "REVERSAL");
+
+        when(movementRepository.findById(100L, 42L)).thenReturn(Optional.of(original));
+        when(movementRepository.findByIdempotencyKey("reverse-2", 42L))
+                .thenReturn(Optional.empty());
+        when(movementRepository.findReversalOf(100L, 42L))
+                .thenReturn(Optional.of(existingReversal));
+
+        assertThatThrownBy(() -> movementService.reverse(
+                100L,
+                new InventoryDto.ReversalRequest("reverse-2", null)
+        )).isInstanceOf(InventoryExceptions.AlreadyReversed.class);
+    }
+
+    @Test
+    void rejectsReversingACompensatingMovement() {
+        InventoryMovement reversal = movement(101L, BigDecimal.valueOf(2), 100L, "REVERSAL");
+        when(movementRepository.findById(101L, 42L)).thenReturn(Optional.of(reversal));
+
+        assertThatThrownBy(() -> movementService.reverse(
+                101L,
+                new InventoryDto.ReversalRequest("reverse-3", null)
+        )).isInstanceOf(InventoryExceptions.InvalidReversal.class);
+    }
+
+    @Test
     void rejectsDecreaseThatWouldCreateNegativeStock() {
         InventoryScope scope = scope(false);
         InventoryBalance current = balance(50L, BigDecimal.valueOf(2), 1L);
@@ -184,6 +287,15 @@ class InventoryMovementServiceTest {
     }
 
     private InventoryMovement movement(Long id, BigDecimal quantity) {
+        return movement(id, quantity, null, "SALE");
+    }
+
+    private InventoryMovement movement(
+            Long id,
+            BigDecimal quantity,
+            Long reversalOfMovementId,
+            String movementType
+    ) {
         OffsetDateTime now = OffsetDateTime.parse("2026-08-20T10:00:00Z");
         return new InventoryMovement(
                 id,
@@ -193,13 +305,14 @@ class InventoryMovementServiceTest {
                 20L,
                 null,
                 30L,
-                "SALE",
+                movementType,
                 quantity,
                 BigDecimal.TEN,
                 "SALE",
                 900L,
+                reversalOfMovementId,
                 now,
-                "sale-1",
+                id == 101L ? "reverse-1" : "sale-1",
                 now
         );
     }

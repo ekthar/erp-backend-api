@@ -28,6 +28,8 @@ public class InventoryExceptionHandler {
 
     @ExceptionHandler({
             InventoryExceptions.IdempotencyConflict.class,
+            InventoryExceptions.AlreadyReversed.class,
+            InventoryExceptions.InvalidReversal.class,
             InventoryExceptions.InsufficientStock.class,
             InventoryExceptions.VersionConflict.class
     })

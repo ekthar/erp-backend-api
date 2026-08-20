@@ -12,6 +12,8 @@ public interface InventoryMovementRepository {
 
     Optional<InventoryMovement> findByIdempotencyKey(String idempotencyKey, Long organizationId);
 
+    Optional<InventoryMovement> findReversalOf(Long originalMovementId, Long organizationId);
+
     List<InventoryMovement> findAll(
             Long warehouseId,
             Long productId,
@@ -41,4 +43,6 @@ public interface InventoryMovementRepository {
     );
 
     void lockIdempotencyKey(Long organizationId, String idempotencyKey);
+
+    void lockMovement(Long movementId, Long organizationId);
 }
