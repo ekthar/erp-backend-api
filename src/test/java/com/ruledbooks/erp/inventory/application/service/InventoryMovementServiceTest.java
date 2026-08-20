@@ -1,0 +1,196 @@
+package com.ruledbooks.erp.inventory.application.service;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.ruledbooks.erp.inventory.application.dto.InventoryDto;
+import com.ruledbooks.erp.inventory.domain.exception.InventoryExceptions;
+import com.ruledbooks.erp.inventory.domain.model.InventoryBalance;
+import com.ruledbooks.erp.inventory.domain.model.InventoryMovement;
+import com.ruledbooks.erp.inventory.domain.model.InventoryScope;
+import com.ruledbooks.erp.inventory.domain.repository.InventoryBalanceRepository;
+import com.ruledbooks.erp.inventory.domain.repository.InventoryMovementRepository;
+import com.ruledbooks.erp.shared.infrastructure.audit.AuditLogWriter;
+import com.ruledbooks.erp.shared.infrastructure.security.CurrentUserContext;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class InventoryMovementServiceTest {
+
+    @Mock
+    private InventoryMovementRepository movementRepository;
+
+    @Mock
+    private InventoryBalanceRepository balanceRepository;
+
+    @Mock
+    private AuditLogWriter auditLogWriter;
+
+    private InventoryMovementService movementService;
+
+    @BeforeEach
+    void setUp() {
+        movementService = new InventoryMovementService(
+                movementRepository,
+                balanceRepository,
+                auditLogWriter,
+                new ObjectMapper()
+        );
+        CurrentUserContext.set(7L, 42L);
+    }
+
+    @AfterEach
+    void tearDown() {
+        CurrentUserContext.clear();
+    }
+
+    @Test
+    void postsPositiveMovementAndCreatesInitialBalance() {
+        InventoryScope scope = scope(false);
+        InventoryBalance createdBalance = balance(50L, BigDecimal.valueOf(5), 0L);
+        InventoryMovement savedMovement = movement(100L, BigDecimal.valueOf(5));
+
+        stubValidScope(scope);
+        when(movementRepository.findByIdempotencyKey("sale-1", 42L))
+                .thenReturn(Optional.empty());
+        when(balanceRepository.findByKey(scope)).thenReturn(Optional.empty());
+        when(balanceRepository.create(any(InventoryBalance.class)))
+                .thenReturn(Optional.of(createdBalance));
+        when(movementRepository.create(any(InventoryMovement.class)))
+                .thenReturn(savedMovement);
+
+        InventoryDto.PostMovementResponse response = movementService.post(request("sale-1", 5));
+
+        assertThat(response.movement().id()).isEqualTo(100L);
+        assertThat(response.balance().id()).isEqualTo(50L);
+        assertThat(response.balance().quantity()).isEqualByComparingTo("5");
+        verify(movementRepository).lockIdempotencyKey(42L, "sale-1");
+        verify(auditLogWriter, times(2)).write(
+                eq(42L),
+                eq(7L),
+                any(String.class),
+                any(Long.class),
+                any(String.class),
+                eq(null),
+                any(String.class)
+        );
+    }
+
+    @Test
+    void replaysSameIdempotentMovementWithoutChangingBalanceAgain() {
+        InventoryScope scope = scope(false);
+        InventoryMovement existing = movement(100L, BigDecimal.valueOf(-2));
+        InventoryBalance current = balance(50L, BigDecimal.valueOf(8), 1L);
+
+        stubValidScope(scope);
+        when(movementRepository.findByIdempotencyKey("sale-1", 42L))
+                .thenReturn(Optional.of(existing));
+        when(balanceRepository.findByKey(scope)).thenReturn(Optional.of(current));
+
+        InventoryDto.PostMovementResponse response = movementService.post(request("sale-1", -2));
+
+        assertThat(response.movement().id()).isEqualTo(100L);
+        assertThat(response.balance().quantity()).isEqualByComparingTo("8");
+        verify(balanceRepository, never()).applyDelta(any(), any(), any(), any(), any(Boolean.TYPE));
+        verify(balanceRepository, never()).create(any(InventoryBalance.class));
+        verify(movementRepository, never()).create(any(InventoryMovement.class));
+        verify(auditLogWriter, never()).write(any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void rejectsDecreaseThatWouldCreateNegativeStock() {
+        InventoryScope scope = scope(false);
+        InventoryBalance current = balance(50L, BigDecimal.valueOf(2), 1L);
+
+        stubValidScope(scope);
+        when(movementRepository.findByIdempotencyKey("sale-1", 42L))
+                .thenReturn(Optional.empty());
+        when(balanceRepository.findByKey(scope)).thenReturn(Optional.of(current));
+
+        assertThatThrownBy(() -> movementService.post(request("sale-1", -3)))
+                .isInstanceOf(InventoryExceptions.InsufficientStock.class);
+
+        verify(balanceRepository, never()).applyDelta(any(), any(), any(), any(), any(Boolean.TYPE));
+        verify(movementRepository, never()).create(any(InventoryMovement.class));
+    }
+
+    private void stubValidScope(InventoryScope scope) {
+        when(movementRepository.warehouseExists(10L, 42L)).thenReturn(true);
+        when(movementRepository.productExists(20L, 42L)).thenReturn(true);
+        when(movementRepository.productUnitBelongsToProduct(30L, 20L, 42L)).thenReturn(true);
+        when(movementRepository.findScope(10L, 20L, null, 30L, 42L))
+                .thenReturn(Optional.of(scope));
+    }
+
+    private InventoryDto.CreateMovementRequest request(String key, int quantity) {
+        return new InventoryDto.CreateMovementRequest(
+                10L,
+                20L,
+                null,
+                30L,
+                "SALE",
+                BigDecimal.valueOf(quantity),
+                BigDecimal.TEN,
+                "SALE",
+                900L,
+                OffsetDateTime.parse("2026-08-20T10:00:00Z"),
+                key
+        );
+    }
+
+    private InventoryScope scope(boolean allowNegative) {
+        return new InventoryScope(42L, 5L, 10L, 20L, null, 30L, allowNegative);
+    }
+
+    private InventoryBalance balance(Long id, BigDecimal quantity, Long version) {
+        OffsetDateTime now = OffsetDateTime.parse("2026-08-20T10:00:00Z");
+        return new InventoryBalance(
+                id,
+                10L,
+                20L,
+                null,
+                30L,
+                quantity,
+                BigDecimal.ZERO,
+                version,
+                now
+        );
+    }
+
+    private InventoryMovement movement(Long id, BigDecimal quantity) {
+        OffsetDateTime now = OffsetDateTime.parse("2026-08-20T10:00:00Z");
+        return new InventoryMovement(
+                id,
+                42L,
+                5L,
+                10L,
+                20L,
+                null,
+                30L,
+                "SALE",
+                quantity,
+                BigDecimal.TEN,
+                "SALE",
+                900L,
+                now,
+                "sale-1",
+                now
+        );
+    }
+}
