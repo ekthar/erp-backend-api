@@ -72,6 +72,7 @@ class VariantServiceTest {
         assertThat(response.productId()).isEqualTo(100L);
         assertThat(response.variantCode()).isEqualTo("BLUE-L");
         verify(variantRepository).productExists(100L, 42L);
+        verify(variantRepository).existsByCodeAndProductId("BLUE-L", 100L);
         verify(auditLogWriter).write(
                 eq(42L),
                 eq(7L),
@@ -116,6 +117,26 @@ class VariantServiceTest {
         verify(auditLogWriter, never()).write(
                 any(), any(), any(), any(), any(), any(), any()
         );
+    }
+
+    @Test
+    void updateVariantPreservesAttributesWhenOmitted() {
+        CurrentUserContext.set(7L, 42L);
+        when(variantRepository.findById(200L, 42L))
+                .thenReturn(Optional.of(variant(200L, 100L, 3L)));
+        when(variantRepository.update(any(Variant.class), eq(42L), eq(3L), any(String.class)))
+                .thenAnswer(invocation -> {
+                    Variant changed = invocation.getArgument(0);
+                    return Optional.of(changed);
+                });
+
+        VariantDto.VariantResponse response = variantService.update(
+                200L,
+                new VariantDto.UpdateVariantRequest("New name", null, true, 3L)
+        );
+
+        assertThat(response.attributes()).containsEntry("size", "Large");
+        verify(variantRepository).update(any(Variant.class), eq(42L), eq(3L), any(String.class));
     }
 
     private Variant variant(Long id, Long productId, Long version) {
