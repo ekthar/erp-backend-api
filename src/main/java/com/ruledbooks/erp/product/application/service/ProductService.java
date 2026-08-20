@@ -2,8 +2,10 @@ package com.ruledbooks.erp.product.application.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.ruledbooks.erp.barcode.application.dto.BarcodeDto;
 import com.ruledbooks.erp.product.application.dto.ProductDto.CreateProductRequest;
 import com.ruledbooks.erp.product.application.dto.ProductDto.ProductResponse;
+import com.ruledbooks.erp.barcode.application.service.BarcodeService;
 import com.ruledbooks.erp.product.application.dto.ProductDto.UpdateProductRequest;
 import com.ruledbooks.erp.product.domain.exception.ProductAlreadyExistsException;
 import com.ruledbooks.erp.product.domain.exception.ProductNotFoundException;
@@ -28,13 +30,16 @@ public class ProductService {
     private static final int MAX_PAGE_SIZE = 100;
 
     private final ProductRepository productRepository;
+    private final BarcodeService barcodeService;
     private final AuditLogWriter auditLogWriter;
     private final ObjectMapper objectMapper;
 
     public ProductService(ProductRepository productRepository,
+                          BarcodeService barcodeService,
                           AuditLogWriter auditLogWriter,
                           ObjectMapper objectMapper) {
         this.productRepository = productRepository;
+        this.barcodeService = barcodeService;
         this.auditLogWriter = auditLogWriter;
         this.objectMapper = objectMapper;
     }
@@ -69,6 +74,15 @@ public class ProductService {
         );
 
         Product saved = productRepository.create(product);
+        barcodeService.ensureAutoBarcode(saved.getId());
+
+        if (request.manualBarcode() != null && !request.manualBarcode().isBlank()) {
+            barcodeService.replaceManualBarcode(
+                    saved.getId(),
+                    new BarcodeDto.ManualBarcodeRequest(request.manualBarcode(), null)
+            );
+        }
+
         auditLogWriter.write(
                 organizationId,
                 currentUserId(),

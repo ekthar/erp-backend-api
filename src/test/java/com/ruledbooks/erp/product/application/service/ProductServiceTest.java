@@ -1,6 +1,7 @@
 package com.ruledbooks.erp.product.application.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.ruledbooks.erp.barcode.application.service.BarcodeService;
 import com.ruledbooks.erp.product.application.dto.ProductDto.CreateProductRequest;
 import com.ruledbooks.erp.product.application.dto.ProductDto.ProductResponse;
 import com.ruledbooks.erp.product.application.dto.ProductDto.UpdateProductRequest;
@@ -39,6 +40,9 @@ class ProductServiceTest {
 
     @Mock
     private ProductRepository productRepository;
+
+    @Mock
+    private BarcodeService barcodeService;
 
     @Mock
     private AuditLogWriter auditLogWriter;

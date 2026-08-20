@@ -19,8 +19,21 @@ public final class ProductDto {
             @NotBlank @Size(max = 30) String productType,
             Boolean trackBatch,
             Boolean trackSerial,
-            Boolean trackExpiry
+            Boolean trackExpiry,
+            @Size(max = 100) String manualBarcode
     ) {
+
+        public CreateProductRequest(
+                String sku,
+                String name,
+                String description,
+                String productType,
+                Boolean trackBatch,
+                Boolean trackSerial,
+                Boolean trackExpiry
+        ) {
+            this(sku, name, description, productType, trackBatch, trackSerial, trackExpiry, null);
+        }
     }
 
     public record UpdateProductRequest(
