@@ -31,7 +31,7 @@ public class InventoryMovementService {
     private static final int MAX_PAGE_SIZE = 100;
     private static final int MAX_BALANCE_UPDATE_RETRIES = 3;
     private static final Set<String> ALLOWED_MOVEMENT_TYPES =
-            Set.of("IN", "OUT", "ADJUSTMENT", "TRANSFER", "SALE");
+            Set.of("IN", "OUT", "RETURN", "RECEIVED", "ADJUSTMENT", "TRANSFER", "SALE", "DAMAGE");
 
     private final InventoryMovementRepository movementRepository;
     private final InventoryBalanceRepository balanceRepository;
@@ -83,6 +83,7 @@ public class InventoryMovementService {
                 )
                 .orElseThrow(() -> new IllegalStateException("Unable to resolve inventory scope"));
 
+        balanceRepository.lockScope(scope);
         movementRepository.lockIdempotencyKey(organizationId, idempotencyKey);
         InventoryMovement existing = movementRepository
                 .findByIdempotencyKey(idempotencyKey, organizationId)
@@ -245,12 +246,18 @@ public class InventoryMovementService {
                     "Unsupported movement type: " + movementType
             );
         }
-        if ("IN".equals(movementType) && quantity.signum() < 0) {
+        if (("IN".equals(movementType)
+                || "RETURN".equals(movementType)
+                || "RECEIVED".equals(movementType))
+                && quantity.signum() < 0) {
             throw new InventoryExceptions.InvalidQuantity(
-                    "IN movements must have a positive quantity"
+                    movementType + " movements must have a positive quantity"
             );
         }
-        if (("OUT".equals(movementType) || "SALE".equals(movementType)) && quantity.signum() > 0) {
+        if (("OUT".equals(movementType)
+                || "SALE".equals(movementType)
+                || "DAMAGE".equals(movementType))
+                && quantity.signum() > 0) {
             throw new InventoryExceptions.InvalidQuantity(
                     movementType + " movements must have a negative quantity"
             );
@@ -308,6 +315,9 @@ public class InventoryMovementService {
     }
 
     private String normalizeRequired(String value) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException("Value must not be blank");
+        }
         return value.trim();
     }
 

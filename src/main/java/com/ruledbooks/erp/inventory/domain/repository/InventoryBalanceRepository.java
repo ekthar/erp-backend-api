@@ -33,6 +33,8 @@ public interface InventoryBalanceRepository {
             Long organizationId
     );
 
+    void lockScope(InventoryScope scope);
+
     Optional<InventoryBalance> create(InventoryBalance balance);
 
     Optional<InventoryBalance> applyDelta(

@@ -80,6 +80,7 @@ class InventoryMovementServiceTest {
         assertThat(response.movement().id()).isEqualTo(100L);
         assertThat(response.balance().id()).isEqualTo(50L);
         assertThat(response.balance().quantity()).isEqualByComparingTo("5");
+        verify(balanceRepository).lockScope(scope);
         verify(movementRepository).lockIdempotencyKey(42L, "in-1");
         verify(auditLogWriter, times(2)).write(
                 eq(42L),
@@ -90,6 +91,15 @@ class InventoryMovementServiceTest {
                 eq(null),
                 any(String.class)
         );
+    }
+
+    @Test
+    void rejectsUnsupportedMovementTypeBeforeTouchingInventoryReferences() {
+        assertThatThrownBy(() -> movementService.post(request("invalid-1", "RECEIVING", 1)))
+                .isInstanceOf(InventoryExceptions.InvalidQuantity.class)
+                .hasMessageContaining("Unsupported movement type");
+
+        verify(movementRepository, never()).warehouseExists(any(), any());
     }
 
     @Test

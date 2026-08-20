@@ -125,6 +125,19 @@ public class JooqInventoryBalanceRepository implements InventoryBalanceRepositor
     }
 
     @Override
+    public void lockScope(InventoryScope scope) {
+        String lockKey = scope.organizationId()
+                + ":" + scope.warehouseId()
+                + ":" + scope.productId()
+                + ":" + scope.productBatchId()
+                + ":" + scope.productUnitId();
+        dsl.fetch(
+                "SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
+                lockKey
+        );
+    }
+
+    @Override
     public Optional<InventoryBalance> create(InventoryBalance balance) {
         try {
             Record inserted = dsl.insertInto(table("inventory_balances"))

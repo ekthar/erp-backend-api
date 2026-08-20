@@ -22,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -241,6 +242,7 @@ public class StockAdjustmentService {
             Long organizationId
     ) {
         return adjustment.getLines().stream()
+                .sorted(Comparator.comparing(this::lineKey))
                 .map(line -> {
                     InventoryScope scope = movementRepository.findScope(
                                     adjustment.getWarehouseId(),
@@ -252,6 +254,7 @@ public class StockAdjustmentService {
                             .orElseThrow(() -> new IllegalArgumentException(
                                     "Unable to resolve inventory line for adjustment " + adjustment.getId()
                             ));
+                    balanceRepository.lockScope(scope);
                     BigDecimal liveSystemQuantity = balanceRepository.findByKey(scope)
                             .map(InventoryBalance::getQuantity)
                             .orElse(BigDecimal.ZERO);
@@ -315,6 +318,12 @@ public class StockAdjustmentService {
                     );
                 })
                 .toList();
+    }
+
+    private String lineKey(StockAdjustmentLine line) {
+        return line.getProductId() + ":"
+                + line.getProductBatchId() + ":"
+                + line.getProductUnitId();
     }
 
     private void validateProductReferences(
