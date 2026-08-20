@@ -63,5 +63,9 @@ public final class InventoryExceptions {
         public InvalidQuantity() {
             super("Inventory movement quantity must not be zero");
         }
+
+        public InvalidQuantity(String message) {
+            super(message);
+        }
     }
 }

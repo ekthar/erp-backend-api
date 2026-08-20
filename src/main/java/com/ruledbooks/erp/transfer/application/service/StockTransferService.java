@@ -54,6 +54,7 @@ public class StockTransferService {
     @Transactional
     public StockTransferDto.Response create(StockTransferDto.CreateRequest request) {
         Long organizationId = requiredOrganizationId();
+        Long userId = requiredUserId();
         Long storeId = validateWarehouses(
                 request.fromWarehouseId(),
                 request.toWarehouseId(),
@@ -87,7 +88,7 @@ public class StockTransferService {
 
         auditLogWriter.write(
                 organizationId,
-                currentUserId(),
+                userId,
                 "STOCK_TRANSFER",
                 complete.getId(),
                 "CREATE",
@@ -124,6 +125,7 @@ public class StockTransferService {
             StockTransferDto.UpdateRequest request
     ) {
         Long organizationId = requiredOrganizationId();
+        Long userId = requiredUserId();
         StockTransfer existing = transferRepository.findById(id, organizationId)
                 .orElseThrow(() -> new StockTransferExceptions.NotFound(id));
         ensureStatus(existing, "DRAFT");
@@ -137,7 +139,7 @@ public class StockTransferService {
 
         auditLogWriter.write(
                 organizationId,
-                currentUserId(),
+                userId,
                 "STOCK_TRANSFER",
                 saved.getId(),
                 "UPDATE",
@@ -153,25 +155,10 @@ public class StockTransferService {
             StockTransferDto.LifecycleRequest request
     ) {
         Long organizationId = requiredOrganizationId();
+        Long userId = requiredUserId();
         StockTransfer existing = transferRepository.findById(id, organizationId)
                 .orElseThrow(() -> new StockTransferExceptions.NotFound(id));
         ensureStatus(existing, "DRAFT");
-
-        for (StockTransferLine line : existing.getLines()) {
-            inventoryMovementService.post(new InventoryDto.CreateMovementRequest(
-                    existing.getFromWarehouseId(),
-                    line.getProductId(),
-                    line.getProductBatchId(),
-                    line.getProductUnitId(),
-                    "TRANSFER",
-                    line.getQuantity().negate(),
-                    BigDecimal.ZERO,
-                    "STOCK_TRANSFER",
-                    existing.getId(),
-                    OffsetDateTime.now(),
-                    "transfer:" + existing.getId() + ":line:" + line.getId() + ":OUT"
-            ));
-        }
 
         StockTransfer shipped = transferRepository.markShipped(
                         id,
@@ -181,9 +168,25 @@ public class StockTransferService {
                 )
                 .orElseThrow(() -> new StockTransferExceptions.VersionConflict(id));
 
+        for (StockTransferLine line : shipped.getLines()) {
+            inventoryMovementService.post(new InventoryDto.CreateMovementRequest(
+                    shipped.getFromWarehouseId(),
+                    line.getProductId(),
+                    line.getProductBatchId(),
+                    line.getProductUnitId(),
+                    "TRANSFER",
+                    line.getQuantity().negate(),
+                    BigDecimal.ZERO,
+                    "STOCK_TRANSFER",
+                    shipped.getId(),
+                    OffsetDateTime.now(),
+                    "transfer:" + shipped.getId() + ":line:" + line.getId() + ":OUT"
+            ));
+        }
+
         auditLogWriter.write(
                 organizationId,
-                currentUserId(),
+                userId,
                 "STOCK_TRANSFER",
                 shipped.getId(),
                 "SHIP",
@@ -199,25 +202,10 @@ public class StockTransferService {
             StockTransferDto.LifecycleRequest request
     ) {
         Long organizationId = requiredOrganizationId();
+        Long userId = requiredUserId();
         StockTransfer existing = transferRepository.findById(id, organizationId)
                 .orElseThrow(() -> new StockTransferExceptions.NotFound(id));
         ensureStatus(existing, "SHIPPED");
-
-        for (StockTransferLine line : existing.getLines()) {
-            inventoryMovementService.post(new InventoryDto.CreateMovementRequest(
-                    existing.getToWarehouseId(),
-                    line.getProductId(),
-                    line.getProductBatchId(),
-                    line.getProductUnitId(),
-                    "TRANSFER",
-                    line.getQuantity(),
-                    BigDecimal.ZERO,
-                    "STOCK_TRANSFER",
-                    existing.getId(),
-                    OffsetDateTime.now(),
-                    "transfer:" + existing.getId() + ":line:" + line.getId() + ":IN"
-            ));
-        }
 
         StockTransfer received = transferRepository.markReceived(
                         id,
@@ -227,9 +215,25 @@ public class StockTransferService {
                 )
                 .orElseThrow(() -> new StockTransferExceptions.VersionConflict(id));
 
+        for (StockTransferLine line : received.getLines()) {
+            inventoryMovementService.post(new InventoryDto.CreateMovementRequest(
+                    received.getToWarehouseId(),
+                    line.getProductId(),
+                    line.getProductBatchId(),
+                    line.getProductUnitId(),
+                    "TRANSFER",
+                    line.getQuantity(),
+                    BigDecimal.ZERO,
+                    "STOCK_TRANSFER",
+                    received.getId(),
+                    OffsetDateTime.now(),
+                    "transfer:" + received.getId() + ":line:" + line.getId() + ":IN"
+            ));
+        }
+
         auditLogWriter.write(
                 organizationId,
-                currentUserId(),
+                userId,
                 "STOCK_TRANSFER",
                 received.getId(),
                 "RECEIVE",
@@ -319,8 +323,9 @@ public class StockTransferService {
                 .orElseThrow(MissingOrganizationContextException::new);
     }
 
-    private Long currentUserId() {
-        return CurrentUserContext.getCurrentUserId().orElse(null);
+    private Long requiredUserId() {
+        return CurrentUserContext.getCurrentUserId()
+                .orElseThrow(() -> new IllegalStateException("Authenticated user context is required"));
     }
 
     private String toAuditJson(StockTransfer transfer) {

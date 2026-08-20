@@ -23,12 +23,15 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 @Service
 public class InventoryMovementService {
 
     private static final int MAX_PAGE_SIZE = 100;
     private static final int MAX_BALANCE_UPDATE_RETRIES = 3;
+    private static final Set<String> ALLOWED_MOVEMENT_TYPES =
+            Set.of("IN", "OUT", "ADJUSTMENT", "TRANSFER", "SALE");
 
     private final InventoryMovementRepository movementRepository;
     private final InventoryBalanceRepository balanceRepository;
@@ -51,11 +54,12 @@ public class InventoryMovementService {
     public InventoryDto.PostMovementResponse post(InventoryDto.CreateMovementRequest request) {
         Long organizationId = requiredOrganizationId();
         BigDecimal quantity = request.quantity();
-        if (quantity.signum() == 0) {
+        if (quantity == null || quantity.signum() == 0) {
             throw new InventoryExceptions.InvalidQuantity();
         }
 
         String movementType = normalizeRequired(request.movementType()).toUpperCase(Locale.ROOT);
+        validateMovementType(movementType, quantity);
         String referenceType = normalizeRequired(request.referenceType()).toUpperCase(Locale.ROOT);
         String idempotencyKey = normalizeRequired(request.idempotencyKey());
         OffsetDateTime occurredAt = request.occurredAt() == null
@@ -233,6 +237,24 @@ public class InventoryMovementService {
         }
 
         throw new InventoryExceptions.VersionConflict(scope.warehouseId());
+    }
+
+    private void validateMovementType(String movementType, BigDecimal quantity) {
+        if (!ALLOWED_MOVEMENT_TYPES.contains(movementType)) {
+            throw new InventoryExceptions.InvalidQuantity(
+                    "Unsupported movement type: " + movementType
+            );
+        }
+        if ("IN".equals(movementType) && quantity.signum() < 0) {
+            throw new InventoryExceptions.InvalidQuantity(
+                    "IN movements must have a positive quantity"
+            );
+        }
+        if (("OUT".equals(movementType) || "SALE".equals(movementType)) && quantity.signum() > 0) {
+            throw new InventoryExceptions.InvalidQuantity(
+                    movementType + " movements must have a negative quantity"
+            );
+        }
     }
 
     private void validateReferences(

@@ -31,7 +31,7 @@ public final class StockTransferDto {
             @NotNull Long fromWarehouseId,
             @NotNull Long toWarehouseId,
             @NotBlank @Size(max = 50)
-            @Pattern(regexp = "^[A-Z0-9_-]+$", message = "Transfer number must be uppercase alphanumeric")
+            @Pattern(regexp = "(?i)^[A-Z0-9_-]+$", message = "Transfer number must be alphanumeric")
             String transferNo,
             @NotEmpty @Valid List<LineRequest> lines
     ) {

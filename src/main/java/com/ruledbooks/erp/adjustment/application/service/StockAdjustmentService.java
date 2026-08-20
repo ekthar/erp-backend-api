@@ -187,11 +187,21 @@ public class StockAdjustmentService {
                 .orElseThrow(() -> new StockAdjustmentExceptions.NotFound(id));
         ensureDraft(existing);
 
-        if (existing.getLines().stream().noneMatch(line -> line.getVarianceQuantity().signum() != 0)) {
+        List<StockAdjustmentLine> lines = recomputeVariances(existing, organizationId);
+        if (lines.stream().noneMatch(line -> line.getVarianceQuantity().signum() != 0)) {
             throw new StockAdjustmentExceptions.EmptyVariance(id);
         }
 
-        for (StockAdjustmentLine line : existing.getLines()) {
+        adjustmentRepository.approve(
+                        id,
+                        organizationId,
+                        userId,
+                        request.expectedVersion(),
+                        OffsetDateTime.now()
+                )
+                .orElseThrow(() -> new StockAdjustmentExceptions.VersionConflict(id));
+
+        for (StockAdjustmentLine line : lines) {
             if (line.getVarianceQuantity().signum() == 0) {
                 continue;
             }
@@ -210,14 +220,9 @@ public class StockAdjustmentService {
             ));
         }
 
-        StockAdjustment approved = adjustmentRepository.approve(
-                        id,
-                        organizationId,
-                        userId,
-                        request.expectedVersion(),
-                        OffsetDateTime.now()
-                )
-                .orElseThrow(() -> new StockAdjustmentExceptions.VersionConflict(id));
+        adjustmentRepository.replaceDraftLines(id, organizationId, lines);
+        StockAdjustment approved = adjustmentRepository.findById(id, organizationId)
+                .orElseThrow(() -> new StockAdjustmentExceptions.NotFound(id));
 
         auditLogWriter.write(
                 organizationId,
@@ -229,6 +234,42 @@ public class StockAdjustmentService {
                 toAuditJson(approved)
         );
         return mapToResponse(approved);
+    }
+
+    private List<StockAdjustmentLine> recomputeVariances(
+            StockAdjustment adjustment,
+            Long organizationId
+    ) {
+        return adjustment.getLines().stream()
+                .map(line -> {
+                    InventoryScope scope = movementRepository.findScope(
+                                    adjustment.getWarehouseId(),
+                                    line.getProductId(),
+                                    line.getProductBatchId(),
+                                    line.getProductUnitId(),
+                                    organizationId
+                            )
+                            .orElseThrow(() -> new IllegalArgumentException(
+                                    "Unable to resolve inventory line for adjustment " + adjustment.getId()
+                            ));
+                    BigDecimal liveSystemQuantity = balanceRepository.findByKey(scope)
+                            .map(InventoryBalance::getQuantity)
+                            .orElse(BigDecimal.ZERO);
+                    BigDecimal variance = line.getCountedQuantity().subtract(liveSystemQuantity);
+
+                    return new StockAdjustmentLine(
+                            line.getId(),
+                            adjustment.getId(),
+                            line.getProductId(),
+                            line.getProductBatchId(),
+                            line.getProductUnitId(),
+                            liveSystemQuantity,
+                            line.getCountedQuantity(),
+                            variance,
+                            line.getUnitCost()
+                    );
+                })
+                .toList();
     }
 
     private List<StockAdjustmentLine> prepareLines(

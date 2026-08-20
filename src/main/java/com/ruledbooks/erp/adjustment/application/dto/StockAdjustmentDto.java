@@ -32,7 +32,7 @@ public final class StockAdjustmentDto {
     public record CreateRequest(
             @NotNull Long warehouseId,
             @NotBlank @Size(max = 50)
-            @Pattern(regexp = "^[A-Z0-9_-]+$", message = "Adjustment number must be uppercase alphanumeric")
+            @Pattern(regexp = "(?i)^[A-Z0-9_-]+$", message = "Adjustment number must be alphanumeric")
             String adjustmentNo,
             @NotBlank @Size(max = 200) String reason,
             @NotEmpty @Valid List<LineRequest> lines

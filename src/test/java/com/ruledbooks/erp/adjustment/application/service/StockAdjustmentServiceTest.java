@@ -7,6 +7,8 @@ import com.ruledbooks.erp.adjustment.domain.model.StockAdjustment;
 import com.ruledbooks.erp.adjustment.domain.model.StockAdjustmentLine;
 import com.ruledbooks.erp.adjustment.domain.repository.StockAdjustmentRepository;
 import com.ruledbooks.erp.inventory.application.service.InventoryMovementService;
+import com.ruledbooks.erp.inventory.domain.model.InventoryBalance;
+import com.ruledbooks.erp.inventory.domain.model.InventoryScope;
 import com.ruledbooks.erp.inventory.domain.repository.InventoryBalanceRepository;
 import com.ruledbooks.erp.inventory.domain.repository.InventoryMovementRepository;
 import com.ruledbooks.erp.shared.infrastructure.audit.AuditLogWriter;
@@ -75,6 +77,10 @@ class StockAdjustmentServiceTest {
                 2L
         );
         when(adjustmentRepository.findById(10L, 42L)).thenReturn(Optional.of(draft));
+        when(movementRepository.findScope(100L, 20L, null, 30L, 42L))
+                .thenReturn(Optional.of(scope()));
+        when(balanceRepository.findByKey(scope()))
+                .thenReturn(Optional.of(balance(BigDecimal.TEN)));
 
         assertThatThrownBy(() -> adjustmentService.approve(
                 10L,
@@ -141,6 +147,24 @@ class StockAdjustmentServiceTest {
                 BigDecimal.TEN.add(variance),
                 variance,
                 BigDecimal.TEN
+        );
+    }
+
+    private InventoryScope scope() {
+        return new InventoryScope(42L, 5L, 100L, 20L, null, 30L, true);
+    }
+
+    private InventoryBalance balance(BigDecimal quantity) {
+        return new InventoryBalance(
+                1L,
+                100L,
+                20L,
+                null,
+                30L,
+                quantity,
+                BigDecimal.ZERO,
+                0L,
+                OffsetDateTime.parse("2026-08-20T10:00:00Z")
         );
     }
 }

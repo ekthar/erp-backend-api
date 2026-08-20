@@ -67,7 +67,7 @@ class InventoryMovementServiceTest {
         InventoryMovement savedMovement = movement(100L, BigDecimal.valueOf(5));
 
         stubValidScope(scope);
-        when(movementRepository.findByIdempotencyKey("sale-1", 42L))
+        when(movementRepository.findByIdempotencyKey("in-1", 42L))
                 .thenReturn(Optional.empty());
         when(balanceRepository.findByKey(scope)).thenReturn(Optional.empty());
         when(balanceRepository.create(any(InventoryBalance.class)))
@@ -75,12 +75,12 @@ class InventoryMovementServiceTest {
         when(movementRepository.create(any(InventoryMovement.class)))
                 .thenReturn(savedMovement);
 
-        InventoryDto.PostMovementResponse response = movementService.post(request("sale-1", 5));
+        InventoryDto.PostMovementResponse response = movementService.post(request("in-1", "IN", 5));
 
         assertThat(response.movement().id()).isEqualTo(100L);
         assertThat(response.balance().id()).isEqualTo(50L);
         assertThat(response.balance().quantity()).isEqualByComparingTo("5");
-        verify(movementRepository).lockIdempotencyKey(42L, "sale-1");
+        verify(movementRepository).lockIdempotencyKey(42L, "in-1");
         verify(auditLogWriter, times(2)).write(
                 eq(42L),
                 eq(7L),
@@ -103,7 +103,7 @@ class InventoryMovementServiceTest {
                 .thenReturn(Optional.of(existing));
         when(balanceRepository.findByKey(scope)).thenReturn(Optional.of(current));
 
-        InventoryDto.PostMovementResponse response = movementService.post(request("sale-1", -2));
+        InventoryDto.PostMovementResponse response = movementService.post(request("sale-1", "SALE", -2));
 
         assertThat(response.movement().id()).isEqualTo(100L);
         assertThat(response.balance().quantity()).isEqualByComparingTo("8");
@@ -123,7 +123,7 @@ class InventoryMovementServiceTest {
                 .thenReturn(Optional.empty());
         when(balanceRepository.findByKey(scope)).thenReturn(Optional.of(current));
 
-        assertThatThrownBy(() -> movementService.post(request("sale-1", -3)))
+        assertThatThrownBy(() -> movementService.post(request("sale-1", "SALE", -3)))
                 .isInstanceOf(InventoryExceptions.InsufficientStock.class);
 
         verify(balanceRepository, never()).applyDelta(any(), any(), any(), any(), any(Boolean.TYPE));
@@ -138,13 +138,13 @@ class InventoryMovementServiceTest {
                 .thenReturn(Optional.of(scope));
     }
 
-    private InventoryDto.CreateMovementRequest request(String key, int quantity) {
+    private InventoryDto.CreateMovementRequest request(String key, String type, int quantity) {
         return new InventoryDto.CreateMovementRequest(
                 10L,
                 20L,
                 null,
                 30L,
-                "SALE",
+                type,
                 BigDecimal.valueOf(quantity),
                 BigDecimal.TEN,
                 "SALE",

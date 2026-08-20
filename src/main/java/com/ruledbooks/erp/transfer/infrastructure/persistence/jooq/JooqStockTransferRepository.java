@@ -15,7 +15,10 @@ import java.math.BigDecimal;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.select;
@@ -41,13 +44,33 @@ public class JooqStockTransferRepository implements StockTransferRepository {
 
     @Override
     public List<StockTransfer> findAll(Long organizationId, int limit, int offset) {
-        return dsl.selectFrom(table("stock_transfers"))
+        List<Record> records = dsl.selectFrom(table("stock_transfers"))
                 .where(organizationTransferCondition(field("store_id", Long.class), organizationId))
                 .orderBy(field("id", Long.class).desc())
                 .limit(limit)
                 .offset(offset)
-                .fetch()
-                .map(record -> mapHeader(record, List.of()));
+                .fetch();
+
+        Set<Long> ids = records.stream()
+                .map(record -> record.get("id", Long.class))
+                .collect(Collectors.toSet());
+        Map<Long, List<StockTransferLine>> linesByTransfer = ids.isEmpty()
+                ? Map.of()
+                : dsl.selectFrom(table("stock_transfer_lines"))
+                        .where(field("transfer_id", Long.class).in(ids))
+                        .fetch()
+                        .stream()
+                        .collect(Collectors.groupingBy(
+                                line -> line.get("transfer_id", Long.class),
+                                Collectors.mapping(this::mapLine, Collectors.toList())
+                        ));
+
+        return records.stream()
+                .map(record -> mapHeader(
+                        record,
+                        linesByTransfer.getOrDefault(record.get("id", Long.class), List.of())
+                ))
+                .toList();
     }
 
     @Override

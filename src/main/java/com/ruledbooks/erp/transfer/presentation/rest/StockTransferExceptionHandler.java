@@ -1,5 +1,6 @@
 package com.ruledbooks.erp.transfer.presentation.rest;
 
+import com.ruledbooks.erp.inventory.domain.exception.InventoryExceptions;
 import com.ruledbooks.erp.shared.application.dto.ApiErrorResponse;
 import com.ruledbooks.erp.transfer.domain.exception.StockTransferExceptions;
 import jakarta.servlet.http.HttpServletRequest;
@@ -16,7 +17,13 @@ public class StockTransferExceptionHandler {
             StockTransferExceptions.WarehouseNotFound.class,
             StockTransferExceptions.ProductNotFound.class,
             StockTransferExceptions.ProductUnitNotFound.class,
-            StockTransferExceptions.ProductBatchNotFound.class
+            StockTransferExceptions.ProductBatchNotFound.class,
+            InventoryExceptions.WarehouseNotFound.class,
+            InventoryExceptions.ProductNotFound.class,
+            InventoryExceptions.ProductUnitNotFound.class,
+            InventoryExceptions.ProductBatchNotFound.class,
+            InventoryExceptions.BalanceNotFound.class,
+            InventoryExceptions.MovementNotFound.class
     })
     public ResponseEntity<ApiErrorResponse> handleNotFound(
             RuntimeException exception,
@@ -30,7 +37,10 @@ public class StockTransferExceptionHandler {
             StockTransferExceptions.SameWarehouse.class,
             StockTransferExceptions.AlreadyExists.class,
             StockTransferExceptions.InvalidState.class,
-            StockTransferExceptions.VersionConflict.class
+            StockTransferExceptions.VersionConflict.class,
+            InventoryExceptions.InsufficientStock.class,
+            InventoryExceptions.VersionConflict.class,
+            InventoryExceptions.IdempotencyConflict.class
     })
     public ResponseEntity<ApiErrorResponse> handleConflict(
             RuntimeException exception,
@@ -39,9 +49,12 @@ public class StockTransferExceptionHandler {
         return error(HttpStatus.CONFLICT, exception, request);
     }
 
-    @ExceptionHandler(IllegalArgumentException.class)
+    @ExceptionHandler({
+            InventoryExceptions.InvalidQuantity.class,
+            IllegalArgumentException.class
+    })
     public ResponseEntity<ApiErrorResponse> handleBadRequest(
-            IllegalArgumentException exception,
+            RuntimeException exception,
             HttpServletRequest request
     ) {
         return error(HttpStatus.BAD_REQUEST, exception, request);
