@@ -13,6 +13,7 @@ public final class Batch {
     private final LocalDate expiryDate;
     private final BigDecimal costPrice;
     private final BigDecimal mrp;
+    private final Long version;
     private final OffsetDateTime createdAt;
 
     public Batch(
@@ -23,6 +24,7 @@ public final class Batch {
             LocalDate expiryDate,
             BigDecimal costPrice,
             BigDecimal mrp,
+            Long version,
             OffsetDateTime createdAt
     ) {
         this.id = id;
@@ -32,6 +34,7 @@ public final class Batch {
         this.expiryDate = expiryDate;
         this.costPrice = costPrice;
         this.mrp = mrp;
+        this.version = version;
         this.createdAt = createdAt;
     }
 
@@ -61,6 +64,10 @@ public final class Batch {
 
     public BigDecimal getMrp() {
         return mrp;
+    }
+
+    public Long getVersion() {
+        return version;
     }
 
     public OffsetDateTime getCreatedAt() {

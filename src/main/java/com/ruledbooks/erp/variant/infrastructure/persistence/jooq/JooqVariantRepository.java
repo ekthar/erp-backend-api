@@ -11,7 +11,7 @@ import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.JSON;
 import org.jooq.Record;
-import org.jooq.exception.DataAccessException;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Repository;
 
 import java.sql.SQLException;
@@ -82,10 +82,11 @@ public class JooqVariantRepository implements VariantRepository {
     }
 
     @Override
-    public boolean existsByCode(String variantCode) {
+    public boolean existsByCodeAndProductId(String variantCode, Long productId) {
         return dsl.fetchExists(
                 dsl.selectFrom(table("product_variants"))
-                        .where(field("variant_code", String.class).eq(variantCode))
+                        .where(field("product_id", Long.class).eq(productId))
+                        .and(field("variant_code", String.class).eq(variantCode))
         );
     }
 

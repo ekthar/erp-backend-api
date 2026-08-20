@@ -11,6 +11,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -41,6 +42,15 @@ public class BatchController {
     @PreAuthorize("hasAuthority('batches:read')")
     public ResponseEntity<BatchDto.BatchResponse> getById(@PathVariable Long id) {
         return ResponseEntity.ok(batchService.get(id));
+    }
+
+    @PutMapping("/{id}")
+    @PreAuthorize("hasAuthority('batches:update')")
+    public ResponseEntity<BatchDto.BatchResponse> update(
+            @PathVariable Long id,
+            @Valid @RequestBody BatchDto.UpdateBatchRequest request
+    ) {
+        return ResponseEntity.ok(batchService.update(id, request));
     }
 
     @GetMapping

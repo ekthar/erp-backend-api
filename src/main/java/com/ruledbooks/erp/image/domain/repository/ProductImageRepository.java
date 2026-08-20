@@ -22,4 +22,6 @@ public interface ProductImageRepository {
     );
 
     boolean delete(Long id, Long organizationId, Long expectedVersion);
+
+    void demotePrimary(Long productId, Long organizationId);
 }

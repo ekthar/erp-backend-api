@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 @Service
@@ -45,8 +46,8 @@ public class VariantService {
             throw new VariantExceptions.ProductNotFound(request.productId());
         }
 
-        String variantCode = normalizeRequired(request.variantCode());
-        if (variantRepository.existsByCode(variantCode)) {
+        String variantCode = normalizeRequired(request.variantCode()).toUpperCase(Locale.ROOT);
+        if (variantRepository.existsByCodeAndProductId(variantCode, request.productId())) {
             throw new VariantExceptions.AlreadyExists(variantCode);
         }
 
@@ -113,12 +114,16 @@ public class VariantService {
         Variant existing = variantRepository.findById(id, organizationId)
                 .orElseThrow(() -> new VariantExceptions.NotFound(id));
 
+        Map<String, Object> attributes = request.attributes() != null
+                ? request.attributes()
+                : existing.getAttributes();
+
         Variant changed = new Variant(
                 existing.getId(),
                 existing.getProductId(),
                 existing.getVariantCode(),
                 normalizeRequired(request.name()),
-                request.attributes(),
+                attributes,
                 request.isActive(),
                 existing.getVersion(),
                 existing.getCreatedAt(),
@@ -129,7 +134,7 @@ public class VariantService {
                         changed,
                         organizationId,
                         request.expectedVersion(),
-                        serializeAttributes(request.attributes())
+                        serializeAttributes(attributes)
                 )
                 .orElseThrow(() -> new VariantExceptions.VersionConflict(id));
 

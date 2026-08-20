@@ -6,7 +6,7 @@ import com.ruledbooks.erp.barcode.domain.repository.BarcodeRepository;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record;
-import org.jooq.exception.DataAccessException;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Repository;
 
 import java.sql.SQLException;
@@ -125,7 +125,7 @@ public class JooqBarcodeRepository implements BarcodeRepository {
             return new Barcode(
                     inserted.get("id", Long.class),
                     productId,
-                    inserted.get("variant_id", Long.class),
+                    inserted.get("product_variant_id", Long.class),
                     inserted.get("product_unit_id", Long.class),
                     barcode,
                     kind,

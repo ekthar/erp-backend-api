@@ -6,7 +6,7 @@ import com.ruledbooks.erp.batch.domain.repository.BatchRepository;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record;
-import org.jooq.exception.DataAccessException;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Repository;
 
 import java.sql.SQLException;
@@ -113,6 +113,7 @@ public class JooqBatchRepository implements BatchRepository {
                     batch.getExpiryDate(),
                     batch.getCostPrice(),
                     batch.getMrp(),
+                    batch.getVersion(),
                     batch.getCreatedAt()
             );
         } catch (DataAccessException exception) {
@@ -121,6 +122,34 @@ public class JooqBatchRepository implements BatchRepository {
             }
             throw exception;
         }
+    }
+
+    @Override
+    public Optional<Batch> update(
+            Batch batch,
+            Long organizationId,
+            Long expectedVersion
+    ) {
+        int updated = dsl.update(table("product_batches"))
+                .set(field("manufacture_date"), batch.getManufactureDate())
+                .set(field("expiry_date"), batch.getExpiryDate())
+                .set(field("cost_price"), batch.getCostPrice())
+                .set(field("mrp"), batch.getMrp())
+                .set(field("version"), batch.getVersion() + 1)
+                .where(field("id", Long.class).eq(batch.getId()))
+                .and(field("version", Long.class).eq(expectedVersion))
+                .and(organizationProductCondition(field("product_id", Long.class), organizationId))
+                .execute();
+
+        if (updated == 0) {
+            return Optional.empty();
+        }
+
+        return dsl.selectFrom(table("product_batches"))
+                .where(field("id", Long.class).eq(batch.getId()))
+                .and(organizationProductCondition(field("product_id", Long.class), organizationId))
+                .fetchOptional()
+                .map(this::mapRecordToBatch);
     }
 
     private Condition organizationProductCondition(
@@ -156,6 +185,7 @@ public class JooqBatchRepository implements BatchRepository {
                 record.get("expiry_date", java.time.LocalDate.class),
                 record.get("cost_price", java.math.BigDecimal.class),
                 record.get("mrp", java.math.BigDecimal.class),
+                record.get("version", Long.class),
                 record.get("created_at", OffsetDateTime.class)
         );
     }

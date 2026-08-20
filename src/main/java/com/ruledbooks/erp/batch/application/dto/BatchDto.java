@@ -25,6 +25,15 @@ public final class BatchDto {
     ) {
     }
 
+    public record UpdateBatchRequest(
+            LocalDate manufactureDate,
+            LocalDate expiryDate,
+            @NotNull @DecimalMin("0.000000") BigDecimal costPrice,
+            @NotNull @DecimalMin("0.000000") BigDecimal mrp,
+            @NotNull @PositiveOrZero Long expectedVersion
+    ) {
+    }
+
     public record BatchResponse(
             Long id,
             Long productId,
@@ -33,6 +42,7 @@ public final class BatchDto {
             LocalDate expiryDate,
             BigDecimal costPrice,
             BigDecimal mrp,
+            Long version,
             OffsetDateTime createdAt
     ) {
     }

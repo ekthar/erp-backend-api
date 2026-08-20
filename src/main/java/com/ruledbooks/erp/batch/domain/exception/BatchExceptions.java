@@ -22,4 +22,10 @@ public final class BatchExceptions {
             super("Batch not found with ID: " + id);
         }
     }
+
+    public static class VersionConflict extends RuntimeException {
+        public VersionConflict(Long id) {
+            super("Batch was modified by another request; reload it and try again (id: " + id + ")");
+        }
+    }
 }

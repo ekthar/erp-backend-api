@@ -13,6 +13,7 @@ import com.ruledbooks.erp.shared.infrastructure.security.CurrentUserContext;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -54,6 +55,8 @@ public class BatchService {
             throw new BatchExceptions.AlreadyExists(batchNo);
         }
 
+        validateDates(request.manufactureDate(), request.expiryDate());
+
         OffsetDateTime now = OffsetDateTime.now();
         Batch batch = new Batch(
                 null,
@@ -63,6 +66,7 @@ public class BatchService {
                 request.expiryDate(),
                 request.costPrice(),
                 request.mrp(),
+                0L,
                 now
         );
 
@@ -86,6 +90,43 @@ public class BatchService {
         return batchRepository.findById(id, organizationId)
                 .map(this::mapToResponse)
                 .orElseThrow(() -> new BatchExceptions.NotFound(id));
+    }
+
+    @Transactional
+    public BatchDto.BatchResponse update(Long id, BatchDto.UpdateBatchRequest request) {
+        Long organizationId = requiredOrganizationId();
+
+        Batch existing = batchRepository.findById(id, organizationId)
+                .orElseThrow(() -> new BatchExceptions.NotFound(id));
+
+        validateDates(request.manufactureDate(), request.expiryDate());
+
+        Batch changed = new Batch(
+                existing.getId(),
+                existing.getProductId(),
+                existing.getBatchNo(),
+                request.manufactureDate(),
+                request.expiryDate(),
+                request.costPrice(),
+                request.mrp(),
+                existing.getVersion(),
+                existing.getCreatedAt()
+        );
+
+        Batch saved = batchRepository.update(changed, organizationId, request.expectedVersion())
+                .orElseThrow(() -> new BatchExceptions.VersionConflict(id));
+
+        auditLogWriter.write(
+                organizationId,
+                currentUserId(),
+                "PRODUCT_BATCH",
+                saved.getId(),
+                "UPDATE",
+                toAuditJson(existing),
+                toAuditJson(saved)
+        );
+
+        return mapToResponse(saved);
     }
 
     @Transactional(readOnly = true)
@@ -133,8 +174,17 @@ public class BatchService {
                 batch.getExpiryDate(),
                 batch.getCostPrice(),
                 batch.getMrp(),
+                batch.getVersion(),
                 batch.getCreatedAt()
         );
+    }
+
+    private void validateDates(LocalDate manufactureDate, LocalDate expiryDate) {
+        if (manufactureDate != null
+                && expiryDate != null
+                && expiryDate.isBefore(manufactureDate)) {
+            throw new IllegalArgumentException("Expiry date cannot be before manufacture date");
+        }
     }
 
     private String toAuditJson(Batch batch) {

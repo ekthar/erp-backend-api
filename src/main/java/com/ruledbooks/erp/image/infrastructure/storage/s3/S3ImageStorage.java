@@ -22,6 +22,8 @@ public class S3ImageStorage {
             byte[] content,
             String contentType
     ) {
+        requireBucket();
+
         PutObjectRequest request = PutObjectRequest.builder()
                 .bucket(properties.bucket())
                 .key(objectKey)
@@ -33,6 +35,8 @@ public class S3ImageStorage {
     }
 
     public void delete(String objectKey) {
+        requireBucket();
+
         s3Client.deleteObject(
                 DeleteObjectRequest.builder()
                         .bucket(properties.bucket())
@@ -42,11 +46,19 @@ public class S3ImageStorage {
     }
 
     public String uriFor(String objectKey) {
-        if (properties.publicBaseUrl() != null && !properties.publicBaseUrl().isBlank()) {
-            return properties.publicBaseUrl().replaceAll("/$", "") + "/" + objectKey;
+        requireBucket();
+
+        if (properties.publicBaseUrl() == null || properties.publicBaseUrl().isBlank()) {
+            throw new IllegalStateException("S3_PUBLIC_BASE_URL must be configured for product images");
         }
 
-        return "s3://" + properties.bucket() + "/" + objectKey;
+        return properties.publicBaseUrl().replaceAll("/$", "") + "/" + objectKey;
+    }
+
+    private void requireBucket() {
+        if (properties.bucket() == null || properties.bucket().isBlank()) {
+            throw new IllegalStateException("S3_BUCKET must be configured for product images");
+        }
     }
 
     public long maxImageSizeBytes() {

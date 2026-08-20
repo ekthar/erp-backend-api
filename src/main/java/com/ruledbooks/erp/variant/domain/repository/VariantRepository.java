@@ -20,7 +20,7 @@ public interface VariantRepository {
 
     boolean productExists(Long productId, Long organizationId);
 
-    boolean existsByCode(String variantCode);
+    boolean existsByCodeAndProductId(String variantCode, Long productId);
 
     Variant create(Variant variant, String attributesJson);
 

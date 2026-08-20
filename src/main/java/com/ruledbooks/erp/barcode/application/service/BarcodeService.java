@@ -142,6 +142,12 @@ public class BarcodeService {
                 writeAudit(organizationId, productId, "CREATE_AUTO", null, created);
                 return mapToResponse(created);
             } catch (BarcodeExceptions.AlreadyExists exception) {
+                Barcode existing = barcodeRepository
+                        .findByProductIdAndKind(productId, organizationId, "AUTO")
+                        .orElse(null);
+                if (existing != null) {
+                    return mapToResponse(existing);
+                }
                 lastCollision = exception;
             }
         }

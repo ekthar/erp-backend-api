@@ -27,4 +27,10 @@ public interface BatchRepository {
     );
 
     Batch create(Batch batch, Long organizationId);
+
+    Optional<Batch> update(
+            Batch batch,
+            Long organizationId,
+            Long expectedVersion
+    );
 }

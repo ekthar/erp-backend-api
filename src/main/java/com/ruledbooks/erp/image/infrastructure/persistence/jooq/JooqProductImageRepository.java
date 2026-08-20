@@ -114,6 +114,17 @@ public class JooqProductImageRepository implements ProductImageRepository {
                 .execute() == 1;
     }
 
+    @Override
+    public void demotePrimary(Long productId, Long organizationId) {
+        dsl.update(table("product_images"))
+                .set(field("is_primary"), false)
+                .set(field("version"), field("version", Long.class).add(1L))
+                .where(field("product_id", Long.class).eq(productId))
+                .and(field("is_primary", Boolean.class).eq(true))
+                .and(organizationProductCondition(field("product_id", Long.class), organizationId))
+                .execute();
+    }
+
     private Condition organizationProductCondition(
             org.jooq.Field<Long> productIdField,
             Long organizationId
