@@ -28,33 +28,25 @@ public class PaymentController {
     @PostMapping
     @PreAuthorize("hasAuthority('payments:create')")
     @Operation(summary = "Record a new payment transaction")
-    public ResponseEntity<PaymentResponse> create(@Valid @RequestBody CreatePaymentRequest request) {
-        Long organizationId = CurrentUserContext.getCurrentOrganizationId().orElseThrow(
-                () -> new IllegalArgumentException("Organization ID not found.")
-        );
-
+    public ResponseEntity<PaymentResponse> create(
+            @RequestHeader(value = "X-Target-Organization-Id") Long targetOrganizationId,
+            @Valid @RequestBody CreatePaymentRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(paymentService.createPayment(organizationId, request));
+                .body(paymentService.createPayment(targetOrganizationId, request));
     }
 
     @GetMapping("/{id}")
     @PreAuthorize("hasAuthority('payments:read')")
     @Operation(summary = "Get payment transaction details by ID")
     public ResponseEntity<PaymentResponse> getById(@PathVariable Long id) {
-        Long organizationId = CurrentUserContext.getCurrentOrganizationId().orElseThrow(
-                () -> new IllegalArgumentException("Organization ID not found.")
-        );
-        return ResponseEntity.ok(paymentService.getPaymentById(id, organizationId));
+        return ResponseEntity.ok(paymentService.getPaymentById(id));
     }
 
     @GetMapping("/sale/{saleId}")
     @PreAuthorize("hasAuthority('payments:read')")
     @Operation(summary = "Get all payment transactions for a specific sale")
     public ResponseEntity<List<PaymentResponse>> getBySaleId(@PathVariable Long saleId) {
-        Long organizationId = CurrentUserContext.getCurrentOrganizationId().orElseThrow(
-                () -> new IllegalArgumentException("Organization ID not found.")
-        );
-        return ResponseEntity.ok(paymentService.getPaymentsBySaleId(saleId, organizationId));
+        return ResponseEntity.ok(paymentService.getPaymentsBySaleId(saleId));
     }
 
     @GetMapping
@@ -64,20 +56,14 @@ public class PaymentController {
             @RequestParam(required = false) String search,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        Long organizationId = CurrentUserContext.getCurrentOrganizationId().orElseThrow(
-                () -> new IllegalArgumentException("Organization ID not found.")
-        );
-        return ResponseEntity.ok(paymentService.getAllPayments(organizationId, search, page, size));
+        return ResponseEntity.ok(paymentService.getAllPayments(search, page, size));
     }
 
     @PutMapping("/{id}")
     @PreAuthorize("hasAuthority('payments:update')")
     @Operation(summary = "Update an existing payment record")
     public ResponseEntity<PaymentResponse> update(@PathVariable Long id, @Valid @RequestBody UpdatePaymentRequest request) {
-        Long organizationId = CurrentUserContext.getCurrentOrganizationId().orElseThrow(
-                () -> new IllegalArgumentException("Organization ID not found.")
-        );
-        return ResponseEntity.ok(paymentService.updatePayment(id, organizationId, request));
+        return ResponseEntity.ok(paymentService.updatePayment(id, request));
     }
 
     @DeleteMapping("/{id}")
@@ -87,7 +73,7 @@ public class PaymentController {
         Long organizationId = CurrentUserContext.getCurrentOrganizationId().orElseThrow(
                 () -> new IllegalArgumentException("Organization ID not found.")
         );
-        paymentService.deletePayment(id, organizationId);
+        paymentService.deletePayment(id);
         return ResponseEntity.noContent().build();
     }
 }

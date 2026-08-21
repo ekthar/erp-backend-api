@@ -2,9 +2,11 @@ package com.jvjhs.erp.payment.infrastructure.persistence.jooq;
 
 import com.jvjhs.erp.payment.domain.model.PaymentMethod;
 import com.jvjhs.erp.payment.domain.repository.PaymentMethodRepository;
+import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.jooq.Table;
+import org.jooq.impl.DSL;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -57,9 +59,13 @@ public class JooqPaymentMethodRepository implements PaymentMethodRepository {
     }
 
     @Override
-    public Optional<PaymentMethod> findById(Long id) {
+    public Optional<PaymentMethod> findById(Long id, Long organizationId) {
+        Condition condition = field("id").eq(id);
+        if (organizationId != null) {
+            condition = condition.and(field("organization_id").eq(organizationId));
+        }
         return dsl.selectFrom(PAYMENT_METHODS)
-                .where(field("id").eq(id))
+                .where(condition)
                 .fetchOptional(this::mapRecordToPaymentMethod);
     }
 
@@ -71,8 +77,14 @@ public class JooqPaymentMethodRepository implements PaymentMethodRepository {
     }
 
     @Override
-    public List<PaymentMethod> findAll(int offset, int limit) {
+    public List<PaymentMethod> findAll(Long organizationId, int offset, int limit) {
+        Condition condition = DSL.noCondition();
+
+        if (organizationId != null) {
+            condition = condition.and(field("organization_id").eq(organizationId));
+        }
         return dsl.selectFrom(PAYMENT_METHODS)
+                .where(condition)
                 .limit(limit)
                 .offset(offset)
                 .fetch(this::mapRecordToPaymentMethod);

@@ -29,33 +29,25 @@ public class PaymentTransactionController {
     @PreAuthorize("hasAuthority('payment_transactions:create')")
     @Operation(summary = "Record a gateway attempt or gateway response for a payment session")
     public ResponseEntity<PaymentTransactionResponse> createTransaction(
+            @RequestHeader("X-Target-Organization-Id") Long targetOrganizationId,
             @PathVariable Long paymentId,
             @Valid @RequestBody CreatePaymentTransactionRequest request) {
-        Long organizationId = CurrentUserContext.getCurrentOrganizationId().orElseThrow(
-                () -> new IllegalArgumentException("Organization ID not found.")
-        );
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(transactionService.createTransaction(paymentId, organizationId, request));
+                .body(transactionService.createTransaction(paymentId, targetOrganizationId, request));
     }
 
     @GetMapping("/{id}")
     @PreAuthorize("hasAuthority('payment_transactions:read')")
     @Operation(summary = "Get transaction details by ID")
     public ResponseEntity<PaymentTransactionResponse> getById(@PathVariable Long id) {
-        Long organizationId = CurrentUserContext.getCurrentOrganizationId().orElseThrow(
-                () -> new IllegalArgumentException("Organization ID not found.")
-        );
-        return ResponseEntity.ok(transactionService.getTransactionById(id, organizationId));
+        return ResponseEntity.ok(transactionService.getTransactionById(id));
     }
 
     @GetMapping("/payment/{paymentId}")
     @PreAuthorize("hasAuthority('payment_transactions:read')")
     @Operation(summary = "List all transaction attempts for a specific payment session")
     public ResponseEntity<List<PaymentTransactionResponse>> getByPaymentId(@PathVariable Long paymentId) {
-        Long organizationId = CurrentUserContext.getCurrentOrganizationId().orElseThrow(
-                () -> new IllegalArgumentException("Organization ID not found.")
-        );
-        return ResponseEntity.ok(transactionService.getTransactionsByPaymentId(paymentId, organizationId));
+        return ResponseEntity.ok(transactionService.getTransactionsByPaymentId(paymentId));
     }
 
     @GetMapping
@@ -65,9 +57,6 @@ public class PaymentTransactionController {
             @RequestParam(required = false) String search,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        Long organizationId = CurrentUserContext.getCurrentOrganizationId().orElseThrow(
-                () -> new IllegalArgumentException("Organization ID not found.")
-        );
-        return ResponseEntity.ok(transactionService.getAllTransactions(organizationId, search, page, size));
+        return ResponseEntity.ok(transactionService.getAllTransactions(search, page, size));
     }
 }

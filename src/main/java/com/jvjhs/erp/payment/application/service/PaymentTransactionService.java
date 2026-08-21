@@ -6,9 +6,11 @@ import com.jvjhs.erp.payment.domain.model.PaymentTransaction;
 import com.jvjhs.erp.payment.domain.repository.PaymentRepository;
 import com.jvjhs.erp.payment.domain.repository.PaymentTransactionRepository;
 import com.jvjhs.erp.shared.application.dto.PageResponse;
+import com.jvjhs.erp.shared.infrastructure.security.CurrentUserContext;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 
 @Service
@@ -25,7 +27,8 @@ public class PaymentTransactionService {
     }
 
     @Transactional
-    public PaymentTransactionResponse createTransaction(Long paymentId, Long organizationId, CreatePaymentTransactionRequest req) {
+    public PaymentTransactionResponse createTransaction(Long paymentId, Long targetOrganizationId, CreatePaymentTransactionRequest req) {
+        Long organizationId = CurrentUserContext.resolveWriteOrganizationId(targetOrganizationId);
         // Verify payment existence within the authorized tenant context
         paymentRepository.findByIdAndOrganizationId(paymentId, organizationId)
                 .orElseThrow(() -> new IllegalArgumentException("Payment record not found with ID: " + paymentId));
@@ -40,7 +43,7 @@ public class PaymentTransactionService {
                 req.responseMessage(),
                 req.status(),
                 req.processedAt(),
-                null
+                OffsetDateTime.now()
         );
 
         PaymentTransaction saved = transactionRepository.save(transaction);
@@ -48,21 +51,24 @@ public class PaymentTransactionService {
     }
 
     @Transactional(readOnly = true)
-    public PaymentTransactionResponse getTransactionById(Long id, Long organizationId) {
+    public PaymentTransactionResponse getTransactionById(Long id) {
+        Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
         return transactionRepository.findByIdAndOrganizationId(id, organizationId)
                 .map(this::mapToResponse)
                 .orElseThrow(() -> new IllegalArgumentException("Payment transaction log not found with ID: " + id));
     }
 
     @Transactional(readOnly = true)
-    public List<PaymentTransactionResponse> getTransactionsByPaymentId(Long paymentId, Long organizationId) {
+    public List<PaymentTransactionResponse> getTransactionsByPaymentId(Long paymentId) {
+        Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
         return transactionRepository.findByPaymentIdAndOrganizationId(paymentId, organizationId).stream()
                 .map(this::mapToResponse)
                 .toList();
     }
 
     @Transactional(readOnly = true)
-    public PageResponse<PaymentTransactionResponse> getAllTransactions(Long organizationId, String search, int page, int size) {
+    public PageResponse<PaymentTransactionResponse> getAllTransactions(String search, int page, int size) {
+        Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
         int offset = page * size;
         PageResult<PaymentTransaction> pageResult = transactionRepository.findAllWithSearch(organizationId, search, offset, size);
 

@@ -1,0 +1,2 @@
+ALTER TABLE refunds
+ALTER COLUMN status TYPE VARCHAR(25);

@@ -25,14 +25,16 @@ public class PaymentMethodController {
     @PostMapping
     @PreAuthorize("hasAuthority('payment_methods:create')")
     @Operation(summary = "Create a new payment method")
-    public ResponseEntity<PaymentMethodResponse> create(@RequestHeader("X-Organization-Id") Long organizationId, @Valid @RequestBody CreatePaymentMethodRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(paymentMethodService.createPaymentMethod(organizationId, request));
+    public ResponseEntity<PaymentMethodResponse> create(
+            @RequestHeader("X-Target-Organization-Id") Long targetOrganizationId,
+            @Valid @RequestBody CreatePaymentMethodRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(paymentMethodService.createPaymentMethod(targetOrganizationId, request));
     }
 
     @GetMapping("/{id}")
     @PreAuthorize("hasAuthority('payment_methods:read')")
     @Operation(summary = "Get payment method details by ID")
-    public ResponseEntity<PaymentMethodResponse> getById(@RequestHeader("X-Organization-Id") Long organizationId, @PathVariable Long id) {
+    public ResponseEntity<PaymentMethodResponse> getById(@PathVariable Long id) {
         return ResponseEntity.ok(paymentMethodService.getPaymentMethodById(id));
     }
 
@@ -40,7 +42,6 @@ public class PaymentMethodController {
     @PreAuthorize("hasAuthority('payment_methods:read')")
     @Operation(summary = "List all payment methods with pagination")
     public ResponseEntity<PageResponse<PaymentMethodResponse>> getAll(
-            @RequestHeader("X-Organization-Id") Long organizationId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         return ResponseEntity.ok(paymentMethodService.getAllPaymentMethods(page, size));
@@ -50,16 +51,15 @@ public class PaymentMethodController {
     @PreAuthorize("hasAuthority('payment_methods:update')")
     @Operation(summary = "Update an existing payment method")
     public ResponseEntity<PaymentMethodResponse> update(
-            @RequestHeader("X-Organization-Id") Long organizationId,
             @PathVariable Long id,
             @Valid @RequestBody UpdatePaymentMethodRequest request) {
-        return ResponseEntity.ok(paymentMethodService.updatePaymentMethod(id, organizationId, request));
+        return ResponseEntity.ok(paymentMethodService.updatePaymentMethod(id, request));
     }
 
     @DeleteMapping("/{id}")
     @PreAuthorize("hasAuthority('payment_methods:delete')")
     @Operation(summary = "Delete a payment method")
-    public ResponseEntity<Void> delete(@RequestHeader("X-Organization-Id") Long organizationId, @PathVariable Long id) {
+    public ResponseEntity<Void> delete(@PathVariable Long id) {
         paymentMethodService.deletePaymentMethod(id);
         return ResponseEntity.noContent().build();
     }

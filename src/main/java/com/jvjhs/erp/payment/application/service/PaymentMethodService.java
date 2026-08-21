@@ -1,6 +1,8 @@
 package com.jvjhs.erp.payment.application.service;
 
+import com.jvjhs.erp.payment.application.dto.PaymentDto;
 import com.jvjhs.erp.payment.application.dto.PaymentMethodDto.*;
+import com.jvjhs.erp.payment.domain.model.Payment;
 import com.jvjhs.erp.payment.domain.model.PaymentMethod;
 import com.jvjhs.erp.payment.domain.repository.PaymentMethodRepository;
 import com.jvjhs.erp.shared.application.dto.PageResponse;
@@ -8,7 +10,10 @@ import com.jvjhs.erp.shared.infrastructure.security.CurrentUserContext;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.OffsetDateTime;
 import java.util.List;
+
+import static java.time.OffsetDateTime.now;
 
 @Service
 public class PaymentMethodService {
@@ -20,10 +25,11 @@ public class PaymentMethodService {
     }
 
     @Transactional
-    public PaymentMethodResponse createPaymentMethod(Long organizationId, CreatePaymentMethodRequest req) {
+    public PaymentMethodResponse createPaymentMethod(Long targetOrganizationId, CreatePaymentMethodRequest req) {
         if (paymentMethodRepository.existsByCode(req.code())) {
             throw new IllegalArgumentException("Payment method with code '" + req.code() + "' already exists.");
         }
+        Long organizationId = CurrentUserContext.resolveWriteOrganizationId(targetOrganizationId);
 
         PaymentMethod paymentMethod = new PaymentMethod(
                 null,
@@ -34,7 +40,7 @@ public class PaymentMethodService {
                 req.ledgerAccountId(),
                 req.requiresReference(),
                 req.isActive(),
-                null,
+                OffsetDateTime.now(),
                 null
         );
 
@@ -44,28 +50,28 @@ public class PaymentMethodService {
 
     @Transactional(readOnly = true)
     public PaymentMethodResponse getPaymentMethodById(Long id) {
-        return paymentMethodRepository.findById(id)
+        Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
+        return paymentMethodRepository.findById(id, organizationId)
                 .map(this::mapToResponse)
                 .orElseThrow(() -> new IllegalArgumentException("Payment method not found with ID: " + id));
     }
 
     @Transactional(readOnly = true)
     public PageResponse<PaymentMethodResponse> getAllPaymentMethods(int page, int size) {
-        Long organizationId = CurrentUserContext.getCurrentOrganizationId().orElseThrow(
-                () -> new IllegalArgumentException("Organization not found: ")
-        );
+        Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
 
         int offset = page * size;
         long totalElements = paymentMethodRepository.count(organizationId);
-        List<PaymentMethodResponse> list = paymentMethodRepository.findAll(offset, size).stream()
+        List<PaymentMethodResponse> list = paymentMethodRepository.findAll(organizationId, offset, size).stream()
                 .map(this::mapToResponse)
                 .toList();
         return PageResponse.of(list, page, size, totalElements);
     }
 
     @Transactional
-    public PaymentMethodResponse updatePaymentMethod(Long id, Long organizationId, UpdatePaymentMethodRequest req) {
-        PaymentMethod existing = paymentMethodRepository.findById(id)
+    public PaymentMethodResponse updatePaymentMethod(Long id, UpdatePaymentMethodRequest req) {
+        Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
+        PaymentMethod existing = paymentMethodRepository.findById(id, organizationId)
                 .orElseThrow(() -> new IllegalArgumentException("Payment method not found with ID: " + id));
 
         if (!existing.getCode().equalsIgnoreCase(req.code()) && paymentMethodRepository.existsByCode(req.code())) {
@@ -74,7 +80,7 @@ public class PaymentMethodService {
 
         PaymentMethod updated = new PaymentMethod(
                 id,
-                organizationId,
+                existing.getOrganizationId(),
                 req.code(),
                 req.name(),
                 req.methodType(),
@@ -82,7 +88,7 @@ public class PaymentMethodService {
                 req.requiresReference(),
                 req.isActive(),
                 existing.getCreatedAt(),
-                null
+                OffsetDateTime.now()
         );
 
         paymentMethodRepository.update(id, updated);
@@ -91,7 +97,8 @@ public class PaymentMethodService {
 
     @Transactional
     public void deletePaymentMethod(Long id) {
-        paymentMethodRepository.findById(id)
+        Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
+        paymentMethodRepository.findById(id, organizationId)
                 .orElseThrow(() -> new IllegalArgumentException("Payment method not found with ID: " + id));
 
         paymentMethodRepository.deleteById(id);

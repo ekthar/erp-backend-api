@@ -1,12 +1,12 @@
 package com.jvjhs.erp.payment.infrastructure.persistence.jooq;
 
 import com.jvjhs.erp.payment.application.dto.PaymentDto.PageResult;
+import com.jvjhs.erp.payment.application.dto.PaymentRefundDto;
+import com.jvjhs.erp.payment.domain.enums.PaymentStatus;
 import com.jvjhs.erp.payment.domain.model.Payment;
 import com.jvjhs.erp.payment.domain.repository.PaymentRepository;
-import org.jooq.Condition;
-import org.jooq.DSLContext;
+import org.jooq.*;
 import org.jooq.Record;
-import org.jooq.Table;
 import org.jooq.impl.DSL;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -166,5 +166,19 @@ public class JooqPaymentRepository implements PaymentRepository {
                 record.get(field("received_by"), Long.class),
                 record.get(field("created_at"), OffsetDateTime.class)
         );
+    }
+
+    @Override
+    public Optional<BigDecimal> findAmountById(Long id) {
+        Field<BigDecimal> amountField = DSL.field("amount", BigDecimal.class);
+        Field<Long> idField = DSL.field("id", Long.class);
+
+        BigDecimal amount = dsl.select(amountField)
+                .from(PAYMENTS)
+                .where(idField.eq(id))
+                .and(field("status").eq(PaymentStatus.COMPLETED.name()))
+                .fetchOne(0, BigDecimal.class);
+
+        return Optional.ofNullable(amount);
     }
 }

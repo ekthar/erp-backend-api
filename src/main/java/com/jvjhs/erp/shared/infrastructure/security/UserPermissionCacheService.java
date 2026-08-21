@@ -46,14 +46,12 @@ public class UserPermissionCacheService {
 
         // 2. Cache Miss: Fetch from DB using tenant context
         List<String> permissionsFromDb = permissionRepository.findPermissionCodesByOrgIdAndUserId(orgId, userId);
-        System.out.println("permissionsFromDb:"+permissionsFromDb);
 
         if (!permissionsFromDb.isEmpty()) {
             // 3. Hydrate Redis Set and set TTL
             redisTemplate.opsForSet().add(cacheKey, permissionsFromDb.toArray(new String[0]));
             redisTemplate.expire(cacheKey, CACHE_TTL);
         }
-        System.out.println("returning permission from db:");
 
         return permissionsFromDb;
     }
