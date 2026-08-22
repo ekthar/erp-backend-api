@@ -1,9 +1,8 @@
 package com.jvjhs.erp.organization.infrastructure.persistence.jooq;
 
-import com.jvjhs.erp.address.domain.model.Address;
 import com.jvjhs.erp.organization.domain.model.Organization;
 import com.jvjhs.erp.organization.domain.repository.OrganizationRepository;
-import com.jvjhs.erp.payment.application.dto.PaymentDto;
+import com.jvjhs.erp.shared.application.dto.ResponseDto;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record;
@@ -43,7 +42,7 @@ public class JooqOrganizationRepository implements OrganizationRepository {
     }
 
     @Override
-    public PaymentDto.PageResult<Organization> findAll(Long organizationId, String search, int limit, int offset) {
+    public ResponseDto.PageResult<Organization> findAll(Long organizationId, String search, int limit, int offset) {
         Condition condition = DSL.noCondition();
 
         if (organizationId != null) {
@@ -68,7 +67,7 @@ public class JooqOrganizationRepository implements OrganizationRepository {
                 dsl.select(field("id")).from(table("organizations")).where(condition)
         );
 
-        return new PaymentDto.PageResult<>(content, totalElements);
+        return new ResponseDto.PageResult<>(content, totalElements);
     }
 
     @Override

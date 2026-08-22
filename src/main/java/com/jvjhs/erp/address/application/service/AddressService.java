@@ -3,10 +3,8 @@ package com.jvjhs.erp.address.application.service;
 import com.jvjhs.erp.address.application.dto.AddressDto.*;
 import com.jvjhs.erp.address.domain.model.Address;
 import com.jvjhs.erp.address.domain.repository.AddressRepository;
-import com.jvjhs.erp.payment.application.dto.PaymentDto;
-import com.jvjhs.erp.payment.application.dto.PaymentRefundDto;
-import com.jvjhs.erp.payment.domain.model.Refund;
 import com.jvjhs.erp.shared.application.dto.PageResponse;
+import com.jvjhs.erp.shared.application.dto.ResponseDto;
 import com.jvjhs.erp.shared.infrastructure.security.CurrentUserContext;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -61,7 +59,7 @@ public class AddressService {
     public PageResponse<AddressResponse> getAllAddresses(String Search, int page, int size) {
         Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
         int offset = page * size;
-        PaymentDto.PageResult<Address> pageResult = addressRepository.findAll(organizationId, Search, size, offset);
+        ResponseDto.PageResult<Address> pageResult = addressRepository.findAll(organizationId, Search, size, offset);
         List<AddressResponse> content  = pageResult.content().stream()
                 .map(this::mapToResponse)
                 .toList();

@@ -4,6 +4,7 @@ import com.jvjhs.erp.address.domain.model.Address;
 import com.jvjhs.erp.address.domain.repository.AddressRepository;
 import com.jvjhs.erp.payment.application.dto.PaymentDto;
 import com.jvjhs.erp.payment.domain.model.Refund;
+import com.jvjhs.erp.shared.application.dto.ResponseDto;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record;
@@ -39,7 +40,7 @@ public class JooqAddressRepository implements AddressRepository {
     }
 
     @Override
-    public PageResult<Address> findAll(Long organizationId, String search, int limit, int offset) {
+    public ResponseDto.PageResult<Address> findAll(Long organizationId, String search, int limit, int offset) {
         Condition condition = DSL.noCondition();
 
         if (organizationId != null) {
@@ -66,7 +67,7 @@ public class JooqAddressRepository implements AddressRepository {
                 dsl.select(field("id")).from(table("addresses")).where(condition)
         );
 
-        return new PaymentDto.PageResult<>(content, totalElements);
+        return new ResponseDto.PageResult<>(content, totalElements);
     }
 
     @Override
