@@ -58,10 +58,10 @@ public class AddressService {
     }
 
     @Transactional(readOnly = true)
-    public PageResponse<AddressResponse> getAllAddresses(int page, int size) {
+    public PageResponse<AddressResponse> getAllAddresses(String Search, int page, int size) {
         Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
         int offset = page * size;
-        PaymentDto.PageResult<Address> pageResult = addressRepository.findAll(organizationId, size, offset);
+        PaymentDto.PageResult<Address> pageResult = addressRepository.findAll(organizationId, Search, size, offset);
         List<AddressResponse> content  = pageResult.content().stream()
                 .map(this::mapToResponse)
                 .toList();

@@ -39,11 +39,21 @@ public class JooqAddressRepository implements AddressRepository {
     }
 
     @Override
-    public PageResult<Address> findAll(Long organizationId, int limit, int offset) {
+    public PageResult<Address> findAll(Long organizationId, String search, int limit, int offset) {
         Condition condition = DSL.noCondition();
 
         if (organizationId != null) {
             condition = condition.and(field("organization_id").eq(organizationId));
+        }
+        if (search != null && !search.trim().isEmpty()) {
+            String searchPattern = "%" + search.trim() + "%";
+            condition = condition.and(
+                    field("street", String.class).likeIgnoreCase(searchPattern)
+                            .or(field("city", String.class).likeIgnoreCase(searchPattern))
+                            .or(field("state", String.class).likeIgnoreCase(searchPattern))
+                            .or(field("postal_code", String.class).likeIgnoreCase(searchPattern))
+                            .or(field("country", String.class).likeIgnoreCase(searchPattern))
+            );
         }
 
         List<Address> content = dsl.selectFrom(table("addresses"))

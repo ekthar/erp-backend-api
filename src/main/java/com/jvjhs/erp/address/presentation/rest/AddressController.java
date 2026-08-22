@@ -38,9 +38,10 @@ public class AddressController {
     @GetMapping
     @PreAuthorize("hasAuthority('addresses:read')")
     public ResponseEntity<PageResponse<AddressResponse>> getAll(
+            @RequestParam(required = false) String search,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        return ResponseEntity.ok(addressService.getAllAddresses(page, size));
+        return ResponseEntity.ok(addressService.getAllAddresses(search, page, size));
     }
 
     @PutMapping("/{id}")
