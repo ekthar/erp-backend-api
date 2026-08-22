@@ -1,9 +1,13 @@
 package com.jvjhs.erp.organization.infrastructure.persistence.jooq;
 
+import com.jvjhs.erp.address.domain.model.Address;
 import com.jvjhs.erp.organization.domain.model.Organization;
 import com.jvjhs.erp.organization.domain.repository.OrganizationRepository;
+import com.jvjhs.erp.payment.application.dto.PaymentDto;
+import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record;
+import org.jooq.impl.DSL;
 import org.springframework.stereotype.Repository;
 
 import java.time.OffsetDateTime;
@@ -39,13 +43,32 @@ public class JooqOrganizationRepository implements OrganizationRepository {
     }
 
     @Override
-    public List<Organization> findAll(int limit, int offset) {
-        return dsl.selectFrom(table("organizations"))
-                .orderBy(field("id", Long.class).desc())
+    public PaymentDto.PageResult<Organization> findAll(Long organizationId, String search, int limit, int offset) {
+        Condition condition = DSL.noCondition();
+
+        if (organizationId != null) {
+            condition = condition.and(field("id").eq(organizationId));
+        }
+        if (search != null && !search.trim().isEmpty()) {
+            String searchPattern = "%" + search.trim() + "%";
+            condition = condition.and(
+                    field("code", String.class).likeIgnoreCase(searchPattern)
+                            .or(field("name", String.class).likeIgnoreCase(searchPattern))
+                            .or(field("legal_name", String.class).likeIgnoreCase(searchPattern))
+            );
+        }
+
+        List<Organization> content = dsl.selectFrom(table("organizations"))
+                .where(condition)
                 .limit(limit)
                 .offset(offset)
-                .fetch()
-                .map(this::mapRecordToOrganization);
+                .fetch(this::mapRecordToOrganization);
+
+        long totalElements = dsl.fetchCount(
+                dsl.select(field("id")).from(table("organizations")).where(condition)
+        );
+
+        return new PaymentDto.PageResult<>(content, totalElements);
     }
 
     @Override
