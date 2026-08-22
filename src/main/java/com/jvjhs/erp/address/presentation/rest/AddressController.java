@@ -23,9 +23,10 @@ public class AddressController {
 
     @PostMapping
     @PreAuthorize("hasAuthority('addresses:create')")
-    public ResponseEntity<AddressResponse> create(@Valid @RequestBody CreateAddressRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(addressService.createAddress(request));
+    public ResponseEntity<AddressResponse> create(
+            @RequestHeader(value = "X-Target-Organization-Id") Long targetOrganizationId,
+            @Valid @RequestBody CreateAddressRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(addressService.createAddress(targetOrganizationId, request));
     }
 
     @GetMapping("/{id}")

@@ -27,6 +27,10 @@ public class AddressDto {
 
     public record AddressResponse(
             Long id,
+            Long organizationId,
+            Long storeId,
+            Long createdBy,
+            Long updatedBy,
             String street,
             String city,
             String state,
