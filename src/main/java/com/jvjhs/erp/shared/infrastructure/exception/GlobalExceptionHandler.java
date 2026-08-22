@@ -7,6 +7,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.jooq.exception.DataAccessException;
 //import org.slf.Logger;
 //import org.slf.LoggerFactory;
+import org.jooq.exception.IntegrityConstraintViolationException;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -17,8 +19,10 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -148,5 +152,53 @@ public class GlobalExceptionHandler {
                 request.getRequestURI()
         );
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(response);
+    }
+
+    @ExceptionHandler(IntegrityConstraintViolationException.class)
+    public ResponseEntity<ApiErrorResponse> handleIntegrityConstraintViolation(
+            IntegrityConstraintViolationException ex,
+            HttpServletRequest request) {
+        // log.error("Database integrity constraint violation: {}", ex.getMessage(), ex);
+        // Sanitize raw SQL/DB internal message for public-facing API response
+        String userFriendlyMessage = "The operation could not be completed because it violates a database constraint " +
+                "(e.g., duplicate record, foreign key reference missing, or restricted deletion).";
+
+        ApiErrorResponse response = ApiErrorResponse.of(
+                HttpStatus.CONFLICT.value(),
+                HttpStatus.CONFLICT.getReasonPhrase(),
+                userFriendlyMessage,
+                request.getRequestURI()
+        );
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(response);
+    }
+
+    @ExceptionHandler(DuplicateKeyException.class)
+    public ResponseEntity<ApiErrorResponse> handleDuplicateKeyException(
+            DuplicateKeyException ex,
+            HttpServletRequest request) {
+
+        //log.error("Duplicate key violation: {}", ex.getMessage(), ex);
+
+        ApiErrorResponse errorResponse = ApiErrorResponse.of(
+                HttpStatus.CONFLICT.value(),
+                HttpStatus.CONFLICT.getReasonPhrase(),
+                "A record with this identifier already exists.",
+                request.getRequestURI()
+        );
+
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(errorResponse);
+    }
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<Map<String, Object>> handleNoResourceFoundException(NoResourceFoundException ex) {
+        Map<String, Object> body = Map.of(
+                "timestamp", LocalDateTime.now(),
+                "status", HttpStatus.NOT_FOUND.value(),
+                "error", "Not Found",
+                "message", "The requested resource or endpoint was not found: " + ex.getResourcePath(),
+                "path", ex.getResourcePath()
+        );
+
+        return new ResponseEntity<>(body, HttpStatus.NOT_FOUND);
     }
 }

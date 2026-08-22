@@ -55,9 +55,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 String username = claims.getSubject();
                 Long userId = claims.get("userId", Long.class);
                 Long orgId = claims.get("organizationId", Long.class);
+                List<String> roles = claims.get("roles", List.class);
+                System.out.println(roles);
 //                permissionCacheService.evictUserPermissions(orgId, userId);
                 // 1. Populate ThreadLocal context
-                CurrentUserContext.set(userId, orgId);
+                CurrentUserContext.set(userId, orgId, roles);
 
                 if (username != null && SecurityContextHolder.getContext().getAuthentication() == null) {
                     List<String> permissions = permissionCacheService.getUserPermissions(orgId, userId);
