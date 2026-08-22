@@ -108,6 +108,17 @@ public class JooqInventoryMovementRepository implements InventoryMovementReposit
     }
 
     @Override
+    public List<InventoryMovement> findByReference(String referenceType, Long referenceId, Long organizationId) {
+        return dsl.selectFrom(table("inventory_movements"))
+                .where(field("organization_id", Long.class).eq(organizationId))
+                .and(field("reference_type", String.class).eq(referenceType))
+                .and(field("reference_id", Long.class).eq(referenceId))
+                .orderBy(field("id", Long.class).asc())
+                .fetch()
+                .map(this::mapRecordToMovement);
+    }
+
+    @Override
     public InventoryMovement create(InventoryMovement movement) {
         try {
             Record inserted = dsl.insertInto(table("inventory_movements"))

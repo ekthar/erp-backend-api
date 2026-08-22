@@ -151,6 +151,82 @@ public class InventoryMovementService {
     }
 
     @Transactional
+    public InventoryDto.PostMovementResponse consumeReserved(InventoryDto.CreateMovementRequest request) {
+        Long organizationId = requiredOrganizationId();
+        BigDecimal requestedQuantity = request.quantity();
+        if (requestedQuantity == null || requestedQuantity.signum() >= 0) {
+            throw new InventoryExceptions.InvalidQuantity("Reserved SALE quantity must be negative");
+        }
+        String movementType = normalizeRequired(request.movementType()).toUpperCase(Locale.ROOT);
+        if (!"SALE".equals(movementType)) {
+            throw new InventoryExceptions.InvalidQuantity("Reserved stock can only be consumed by SALE movements");
+        }
+        String referenceType = normalizeRequired(request.referenceType()).toUpperCase(Locale.ROOT);
+        String idempotencyKey = normalizeRequired(request.idempotencyKey());
+        OffsetDateTime occurredAt = request.occurredAt() == null ? OffsetDateTime.now() : request.occurredAt();
+        validateReferences(request.warehouseId(), request.productId(), request.productBatchId(),
+                request.productUnitId(), organizationId);
+        InventoryScope scope = movementRepository.findScope(request.warehouseId(), request.productId(),
+                        request.productBatchId(), request.productUnitId(), organizationId)
+                .orElseThrow(() -> new IllegalStateException("Unable to resolve inventory scope"));
+        balanceRepository.lockScope(scope);
+        movementRepository.lockIdempotencyKey(organizationId, idempotencyKey);
+        InventoryMovement existing = movementRepository.findByIdempotencyKey(idempotencyKey, organizationId).orElse(null);
+        if (existing != null) {
+            if (!matchesRequest(existing, request, movementType, referenceType, occurredAt)) {
+                throw new InventoryExceptions.IdempotencyConflict(idempotencyKey);
+            }
+            InventoryBalance balance = balanceRepository.findByKey(scope)
+                    .orElseThrow(() -> new IllegalStateException("Inventory balance is missing for an existing movement"));
+            return new InventoryDto.PostMovementResponse(mapToMovementResponse(existing), mapToBalanceResponse(balance));
+        }
+
+        InventoryBalance balance = balanceRepository.consumeReservedQuantity(scope, requestedQuantity.negate(),
+                        scope.allowNegativeStock())
+                .orElseThrow(() -> new InventoryExceptions.InsufficientStock(request.warehouseId(), request.productId()));
+        InventoryMovement movement = new InventoryMovement(null, organizationId, scope.storeId(), scope.warehouseId(),
+                scope.productId(), scope.productBatchId(), scope.productUnitId(), movementType, requestedQuantity,
+                request.unitCost(), referenceType, request.referenceId(), null, occurredAt, idempotencyKey,
+                OffsetDateTime.now());
+        InventoryMovement saved = movementRepository.create(movement);
+        auditLogWriter.write(organizationId, currentUserId(), "INVENTORY_MOVEMENT", saved.getId(), "CREATE", null,
+                toMovementAuditJson(saved));
+        auditLogWriter.write(organizationId, currentUserId(), "INVENTORY_BALANCE", balance.getId(), "CONSUME_RESERVATION",
+                null, toBalanceAuditJson(balance));
+        return new InventoryDto.PostMovementResponse(mapToMovementResponse(saved), mapToBalanceResponse(balance));
+    }
+
+    @Transactional
+    public InventoryDto.BalanceResponse reserve(Long warehouseId, Long productId, Long productBatchId,
+                                                 Long productUnitId, BigDecimal quantity) {
+        if (quantity == null || quantity.signum() <= 0) {
+            throw new InventoryExceptions.InvalidQuantity("Reservation quantity must be positive");
+        }
+        Long organizationId = requiredOrganizationId();
+        InventoryScope scope = resolveScope(warehouseId, productId, productBatchId, productUnitId, organizationId);
+        InventoryBalance balance = balanceRepository.changeReservedQuantity(scope, quantity, scope.allowNegativeStock())
+                .orElseThrow(() -> new InventoryExceptions.InsufficientStock(warehouseId, productId));
+        auditLogWriter.write(organizationId, currentUserId(), "INVENTORY_BALANCE", balance.getId(),
+                "RESERVE", null, toBalanceAuditJson(balance));
+        return mapToBalanceResponse(balance);
+    }
+
+    @Transactional
+    public InventoryDto.BalanceResponse releaseReservation(Long warehouseId, Long productId, Long productBatchId,
+                                                            Long productUnitId, BigDecimal quantity) {
+        if (quantity == null || quantity.signum() <= 0) {
+            throw new InventoryExceptions.InvalidQuantity("Release quantity must be positive");
+        }
+        Long organizationId = requiredOrganizationId();
+        InventoryScope scope = resolveScope(warehouseId, productId, productBatchId, productUnitId, organizationId);
+        InventoryBalance balance = balanceRepository.changeReservedQuantity(scope, quantity.negate(), scope.allowNegativeStock())
+                .orElseThrow(() -> new IllegalStateException("Unable to release inventory reservation"));
+        auditLogWriter.write(organizationId, currentUserId(), "INVENTORY_BALANCE", balance.getId(),
+                "RELEASE_RESERVATION", null, toBalanceAuditJson(balance));
+        return mapToBalanceResponse(balance);
+    }
+
+    @Transactional
     public InventoryDto.PostMovementResponse reverse(
             Long id,
             InventoryDto.ReversalRequest request
@@ -378,6 +454,13 @@ public class InventoryMovementService {
                     movementType + " movements must have a negative quantity"
             );
         }
+    }
+
+    private InventoryScope resolveScope(Long warehouseId, Long productId, Long productBatchId,
+                                        Long productUnitId, Long organizationId) {
+        validateReferences(warehouseId, productId, productBatchId, productUnitId, organizationId);
+        return movementRepository.findScope(warehouseId, productId, productBatchId, productUnitId, organizationId)
+                .orElseThrow(() -> new IllegalStateException("Unable to resolve inventory scope"));
     }
 
     private void validateReferences(

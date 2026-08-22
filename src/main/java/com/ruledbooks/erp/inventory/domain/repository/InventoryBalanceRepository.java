@@ -44,4 +44,16 @@ public interface InventoryBalanceRepository {
             Long expectedVersion,
             boolean allowNegativeStock
     );
+
+    Optional<InventoryBalance> changeReservedQuantity(
+            InventoryScope scope,
+            BigDecimal delta,
+            boolean allowNegativeStock
+    );
+
+    Optional<InventoryBalance> consumeReservedQuantity(
+            InventoryScope scope,
+            BigDecimal quantity,
+            boolean allowNegativeStock
+    );
 }

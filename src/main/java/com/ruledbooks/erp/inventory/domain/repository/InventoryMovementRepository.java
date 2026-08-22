@@ -24,6 +24,8 @@ public interface InventoryMovementRepository {
 
     long count(Long warehouseId, Long productId, Long organizationId);
 
+    List<InventoryMovement> findByReference(String referenceType, Long referenceId, Long organizationId);
+
     InventoryMovement create(InventoryMovement movement);
 
     boolean warehouseExists(Long warehouseId, Long organizationId);

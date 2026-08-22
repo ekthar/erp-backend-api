@@ -176,6 +176,66 @@ public class JooqInventoryBalanceRepository implements InventoryBalanceRepositor
     }
 
     @Override
+    public Optional<InventoryBalance> changeReservedQuantity(InventoryScope scope, BigDecimal delta,
+                                                               boolean allowNegativeStock) {
+        lockScope(scope);
+        InventoryBalance current = findByKey(scope).orElse(null);
+        if (current == null) {
+            if (delta.signum() <= 0 || (!allowNegativeStock && delta.signum() > 0)) {
+                return Optional.empty();
+            }
+            return create(new InventoryBalance(null, scope.warehouseId(), scope.productId(),
+                    scope.productBatchId(), scope.productUnitId(), BigDecimal.ZERO, delta, 0L,
+                    OffsetDateTime.now()));
+        }
+
+        Condition condition = field("id", Long.class).eq(current.getId())
+                .and(field("version", Long.class).eq(current.getVersion()))
+                .and(field("reserved_quantity", BigDecimal.class).add(delta).greaterOrEqual(BigDecimal.ZERO));
+        if (delta.signum() > 0 && !allowNegativeStock) {
+            condition = condition.and(field("quantity", BigDecimal.class)
+                    .subtract(field("reserved_quantity", BigDecimal.class))
+                    .subtract(delta).greaterOrEqual(BigDecimal.ZERO));
+        }
+        int updated = dsl.update(table("inventory_balances"))
+                .set(field("reserved_quantity", BigDecimal.class),
+                        field("reserved_quantity", BigDecimal.class).add(delta))
+                .set(field("version", Long.class), field("version", Long.class).add(1L))
+                .set(field("updated_at"), OffsetDateTime.now())
+                .where(condition)
+                .execute();
+        return updated == 1 ? findByKey(scope) : Optional.empty();
+    }
+
+    @Override
+    public Optional<InventoryBalance> consumeReservedQuantity(InventoryScope scope, BigDecimal quantity,
+                                                               boolean allowNegativeStock) {
+        lockScope(scope);
+        InventoryBalance current = findByKey(scope).orElse(null);
+        if (current == null || quantity.signum() <= 0) {
+            return Optional.empty();
+        }
+
+        Condition condition = field("id", Long.class).eq(current.getId())
+                .and(field("version", Long.class).eq(current.getVersion()))
+                .and(field("reserved_quantity", BigDecimal.class).greaterOrEqual(quantity));
+        if (!allowNegativeStock) {
+            condition = condition.and(field("quantity", BigDecimal.class).subtract(quantity)
+                    .greaterOrEqual(BigDecimal.ZERO));
+        }
+
+        int updated = dsl.update(table("inventory_balances"))
+                .set(field("quantity", BigDecimal.class), field("quantity", BigDecimal.class).subtract(quantity))
+                .set(field("reserved_quantity", BigDecimal.class),
+                        field("reserved_quantity", BigDecimal.class).subtract(quantity))
+                .set(field("version", Long.class), field("version", Long.class).add(1L))
+                .set(field("updated_at"), OffsetDateTime.now())
+                .where(condition)
+                .execute();
+        return updated == 1 ? findByKey(scope) : Optional.empty();
+    }
+
+    @Override
     public Optional<InventoryBalance> applyDelta(
             InventoryBalance balance,
             BigDecimal delta,
