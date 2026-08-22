@@ -30,25 +30,16 @@ public class EmployeeController {
     @PostMapping
     @PreAuthorize("hasAuthority('employees:create')")
     @Operation(summary = "Create a new employee", description = "Creates an employee within the current organization domain.")
-    @ApiResponses({
-            @ApiResponse(responseCode = "201", description = "Employee successfully created"),
-            @ApiResponse(responseCode = "400", description = "Invalid request payload or duplicate employee code",
-                    content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
-            @ApiResponse(responseCode = "403", description = "Insufficient permissions to perform action")
-    })
-    public ResponseEntity<EmployeeResponse> create(@Valid @RequestBody CreateEmployeeRequest request) {
+    public ResponseEntity<EmployeeResponse> create(
+            @RequestHeader(value = "X-Target-Organization-Id") Long targetOrganizationId,
+            @Valid @RequestBody CreateEmployeeRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(employeeService.createEmployee(request));
+                .body(employeeService.createEmployee(targetOrganizationId, request));
     }
 
     @GetMapping("/{id}")
     @PreAuthorize("hasAuthority('employees:read')")
     @Operation(summary = "Get employee by ID")
-    @ApiResponses({
-            @ApiResponse(responseCode = "200", description = "Employee record found"),
-            @ApiResponse(responseCode = "400", description = "Employee record not found",
-                    content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
-    })
     public ResponseEntity<EmployeeResponse> getById(@PathVariable Long id) {
         return ResponseEntity.ok(employeeService.getEmployeeById(id));
     }
@@ -56,15 +47,11 @@ public class EmployeeController {
     @GetMapping
     @PreAuthorize("hasAuthority('employees:read')")
     @Operation(summary = "List paginated employees", description = "Retrieves a paginated collection of organization employees.")
-    @ApiResponses({
-            @ApiResponse(responseCode = "200", description = "Employee records found"),
-            @ApiResponse(responseCode = "400", description = "Employee records not found",
-                    content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
-    })
     public ResponseEntity<PageResponse<EmployeeResponse>> getAll(
+            @RequestParam(required = false) String search,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        return ResponseEntity.ok(employeeService.getAllEmployees(page, size));
+        return ResponseEntity.ok(employeeService.getAllEmployees(search, page, size));
     }
 
     @PutMapping("/{id}")
