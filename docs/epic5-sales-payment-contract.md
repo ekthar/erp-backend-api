@@ -76,7 +76,15 @@ PaymentCaptureResult capture(
     Long saleId,
     String currency,
     BigDecimal saleTotal,
+    String idempotencyKey,
+    BigDecimal tenderedAmount,
+    BigDecimal changeAmount,
     List<PaymentAllocation> appliedAllocations
+);
+Optional<PaymentCaptureResult> findCapture(
+    Long organizationId,
+    Long saleId,
+    String idempotencyKey
 );
 PaymentRefundResult refund(
     Long organizationId,
@@ -85,16 +93,16 @@ PaymentRefundResult refund(
     BigDecimal refundAmount,
     Long paymentMethodId,
     String reason,
-    String idempotencyKey
+    String refundNo
 );
 ```
 
-`capture` receives amounts already reduced for cash change and must persist successful payment rows linked to `saleId`. It must return success only when all rows are valid and reconciled to `saleTotal`. `refund` must preserve original payment history and create a successful full or partial refund record for the selected method. Both operations must be tenant-scoped and idempotent in the Epic 6 implementation.
+`capture` receives amounts already reduced for cash change and must persist successful payment rows linked to `saleId`. It must return success only when all rows are valid and reconciled to `saleTotal`. `refund` must preserve original payment history and create a successful full or partial refund record for the selected method. Capture and refund operations must be tenant-scoped and idempotent. The capture idempotency key is stable for the sale completion; the refund number is stable for the return request. A retry must return the original result instead of inserting duplicate payment or refund rows.
 
 ## Transaction and failure semantics
 
-Sale completion and return persistence, inventory updates, audit rows, and outbox rows use the same Spring transaction on the ERP backend. If capture fails, the already-persisted sale is changed to `PAYMENT_FAILED` in a `REQUIRES_NEW` status transaction and its reservation is retained. A later retry may complete the sale or the cashier may explicitly void it. `SALE_COMPLETED` and `SALE_RETURNED` events are inserted into `outbox_events` with event version `1`, JSON payloads, and `PENDING` status for asynchronous accounting processing.
+The local sale, inventory, audit, and outbox writes use one Spring transaction. The payment/refund implementation must either participate in that transaction or provide an equivalent durable idempotency and reconciliation mechanism for external processing. If capture fails, the already-persisted sale is changed to `PAYMENT_FAILED` in a `REQUIRES_NEW` status transaction and its reservation is retained. A later retry may complete the sale or the cashier may explicitly void it. `SALE_COMPLETED` and `SALE_RETURNED` events are inserted into `outbox_events` with event version `1`, JSON payloads, and `PENDING` status for asynchronous accounting processing.
 
 ## Schema integration note
 
-Epic 5 adds forward migration `V56__harden_sales_returns_payment_compatibility.sql` to add organization and idempotency fields to the baseline payment/return tables, a selected refund payment method, and return-line unit information. Epic 6 currently has divergent package names (`com.jvjhs.erp`) and migration numbering. Do not apply both migration histories blindly. Rebase or port only the Epic 6 payment migrations onto the shared Epic 4/Epic 5 baseline, renumbering them after `V56` and reconciling the `organization_id` and refund-method fields. The current jOOQ adapter is a compatibility adapter for the Epic 4 schema plus `V56`; it is not evidence that the divergent Epic 6 branch can be merged without reconciliation.
+Epic 5 uses the committed Epic 4/Epic 5 migration history through `V56__harden_sales_returns_payment_compatibility.sql` and adds `V57__add_sale_payment_capture_idempotency.sql`. Do not delete or renumber migrations that may already have been applied. Epic 6 code has divergent package names (`com.jvjhs.erp`) and must be ported onto the shared baseline rather than merged blindly. The current jOOQ adapter targets the Epic 4 schema plus migrations `V56` and `V57`; it is not evidence that the divergent Epic 6 implementation can be dropped in without reconciliation.

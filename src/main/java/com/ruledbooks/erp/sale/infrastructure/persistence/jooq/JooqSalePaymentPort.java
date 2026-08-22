@@ -10,6 +10,7 @@ import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 
 import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.table;
@@ -37,16 +38,30 @@ public class JooqSalePaymentPort implements SalePaymentPort {
     @Override
     @Transactional
     public PaymentCaptureResult capture(Long organizationId, Long saleId, String currency,
-                                        BigDecimal saleTotal, List<PaymentAllocation> allocations) {
-        BigDecimal allocated = allocations.stream().map(PaymentAllocation::amount)
+                                        BigDecimal saleTotal, String idempotencyKey,
+                                        BigDecimal tenderedAmount, BigDecimal changeAmount,
+                                        List<PaymentAllocation> allocations) {
+        dsl.fetch("SELECT pg_advisory_xact_lock(hashtext(?))",
+                organizationId + ":payment-capture:" + idempotencyKey);
+        Optional<PaymentCaptureResult> previous = findCapture(organizationId, saleId, idempotencyKey);
+        if (previous.isPresent()) {
+            return previous.get();
+        }
+
+        BigDecimal appliedAmount = allocations.stream().map(PaymentAllocation::amount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
-        if (allocated.compareTo(saleTotal.setScale(2)) != 0) {
+        if (appliedAmount.compareTo(saleTotal.setScale(2)) != 0) {
             return new PaymentCaptureResult(false, "Applied payment allocations do not equal sale total");
+        }
+        if (tenderedAmount.setScale(2).compareTo(appliedAmount.add(changeAmount).setScale(2)) != 0) {
+            return new PaymentCaptureResult(false, "Payment settlement totals do not reconcile");
         }
         for (PaymentAllocation allocation : allocations) {
             if (paymentMethodType(organizationId, allocation.paymentMethodId()) == null) {
                 return new PaymentCaptureResult(false, "Payment method is not active for the organization");
             }
+        }
+        for (PaymentAllocation allocation : allocations) {
             Record inserted = dsl.insertInto(table("payments"))
                     .set(field("organization_id", Long.class), organizationId)
                     .set(field("sale_id", Long.class), saleId)
@@ -65,21 +80,57 @@ public class JooqSalePaymentPort implements SalePaymentPort {
                 return new PaymentCaptureResult(false, "Payment record was not created");
             }
         }
-        return new PaymentCaptureResult(true, "Payment captured", saleTotal.setScale(2), BigDecimal.ZERO.setScale(2));
+        Record capture = dsl.insertInto(table("sale_payment_captures"))
+                .set(field("organization_id", Long.class), organizationId)
+                .set(field("sale_id", Long.class), saleId)
+                .set(field("idempotency_key", String.class), idempotencyKey)
+                .set(field("tendered_amount", BigDecimal.class), tenderedAmount)
+                .set(field("applied_amount", BigDecimal.class), appliedAmount)
+                .set(field("change_amount", BigDecimal.class), changeAmount)
+                .set(field("created_at", OffsetDateTime.class), OffsetDateTime.now())
+                .returning(field("id", Long.class))
+                .fetchOne();
+        if (capture == null) {
+            return new PaymentCaptureResult(false, "Payment capture record was not created");
+        }
+        return new PaymentCaptureResult(true, "Payment captured", tenderedAmount, appliedAmount, changeAmount);
+    }
+
+    @Override
+    public Optional<PaymentCaptureResult> findCapture(Long organizationId, Long saleId, String idempotencyKey) {
+        return dsl.selectFrom(table("sale_payment_captures"))
+                .where(field("organization_id", Long.class).eq(organizationId))
+                .and(field("sale_id", Long.class).eq(saleId))
+                .and(field("idempotency_key", String.class).eq(idempotencyKey))
+                .fetchOptional(record -> new PaymentCaptureResult(
+                        true,
+                        "Payment already captured",
+                        record.get(field("tendered_amount", BigDecimal.class)),
+                        record.get(field("applied_amount", BigDecimal.class)),
+                        record.get(field("change_amount", BigDecimal.class))));
     }
 
     @Override
     @Transactional
     public PaymentRefundResult refund(Long organizationId, Long saleId, String currency,
                                       BigDecimal refundAmount, Long paymentMethodId, String reason,
-                                      String idempotencyKey) {
+                                      String refundNo) {
+        dsl.fetch("SELECT pg_advisory_xact_lock(hashtext(?))",
+                organizationId + ":refund:" + refundNo);
+        Optional<Record> existing = dsl.selectFrom(table("refunds"))
+                .where(field("organization_id", Long.class).eq(organizationId))
+                .and(field("refund_no", String.class).eq(refundNo))
+                .fetchOptional();
+        if (existing.isPresent()) {
+            Record record = existing.get();
+            boolean sameRefund = saleId.equals(record.get(field("sale_id", Long.class)))
+                    && refundAmount.compareTo(record.get(field("amount", BigDecimal.class))) == 0
+                    && paymentMethodId.equals(record.get(field("payment_method_id", Long.class)));
+            return new PaymentRefundResult(sameRefund,
+                    sameRefund ? "Refund already completed" : "Refund number was already used for another refund");
+        }
         if (paymentMethodType(organizationId, paymentMethodId) == null) {
             return new PaymentRefundResult(false, "Refund payment method is not active for the organization");
-        }
-        String suffix = idempotencyKey.replaceAll("[^A-Za-z0-9]", "").toUpperCase(Locale.ROOT);
-        String refundNo = ("REF-" + suffix);
-        if (refundNo.length() > 50) {
-            refundNo = refundNo.substring(0, 50);
         }
         Record inserted = dsl.insertInto(table("refunds"))
                 .set(field("organization_id", Long.class), organizationId)

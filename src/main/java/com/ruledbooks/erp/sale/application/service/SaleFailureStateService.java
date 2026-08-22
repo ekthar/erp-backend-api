@@ -1,5 +1,7 @@
 package com.ruledbooks.erp.sale.application.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ruledbooks.erp.sale.domain.exception.SaleExceptions;
 import com.ruledbooks.erp.sale.domain.model.Sale;
 import com.ruledbooks.erp.sale.domain.repository.SaleRepository;
@@ -9,15 +11,19 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
+import java.util.Map;
 
 @Service
 public class SaleFailureStateService {
     private final SaleRepository saleRepository;
     private final AuditLogWriter auditLogWriter;
+    private final ObjectMapper objectMapper;
 
-    public SaleFailureStateService(SaleRepository saleRepository, AuditLogWriter auditLogWriter) {
+    public SaleFailureStateService(SaleRepository saleRepository, AuditLogWriter auditLogWriter,
+                                   ObjectMapper objectMapper) {
         this.saleRepository = saleRepository;
         this.auditLogWriter = auditLogWriter;
+        this.objectMapper = objectMapper;
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -26,7 +32,15 @@ public class SaleFailureStateService {
                         expectedVersion, OffsetDateTime.now())
                 .orElseThrow(() -> new SaleExceptions.VersionConflict(sale.getId()));
         auditLogWriter.write(organizationId, userId, "SALE", sale.getId(), "PAYMENT_FAILED",
-                null, "{\"message\":\"" + message.replace("\"", "'") + "\"}");
+                null, toJson(Map.of("message", message == null ? "Payment failed" : message)));
         return failed;
+    }
+
+    private String toJson(Map<String, Object> snapshot) {
+        try {
+            return objectMapper.writeValueAsString(snapshot);
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("Unable to serialize payment failure details", exception);
+        }
     }
 }

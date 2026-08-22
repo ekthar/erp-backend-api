@@ -38,6 +38,13 @@ public class JooqSaleReturnRepository implements SaleReturnRepository {
     }
 
     @Override
+    @Transactional
+    public void lockIdempotencyKey(Long organizationId, String idempotencyKey) {
+        dsl.fetch("SELECT pg_advisory_xact_lock(hashtext(?))",
+                organizationId + ":sale-return:" + idempotencyKey);
+    }
+
+    @Override
     public BigDecimal returnedQuantity(Long originalSaleLineId, Long organizationId) {
         Field<BigDecimal> total = sum(field("rl.quantity", BigDecimal.class));
         BigDecimal value = dsl.select(total)

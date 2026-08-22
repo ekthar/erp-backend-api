@@ -85,6 +85,7 @@ public class SaleService {
     @Transactional
     public SaleDto.SaleResponse create(SaleDto.CreateSaleRequest request) {
         Long organizationId = requiredOrganizationId();
+        saleRepository.lockIdempotencyKey(organizationId, request.idempotencyKey().trim());
         Sale existing = saleRepository.findByIdempotencyKey(request.idempotencyKey().trim(), organizationId)
                 .orElse(null);
         if (existing != null) {
@@ -140,12 +141,26 @@ public class SaleService {
     public SaleDto.CompletionResponse complete(Long id, SaleDto.CompletionRequest request) {
         Long organizationId = requiredOrganizationId();
         Long userId = requiredUserId();
-        Sale sale = getSale(id, organizationId);
+        Sale sale = saleRepository.findById(id, organizationId).orElseThrow(() -> new SaleExceptions.NotFound(id));
         if (COMPLETED.equals(sale.getStatus())) {
+            SalePaymentPort paymentPort = paymentPortProvider.getIfAvailable();
+            if (paymentPort != null) {
+                var previousCapture = paymentPort.findCapture(organizationId, sale.getId(), completionKey(sale));
+                if (previousCapture.isPresent()) {
+                    SalePaymentPort.PaymentCaptureResult result = previousCapture.get();
+                    return new SaleDto.CompletionResponse(mapToResponse(sale), result.tenderedAmount(), result.changeAmount());
+                }
+            }
             return new SaleDto.CompletionResponse(mapToResponse(sale), sale.getGrandTotal(), BigDecimal.ZERO.setScale(2));
         }
         if (!DRAFT.equals(sale.getStatus()) && !PAYMENT_FAILED.equals(sale.getStatus())) {
             throw new SaleExceptions.InvalidState(id, sale.getStatus());
+        }
+        RegisterSession session = validateSession(sale.getStoreId(), sale.getRegisterId(),
+                sale.getRegisterSessionId(), sale.getBusinessDate());
+        Long warehouseId = session.getRegister().getWarehouseId();
+        if (warehouseId == null) {
+            throw new SaleExceptions.Conflict("Register has no inventory warehouse configured");
         }
         validateStoredPrices(sale, organizationId);
         validatePaymentTotal(sale.getGrandTotal(), request.payments());
@@ -157,25 +172,35 @@ public class SaleService {
         PaymentSettlement settlement = preparePaymentSettlement(
                 organizationId, sale.getGrandTotal(), request.payments(), paymentPort, userId);
         SalePaymentPort.PaymentCaptureResult captured;
-        try {
-            captured = paymentPort.capture(
-                    organizationId, sale.getId(), sale.getCurrency(), sale.getGrandTotal(), settlement.appliedAllocations());
-        } catch (RuntimeException exception) {
-            String message = exception.getMessage() == null ? "Payment capture failed" : exception.getMessage();
-            saleFailureStateService.markPaymentFailed(sale, organizationId, userId, request.expectedVersion(), message);
-            throw new SaleExceptions.PaymentFailed(message);
+        var previousCapture = paymentPort.findCapture(organizationId, sale.getId(), completionKey(sale));
+        if (previousCapture.isPresent()) {
+            captured = previousCapture.get();
+            if (!settlementMatches(captured, settlement)) {
+                throw new SaleExceptions.Conflict("Completion idempotency key was already used with different payment totals");
+            }
+        } else {
+            try {
+                captured = paymentPort.capture(
+                        organizationId, sale.getId(), sale.getCurrency(), sale.getGrandTotal(),
+                        completionKey(sale), settlement.tenderedAmount(),
+                        settlement.changeAmount(), settlement.appliedAllocations());
+            } catch (RuntimeException exception) {
+                String message = exception.getMessage() == null ? "Payment capture failed" : exception.getMessage();
+                saleFailureStateService.markPaymentFailed(sale, organizationId, userId, request.expectedVersion(), message);
+                throw new SaleExceptions.PaymentFailed(message);
+            }
         }
         if (captured == null || !captured.successful()) {
             String message = captured == null ? "Payment capture failed" : captured.message();
             saleFailureStateService.markPaymentFailed(sale, organizationId, userId, request.expectedVersion(), message);
             throw new SaleExceptions.PaymentFailed(message);
         }
-
-        RegisterSession session = validateSession(sale.getStoreId(), sale.getRegisterId(), sale.getRegisterSessionId(), sale.getBusinessDate());
-        Long warehouseId = session.getRegister().getWarehouseId();
-        if (warehouseId == null) {
-            throw new SaleExceptions.Conflict("Register has no inventory warehouse configured");
+        if (!settlementMatches(captured, settlement)) {
+            String message = "Payment capture settlement does not reconcile with the sale";
+            saleFailureStateService.markPaymentFailed(sale, organizationId, userId, request.expectedVersion(), message);
+            throw new SaleExceptions.PaymentFailed(message);
         }
+
         for (SaleLine line : sale.getLines()) {
             BigDecimal stockQuantity = line.getQuantity().add(line.getFreeQuantity()).negate();
             BigDecimal unitCost = line.getQuantity().signum() == 0
@@ -208,7 +233,7 @@ public class SaleService {
     public SaleDto.SaleResponse voidSale(Long id, SaleDto.VoidRequest request) {
         Long organizationId = requiredOrganizationId();
         Long userId = requiredUserId();
-        Sale sale = getSale(id, organizationId);
+        Sale sale = saleRepository.findById(id, organizationId).orElseThrow(() -> new SaleExceptions.NotFound(id));
         if (VOIDED.equals(sale.getStatus())) {
             return mapToResponse(sale);
         }
@@ -399,6 +424,22 @@ public class SaleService {
         }
     }
 
+    private String completionKey(Sale sale) {
+        return "sale-completion:" + sale.getId();
+    }
+
+    private boolean settlementMatches(SalePaymentPort.PaymentCaptureResult captured,
+                                      PaymentSettlement settlement) {
+        return captured.tenderedAmount() != null
+                && captured.appliedAmount() != null
+                && captured.changeAmount() != null
+                && captured.tenderedAmount().compareTo(settlement.tenderedAmount()) == 0
+                && captured.appliedAmount().compareTo(settlement.appliedAllocations().stream()
+                        .map(SalePaymentPort.PaymentAllocation::amount)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add)) == 0
+                && captured.changeAmount().compareTo(settlement.changeAmount()) == 0;
+    }
+
     private PaymentSettlement preparePaymentSettlement(Long organizationId, BigDecimal grandTotal,
                                                         List<SaleDto.PaymentAllocationRequest> payments,
                                                         SalePaymentPort paymentPort, Long userId) {
@@ -431,7 +472,9 @@ public class SaleService {
         if (remaining.signum() > 0) {
             throw new SaleExceptions.Conflict("Payment allocations must cover sale grand total");
         }
-        return new PaymentSettlement(List.copyOf(applied), tendered, change);
+        BigDecimal appliedAmount = applied.stream().map(SalePaymentPort.PaymentAllocation::amount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, RoundingMode.HALF_UP);
+        return new PaymentSettlement(List.copyOf(applied), tendered, appliedAmount, change);
     }
 
     private Sale getSale(Long id, Long organizationId) {
@@ -487,7 +530,6 @@ public class SaleService {
         event.put("grandTotal", sale.getGrandTotal());
         event.put("lines", sale.getLines());
         try {
-            objectMapper.findAndRegisterModules();
             return objectMapper.writeValueAsString(event);
         } catch (JsonProcessingException exception) {
             throw new IllegalStateException("Unable to serialize sale completion event", exception);
@@ -517,5 +559,6 @@ public class SaleService {
     private record Totals(BigDecimal subtotal, BigDecimal discount, BigDecimal tax, BigDecimal grandTotal) {}
 
     private record PaymentSettlement(List<SalePaymentPort.PaymentAllocation> appliedAllocations,
-                                     BigDecimal tenderedAmount, BigDecimal changeAmount) {}
+                                     BigDecimal tenderedAmount, BigDecimal appliedAmount,
+                                     BigDecimal changeAmount) {}
 }

@@ -114,6 +114,13 @@ public class JooqSaleRepository implements SaleRepository {
     }
 
     @Override
+    @Transactional
+    public void lockIdempotencyKey(Long organizationId, String idempotencyKey) {
+        dsl.fetch("SELECT pg_advisory_xact_lock(hashtext(?))",
+                organizationId + ":sale:" + idempotencyKey);
+    }
+
+    @Override
     public Optional<Sale> findByIdempotencyKey(String key, Long organizationId) {
         return dsl.selectFrom(SALES)
                 .where(field("idempotency_key", String.class).eq(key))
@@ -177,11 +184,19 @@ public class JooqSaleRepository implements SaleRepository {
             condition = condition.and(field("business_date", LocalDate.class).eq(businessDate));
         }
         if (search != null && !search.isBlank()) {
-            String pattern = "%" + search.trim() + "%";
+            String pattern = likePattern(search);
             condition = condition.and(field("sale_no", String.class).likeIgnoreCase(pattern)
                     .or(field("idempotency_key", String.class).likeIgnoreCase(pattern)));
         }
         return condition;
+    }
+
+    private String likePattern(String search) {
+        String escaped = search.trim()
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
+        return "%" + escaped + "%";
     }
 
     private Sale mapSale(Record record) {

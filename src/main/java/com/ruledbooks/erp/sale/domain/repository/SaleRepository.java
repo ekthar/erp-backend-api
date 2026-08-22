@@ -9,6 +9,7 @@ public interface SaleRepository {
     Sale create(Sale sale);
     Optional<Sale> findById(Long id, Long organizationId);
     void lockForUpdate(Long id, Long organizationId);
+    void lockIdempotencyKey(Long organizationId, String idempotencyKey);
     Optional<Sale> findByIdempotencyKey(String key, Long organizationId);
     Optional<Sale> updateStatus(Long id, Long organizationId, String status, Long expectedVersion, java.time.OffsetDateTime updatedAt);
     List<Sale> findAll(Long organizationId, String status, Long storeId, Long registerId, Long employeeId,

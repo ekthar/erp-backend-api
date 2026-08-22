@@ -24,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -67,8 +68,12 @@ public class SaleReturnService {
         Long organizationId = requiredOrganizationId();
         Long userId = requiredUserId();
         String idempotencyKey = request.idempotencyKey().trim();
+        returnRepository.lockIdempotencyKey(organizationId, idempotencyKey);
         SaleReturn existing = returnRepository.findByIdempotencyKey(idempotencyKey, organizationId).orElse(null);
         if (existing != null) {
+            if (!saleId.equals(existing.getSaleId())) {
+                throw new SaleExceptions.Conflict("Return idempotency key is already used for another sale");
+            }
             return mapToResponse(existing);
         }
 
@@ -116,8 +121,12 @@ public class SaleReturnService {
 
         BigDecimal refundAmount = returnLines.stream().map(SaleReturnLine::refundAmount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, RoundingMode.HALF_UP);
-        SalePaymentPort paymentPort = paymentPortProvider.getIfAvailable();
+        String returnToken = stableToken(organizationId + ":" + idempotencyKey);
+        String returnNo = "RT-" + returnToken;
+        String refundNo = "REF-" + returnToken;
+
         if (refundAmount.signum() > 0) {
+            SalePaymentPort paymentPort = paymentPortProvider.getIfAvailable();
             if (paymentPort == null) {
                 throw new IllegalStateException("Payment integration is not configured for refunds");
             }
@@ -126,7 +135,7 @@ public class SaleReturnService {
             }
             SalePaymentPort.PaymentRefundResult refundResult = paymentPort.refund(
                     organizationId, saleId, sale.getCurrency(), refundAmount,
-                    request.refundPaymentMethodId(), request.reason().trim(), idempotencyKey);
+                    request.refundPaymentMethodId(), request.reason().trim(), refundNo);
             if (refundResult == null || !refundResult.successful()) {
                 throw new SaleExceptions.PaymentFailed(refundResult == null
                         ? "Refund failed" : refundResult.message());
@@ -134,8 +143,9 @@ public class SaleReturnService {
         }
 
         SaleReturn saleReturn = new SaleReturn(null, organizationId, saleId,
-                nextReturnNumber(), request.reason().trim(), COMPLETED, now, now, idempotencyKey, refundAmount, returnLines);
+                returnNo, request.reason().trim(), COMPLETED, now, now, idempotencyKey, refundAmount, returnLines);
         SaleReturn saved = returnRepository.create(saleReturn);
+
         RegisterWarehouseContext warehouse = warehouseFor(sale);
         for (SaleReturnLine line : saved.getLines()) {
             SaleLine original = linesById.get(line.originalSaleLineId());
@@ -155,6 +165,11 @@ public class SaleReturnService {
         return mapToResponse(saved);
     }
 
+    private String stableToken(String value) {
+        return UUID.nameUUIDFromBytes(value.getBytes(StandardCharsets.UTF_8))
+                .toString().replace("-", "").toUpperCase(Locale.ROOT).substring(0, 20);
+    }
+
     private RegisterWarehouseContext warehouseFor(Sale sale) {
         RegisterSession session = sessionRepository.findByIdAndStoreId(sale.getRegisterSessionId(), sale.getStoreId())
                 .orElseThrow(() -> new SaleExceptions.SessionNotFound(sale.getRegisterSessionId()));
@@ -163,10 +178,6 @@ public class SaleReturnService {
             throw new SaleExceptions.Conflict("Register has no inventory warehouse configured");
         }
         return new RegisterWarehouseContext(warehouseId);
-    }
-
-    private String nextReturnNumber() {
-        return "RT-" + UUID.randomUUID().toString().replace("-", "").substring(0, 20).toUpperCase(Locale.ROOT);
     }
 
     private SaleDto.ReturnResponse mapToResponse(SaleReturn saleReturn) {
@@ -202,7 +213,6 @@ public class SaleReturnService {
 
     private String serialize(Object value) {
         try {
-            objectMapper.findAndRegisterModules();
             return objectMapper.writeValueAsString(value);
         } catch (JsonProcessingException exception) {
             throw new IllegalStateException("Unable to serialize sale return event", exception);
