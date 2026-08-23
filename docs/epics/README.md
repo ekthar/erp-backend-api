@@ -78,7 +78,7 @@ The repository contains focused service tests for catalog, inventory, sales, cus
 
 ## Source-of-truth policy
 
-When this guide and the code disagree, the code wins. File paths and class names were collected from the current `src/main/java/com/jvjhs/erp` tree. Where an expected feature is not exposed by the current DTO, service, repository, or provider interface, the relevant Epic document says so explicitly.
+When this guide and the code disagree, the code wins. File paths and class names were collected from the current `../../src/main/java/com/none/erp` tree. Where an expected feature is not exposed by the current DTO, service, repository, or provider interface, the relevant Epic document says so explicitly.
 
 ## Glossary
 

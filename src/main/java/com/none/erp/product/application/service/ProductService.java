@@ -1,0 +1,269 @@
+package com.none.erp.product.application.service;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.none.erp.barcode.application.dto.BarcodeDto;
+import com.none.erp.product.application.dto.ProductDto.CreateProductRequest;
+import com.none.erp.product.application.dto.ProductDto.ProductResponse;
+import com.none.erp.barcode.application.service.BarcodeService;
+import com.none.erp.product.application.dto.ProductDto.UpdateProductRequest;
+import com.none.erp.product.domain.exception.ProductAlreadyExistsException;
+import com.none.erp.product.domain.exception.ProductNotFoundException;
+import com.none.erp.product.domain.exception.ProductVersionConflictException;
+import com.none.erp.product.domain.model.Product;
+import com.none.erp.product.domain.repository.ProductRepository;
+import com.none.erp.shared.application.dto.PageResponse;
+import com.none.erp.shared.infrastructure.audit.AuditLogWriter;
+import com.none.erp.shared.infrastructure.exception.MissingOrganizationContextException;
+import com.none.erp.shared.infrastructure.security.CurrentUserContext;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.OffsetDateTime;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+@Service
+public class ProductService {
+
+    private static final int MAX_PAGE_SIZE = 100;
+
+    private final ProductRepository productRepository;
+    private final BarcodeService barcodeService;
+    private final AuditLogWriter auditLogWriter;
+    private final ObjectMapper objectMapper;
+
+    public ProductService(ProductRepository productRepository,
+                          BarcodeService barcodeService,
+                          AuditLogWriter auditLogWriter,
+                          ObjectMapper objectMapper) {
+        this.productRepository = productRepository;
+        this.barcodeService = barcodeService;
+        this.auditLogWriter = auditLogWriter;
+        this.objectMapper = objectMapper;
+    }
+
+    @Transactional
+    public ProductResponse createProduct(CreateProductRequest request) {
+        Long organizationId = requiredOrganizationId();
+        String sku = normalize(request.sku());
+        String productType = normalize(request.productType()).toUpperCase();
+
+        // The existing schema defines SKU as globally unique. Preserve that rule
+        // until the product owner explicitly changes it to organization scope.
+        if (productRepository.existsBySku(sku)) {
+            throw new ProductAlreadyExistsException(sku);
+        }
+
+        OffsetDateTime now = OffsetDateTime.now();
+        Product product = new Product(
+                null,
+                organizationId,
+                sku,
+                normalize(request.name()),
+                normalizeNullable(request.description()),
+                productType,
+                Boolean.TRUE.equals(request.trackBatch()),
+                Boolean.TRUE.equals(request.trackSerial()),
+                Boolean.TRUE.equals(request.trackExpiry()),
+                true,
+                0L,
+                now,
+                now
+        );
+
+        Product saved = productRepository.create(product);
+        barcodeService.ensureAutoBarcode(saved.getId());
+
+        if (request.manualBarcode() != null && !request.manualBarcode().isBlank()) {
+            barcodeService.replaceManualBarcode(
+                    saved.getId(),
+                    new BarcodeDto.ManualBarcodeRequest(request.manualBarcode(), null)
+            );
+        }
+
+        auditLogWriter.write(
+                organizationId,
+                currentUserId(),
+                "PRODUCT",
+                saved.getId(),
+                "CREATE",
+                null,
+                toAuditJson(saved)
+        );
+        return mapToResponse(saved);
+    }
+
+    @Transactional(readOnly = true)
+    public ProductResponse getProductById(Long id) {
+        Long organizationId = requiredOrganizationId();
+        return productRepository.findByIdAndOrganizationId(id, organizationId)
+                .map(this::mapToResponse)
+                .orElseThrow(() -> new ProductNotFoundException(id));
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<ProductResponse> getProducts(int page,
+                                                      int size,
+                                                      String search,
+                                                      Boolean active) {
+        validatePage(page, size);
+        Long organizationId = requiredOrganizationId();
+        int offset = page * size;
+        long totalElements = productRepository.countByOrganizationId(organizationId, search, active);
+        List<ProductResponse> content = productRepository
+                .findAllByOrganizationId(organizationId, size, offset, search, active)
+                .stream()
+                .map(this::mapToResponse)
+                .toList();
+
+        return PageResponse.of(content, page, size, totalElements);
+    }
+
+    @Transactional
+    public ProductResponse updateProduct(Long id, UpdateProductRequest request) {
+        Long organizationId = requiredOrganizationId();
+        Product existing = findProduct(id, organizationId);
+
+        Product updated = new Product(
+                existing.getId(),
+                existing.getOrganizationId(),
+                existing.getSku(),
+                normalize(request.name()),
+                normalizeNullable(request.description()),
+                normalize(request.productType()).toUpperCase(),
+                request.trackBatch() != null ? request.trackBatch() : existing.isTrackBatch(),
+                request.trackSerial() != null ? request.trackSerial() : existing.isTrackSerial(),
+                request.trackExpiry() != null ? request.trackExpiry() : existing.isTrackExpiry(),
+                request.isActive() != null ? request.isActive() : existing.isActive(),
+                existing.getVersion(),
+                existing.getCreatedAt(),
+                OffsetDateTime.now()
+        );
+
+        Product saved = productRepository.update(updated, request.expectedVersion())
+                .orElseThrow(() -> new ProductVersionConflictException(id));
+
+        auditLogWriter.write(
+                organizationId,
+                currentUserId(),
+                "PRODUCT",
+                saved.getId(),
+                "UPDATE",
+                toAuditJson(existing),
+                toAuditJson(saved)
+        );
+        return mapToResponse(saved);
+    }
+
+    @Transactional
+    public ProductResponse changeStatus(Long id, boolean active, Long expectedVersion) {
+        Long organizationId = requiredOrganizationId();
+        Product existing = findProduct(id, organizationId);
+
+        Product updated = new Product(
+                existing.getId(),
+                existing.getOrganizationId(),
+                existing.getSku(),
+                existing.getName(),
+                existing.getDescription(),
+                existing.getProductType(),
+                existing.isTrackBatch(),
+                existing.isTrackSerial(),
+                existing.isTrackExpiry(),
+                active,
+                existing.getVersion(),
+                existing.getCreatedAt(),
+                OffsetDateTime.now()
+        );
+
+        Product saved = productRepository.update(updated, expectedVersion)
+                .orElseThrow(() -> new ProductVersionConflictException(id));
+
+        auditLogWriter.write(
+                organizationId,
+                currentUserId(),
+                "PRODUCT",
+                saved.getId(),
+                active ? "ACTIVATE" : "DEACTIVATE",
+                toAuditJson(existing),
+                toAuditJson(saved)
+        );
+        return mapToResponse(saved);
+    }
+
+    private Product findProduct(Long id, Long organizationId) {
+        return productRepository.findByIdAndOrganizationId(id, organizationId)
+                .orElseThrow(() -> new ProductNotFoundException(id));
+    }
+
+    private Long requiredOrganizationId() {
+        return CurrentUserContext.getCurrentOrganizationId()
+                .orElseThrow(MissingOrganizationContextException::new);
+    }
+
+    private Long currentUserId() {
+        return CurrentUserContext.getCurrentUserId().orElse(null);
+    }
+
+    private void validatePage(int page, int size) {
+        if (page < 0) {
+            throw new IllegalArgumentException("Page must be greater than or equal to zero");
+        }
+        if (size <= 0 || size > MAX_PAGE_SIZE) {
+            throw new IllegalArgumentException("Page size must be between 1 and " + MAX_PAGE_SIZE);
+        }
+    }
+
+    private String normalize(String value) {
+        return value.trim();
+    }
+
+    private String normalizeNullable(String value) {
+        if (value == null) {
+            return null;
+        }
+        String normalized = value.trim();
+        return normalized.isEmpty() ? null : normalized;
+    }
+
+    private ProductResponse mapToResponse(Product product) {
+        return new ProductResponse(
+                product.getId(),
+                product.getOrganizationId(),
+                product.getSku(),
+                product.getName(),
+                product.getDescription(),
+                product.getProductType(),
+                product.isTrackBatch(),
+                product.isTrackSerial(),
+                product.isTrackExpiry(),
+                product.isActive(),
+                product.getVersion(),
+                product.getCreatedAt(),
+                product.getUpdatedAt()
+        );
+    }
+
+    private String toAuditJson(Product product) {
+        Map<String, Object> snapshot = new LinkedHashMap<>();
+        snapshot.put("id", product.getId());
+        snapshot.put("organizationId", product.getOrganizationId());
+        snapshot.put("sku", product.getSku());
+        snapshot.put("name", product.getName());
+        snapshot.put("description", product.getDescription());
+        snapshot.put("productType", product.getProductType());
+        snapshot.put("trackBatch", product.isTrackBatch());
+        snapshot.put("trackSerial", product.isTrackSerial());
+        snapshot.put("trackExpiry", product.isTrackExpiry());
+        snapshot.put("isActive", product.isActive());
+        snapshot.put("version", product.getVersion());
+
+        try {
+            return objectMapper.writeValueAsString(snapshot);
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("Unable to serialize product audit snapshot", exception);
+        }
+    }
+}

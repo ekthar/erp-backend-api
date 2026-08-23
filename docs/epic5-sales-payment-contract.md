@@ -64,7 +64,7 @@ Only completed sales can be returned. Each original line is accepted once per re
 Epic 6 supplies a Spring bean implementing:
 
 ```java
-com.jvjhs.erp.sale.application.service.SalePaymentPort
+service.application.sale.com.n-one.erp.SalePaymentPort
 ```
 
 The current seam is:

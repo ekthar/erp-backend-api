@@ -8,4 +8,4 @@ SELECT r.id, p.id
 FROM roles r
          CROSS JOIN permissions p
 WHERE r.code = 'SUPERADMIN'
-ON CONFLICT (role_id, permission_id) DO NOTHING;
+    ON CONFLICT (role_id, permission_id) DO NOTHING;

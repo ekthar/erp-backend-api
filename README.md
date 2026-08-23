@@ -16,7 +16,7 @@ The application uses a modular monolith structure. Each business module generall
 
 | Concern | Repository implementation |
 |---|---|
-| Application entry point | `src/main/java/com/jvjhs/erp/ErpBackendApplication.java` |
+| Application entry point | `src/main/java/com/none/erp/ErpBackendApplication.java` |
 | REST API | Spring MVC controllers under `*/presentation/rest` |
 | Business orchestration | Services under `*/application/service` |
 | Persistence ports | Interfaces under `*/domain/repository` |
@@ -60,7 +60,7 @@ src/main/java/com/jvjhs/erp/
 └── shared/        Security, audit, errors, configuration, and utilities
 ```
 
-Tests are under `src/test/java/com/jvjhs/erp` and follow the module/application-service structure. The test suite includes focused unit tests and an application-context test that starts PostgreSQL through Testcontainers and applies Flyway migrations.
+Tests are under `src/test/java/com/none/erp` and follow the module/application-service structure. The test suite includes focused unit tests and an application-context test that starts PostgreSQL through Testcontainers and applies Flyway migrations.
 
 ## Requirements
 

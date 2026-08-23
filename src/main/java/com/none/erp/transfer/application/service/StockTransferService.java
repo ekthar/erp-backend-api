@@ -1,0 +1,382 @@
+package com.none.erp.transfer.application.service;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.none.erp.inventory.application.dto.InventoryDto;
+import com.none.erp.inventory.application.service.InventoryMovementService;
+import com.none.erp.inventory.domain.repository.InventoryMovementRepository;
+import com.none.erp.shared.application.dto.PageResponse;
+import com.none.erp.shared.infrastructure.audit.AuditLogWriter;
+import com.none.erp.shared.infrastructure.exception.MissingOrganizationContextException;
+import com.none.erp.shared.infrastructure.security.CurrentUserContext;
+import com.none.erp.transfer.application.dto.StockTransferDto;
+import com.none.erp.transfer.domain.exception.StockTransferExceptions;
+import com.none.erp.transfer.domain.model.StockTransfer;
+import com.none.erp.transfer.domain.model.StockTransferLine;
+import com.none.erp.transfer.domain.repository.StockTransferRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+@Service
+public class StockTransferService {
+
+    private static final int MAX_PAGE_SIZE = 100;
+
+    private final StockTransferRepository transferRepository;
+    private final InventoryMovementRepository movementRepository;
+    private final InventoryMovementService inventoryMovementService;
+    private final AuditLogWriter auditLogWriter;
+    private final ObjectMapper objectMapper;
+
+    public StockTransferService(
+            StockTransferRepository transferRepository,
+            InventoryMovementRepository movementRepository,
+            InventoryMovementService inventoryMovementService,
+            AuditLogWriter auditLogWriter,
+            ObjectMapper objectMapper
+    ) {
+        this.transferRepository = transferRepository;
+        this.movementRepository = movementRepository;
+        this.inventoryMovementService = inventoryMovementService;
+        this.auditLogWriter = auditLogWriter;
+        this.objectMapper = objectMapper;
+    }
+
+    @Transactional
+    public StockTransferDto.Response create(StockTransferDto.CreateRequest request) {
+        Long organizationId = requiredOrganizationId();
+        Long userId = requiredUserId();
+        Long storeId = validateWarehouses(
+                request.fromWarehouseId(),
+                request.toWarehouseId(),
+                organizationId
+        );
+        OffsetDateTime now = OffsetDateTime.now();
+        StockTransfer draft = new StockTransfer(
+                null,
+                storeId,
+                request.fromWarehouseId(),
+                request.toWarehouseId(),
+                request.transferNo().trim().toUpperCase(Locale.ROOT),
+                "DRAFT",
+                null,
+                null,
+                0L,
+                now,
+                now,
+                List.of()
+        );
+        StockTransfer saved = transferRepository.create(draft)
+                .orElseThrow(() -> new IllegalStateException("Stock transfer was not created"));
+        List<StockTransferLine> lines = prepareLines(
+                saved.getId(),
+                request.lines(),
+                organizationId
+        );
+        transferRepository.replaceDraftLines(saved.getId(), organizationId, lines);
+        StockTransfer complete = transferRepository.findById(saved.getId(), organizationId)
+                .orElseThrow(() -> new StockTransferExceptions.NotFound(saved.getId()));
+
+        auditLogWriter.write(
+                organizationId,
+                userId,
+                "STOCK_TRANSFER",
+                complete.getId(),
+                "CREATE",
+                null,
+                toAuditJson(complete)
+        );
+        return mapToResponse(complete);
+    }
+
+    @Transactional(readOnly = true)
+    public StockTransferDto.Response get(Long id) {
+        Long organizationId = requiredOrganizationId();
+        return transferRepository.findById(id, organizationId)
+                .map(this::mapToResponse)
+                .orElseThrow(() -> new StockTransferExceptions.NotFound(id));
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<StockTransferDto.Response> list(int page, int size) {
+        validatePage(page, size);
+        Long organizationId = requiredOrganizationId();
+        long totalElements = transferRepository.count(organizationId);
+        List<StockTransferDto.Response> content = transferRepository
+                .findAll(organizationId, size, page * size)
+                .stream()
+                .map(this::mapToResponse)
+                .toList();
+        return PageResponse.of(content, page, size, totalElements);
+    }
+
+    @Transactional
+    public StockTransferDto.Response update(
+            Long id,
+            StockTransferDto.UpdateRequest request
+    ) {
+        Long organizationId = requiredOrganizationId();
+        Long userId = requiredUserId();
+        StockTransfer existing = transferRepository.findById(id, organizationId)
+                .orElseThrow(() -> new StockTransferExceptions.NotFound(id));
+        ensureStatus(existing, "DRAFT");
+        List<StockTransferLine> lines = prepareLines(id, request.lines(), organizationId);
+
+        transferRepository.updateDraft(existing, organizationId, request.expectedVersion())
+                .orElseThrow(() -> new StockTransferExceptions.VersionConflict(id));
+        transferRepository.replaceDraftLines(id, organizationId, lines);
+        StockTransfer saved = transferRepository.findById(id, organizationId)
+                .orElseThrow(() -> new StockTransferExceptions.NotFound(id));
+
+        auditLogWriter.write(
+                organizationId,
+                userId,
+                "STOCK_TRANSFER",
+                saved.getId(),
+                "UPDATE",
+                toAuditJson(existing),
+                toAuditJson(saved)
+        );
+        return mapToResponse(saved);
+    }
+
+    @Transactional
+    public StockTransferDto.Response ship(
+            Long id,
+            StockTransferDto.LifecycleRequest request
+    ) {
+        Long organizationId = requiredOrganizationId();
+        Long userId = requiredUserId();
+        StockTransfer existing = transferRepository.findById(id, organizationId)
+                .orElseThrow(() -> new StockTransferExceptions.NotFound(id));
+        ensureStatus(existing, "DRAFT");
+
+        StockTransfer shipped = transferRepository.markShipped(
+                        id,
+                        organizationId,
+                        request.expectedVersion(),
+                        OffsetDateTime.now()
+                )
+                .orElseThrow(() -> new StockTransferExceptions.VersionConflict(id));
+
+        for (StockTransferLine line : shipped.getLines()) {
+            inventoryMovementService.post(new InventoryDto.CreateMovementRequest(
+                    shipped.getFromWarehouseId(),
+                    line.getProductId(),
+                    line.getProductBatchId(),
+                    line.getProductUnitId(),
+                    "TRANSFER",
+                    line.getQuantity().negate(),
+                    BigDecimal.ZERO,
+                    "STOCK_TRANSFER",
+                    shipped.getId(),
+                    OffsetDateTime.now(),
+                    "transfer:" + shipped.getId() + ":line:" + line.getId() + ":OUT"
+            ));
+        }
+
+        auditLogWriter.write(
+                organizationId,
+                userId,
+                "STOCK_TRANSFER",
+                shipped.getId(),
+                "SHIP",
+                toAuditJson(existing),
+                toAuditJson(shipped)
+        );
+        return mapToResponse(shipped);
+    }
+
+    @Transactional
+    public StockTransferDto.Response receive(
+            Long id,
+            StockTransferDto.LifecycleRequest request
+    ) {
+        Long organizationId = requiredOrganizationId();
+        Long userId = requiredUserId();
+        StockTransfer existing = transferRepository.findById(id, organizationId)
+                .orElseThrow(() -> new StockTransferExceptions.NotFound(id));
+        ensureStatus(existing, "SHIPPED");
+
+        StockTransfer received = transferRepository.markReceived(
+                        id,
+                        organizationId,
+                        request.expectedVersion(),
+                        OffsetDateTime.now()
+                )
+                .orElseThrow(() -> new StockTransferExceptions.VersionConflict(id));
+
+        for (StockTransferLine line : received.getLines()) {
+            inventoryMovementService.post(new InventoryDto.CreateMovementRequest(
+                    received.getToWarehouseId(),
+                    line.getProductId(),
+                    line.getProductBatchId(),
+                    line.getProductUnitId(),
+                    "TRANSFER",
+                    line.getQuantity(),
+                    BigDecimal.ZERO,
+                    "STOCK_TRANSFER",
+                    received.getId(),
+                    OffsetDateTime.now(),
+                    "transfer:" + received.getId() + ":line:" + line.getId() + ":IN"
+            ));
+        }
+
+        auditLogWriter.write(
+                organizationId,
+                userId,
+                "STOCK_TRANSFER",
+                received.getId(),
+                "RECEIVE",
+                toAuditJson(existing),
+                toAuditJson(received)
+        );
+        return mapToResponse(received);
+    }
+
+    private Long validateWarehouses(
+            Long fromWarehouseId,
+            Long toWarehouseId,
+            Long organizationId
+    ) {
+        if (fromWarehouseId.equals(toWarehouseId)) {
+            throw new StockTransferExceptions.SameWarehouse();
+        }
+        Long fromStoreId = transferRepository.findStoreIdForWarehouse(fromWarehouseId, organizationId);
+        if (fromStoreId == null) {
+            throw new StockTransferExceptions.WarehouseNotFound(fromWarehouseId);
+        }
+        Long toStoreId = transferRepository.findStoreIdForWarehouse(toWarehouseId, organizationId);
+        if (toStoreId == null) {
+            throw new StockTransferExceptions.WarehouseNotFound(toWarehouseId);
+        }
+        if (!fromStoreId.equals(toStoreId)) {
+            throw new StockTransferExceptions.DifferentStores();
+        }
+        return fromStoreId;
+    }
+
+    private List<StockTransferLine> prepareLines(
+            Long transferId,
+            List<StockTransferDto.LineRequest> requests,
+            Long organizationId
+    ) {
+        Set<String> keys = new HashSet<>();
+        return requests.stream()
+                .map(request -> {
+                    String key = request.productId() + ":"
+                            + request.productBatchId() + ":"
+                            + request.productUnitId();
+                    if (!keys.add(key)) {
+                        throw new IllegalArgumentException("Duplicate transfer line: " + key);
+                    }
+                    if (!movementRepository.productExists(request.productId(), organizationId)) {
+                        throw new StockTransferExceptions.ProductNotFound(request.productId());
+                    }
+                    if (!movementRepository.productUnitBelongsToProduct(
+                            request.productUnitId(),
+                            request.productId(),
+                            organizationId
+                    )) {
+                        throw new StockTransferExceptions.ProductUnitNotFound(request.productUnitId());
+                    }
+                    if (request.productBatchId() != null
+                            && !movementRepository.productBatchBelongsToProduct(
+                            request.productBatchId(),
+                            request.productId(),
+                            organizationId
+                    )) {
+                        throw new StockTransferExceptions.ProductBatchNotFound(request.productBatchId());
+                    }
+                    return new StockTransferLine(
+                            null,
+                            transferId,
+                            request.productId(),
+                            request.productBatchId(),
+                            request.productUnitId(),
+                            request.quantity()
+                    );
+                })
+                .toList();
+    }
+
+    private void ensureStatus(StockTransfer transfer, String expectedStatus) {
+        if (!expectedStatus.equals(transfer.getStatus())) {
+            throw new StockTransferExceptions.InvalidState(
+                    transfer.getId(),
+                    transfer.getStatus()
+            );
+        }
+    }
+
+    private Long requiredOrganizationId() {
+        return CurrentUserContext.getCurrentOrganizationId()
+                .orElseThrow(MissingOrganizationContextException::new);
+    }
+
+    private Long requiredUserId() {
+        return CurrentUserContext.getCurrentUserId()
+                .orElseThrow(() -> new IllegalStateException("Authenticated user context is required"));
+    }
+
+    private String toAuditJson(StockTransfer transfer) {
+        Map<String, Object> snapshot = new LinkedHashMap<>();
+        snapshot.put("id", transfer.getId());
+        snapshot.put("fromWarehouseId", transfer.getFromWarehouseId());
+        snapshot.put("toWarehouseId", transfer.getToWarehouseId());
+        snapshot.put("transferNo", transfer.getTransferNo());
+        snapshot.put("status", transfer.getStatus());
+        snapshot.put("version", transfer.getVersion());
+        snapshot.put("lineCount", transfer.getLines().size());
+        try {
+            return objectMapper.writeValueAsString(snapshot);
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("Unable to serialize stock transfer audit snapshot", exception);
+        }
+    }
+
+    private StockTransferDto.Response mapToResponse(StockTransfer transfer) {
+        List<StockTransferDto.LineResponse> lines = transfer.getLines().stream()
+                .map(line -> new StockTransferDto.LineResponse(
+                        line.getId(),
+                        line.getProductId(),
+                        line.getProductBatchId(),
+                        line.getProductUnitId(),
+                        line.getQuantity()
+                ))
+                .toList();
+
+        return new StockTransferDto.Response(
+                transfer.getId(),
+                transfer.getStoreId(),
+                transfer.getFromWarehouseId(),
+                transfer.getToWarehouseId(),
+                transfer.getTransferNo(),
+                transfer.getStatus(),
+                transfer.getShippedAt(),
+                transfer.getReceivedAt(),
+                transfer.getVersion(),
+                transfer.getCreatedAt(),
+                transfer.getUpdatedAt(),
+                lines
+        );
+    }
+
+    private void validatePage(int page, int size) {
+        if (page < 0) {
+            throw new IllegalArgumentException("Page must be greater than or equal to zero");
+        }
+        if (size <= 0 || size > MAX_PAGE_SIZE) {
+            throw new IllegalArgumentException("Page size must be between 1 and " + MAX_PAGE_SIZE);
+        }
+    }
+}

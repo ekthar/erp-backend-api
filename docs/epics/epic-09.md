@@ -86,9 +86,9 @@ Remember: GST calculation, tax snapshot, document lifecycle, and provider submis
 
 ## References
 
-[1]: ../../src/main/java/com/jvjhs/erp/tax/application/service/TaxService.java
-[2]: ../../src/main/java/com/jvjhs/erp/tax/application/service/TaxDocumentService.java
-[3]: ../../src/main/java/com/jvjhs/erp/tax/application/service/EInvoiceProvider.java
-[4]: ../../src/main/java/com/jvjhs/erp/tax/infrastructure/persistence/jooq/JooqTaxDocumentRepository.java
+[1]: ../../src/main/java/com/none/erp/tax/application/service/TaxService.java
+[2]: ../../src/main/java/com/none/erp/tax/application/service/TaxDocumentService.java
+[3]: ../../src/main/java/com/none/erp/tax/application/service/EInvoiceProvider.java
+[4]: ../../src/main/java/com/none/erp/tax/infrastructure/persistence/jooq/JooqTaxDocumentRepository.java
 [5]: ../../src/main/resources/db/migration/V62__harden_gst_einvoice.sql
-[6]: ../../src/test/java/com/jvjhs/erp/tax/application/service/TaxServiceTest.java
+[6]: ../../src/test/java/com/none/erp/tax/application/service/TaxServiceTest.java

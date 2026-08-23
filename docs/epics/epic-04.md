@@ -175,8 +175,8 @@ Epic 4 uses transactional Spring services, repository ports, jOOQ/PostgreSQL ada
 
 ## References
 
-[1]: ../../src/main/java/com/jvjhs/erp/inventory/application/service/InventoryMovementService.java
-[2]: ../../src/main/java/com/jvjhs/erp/inventory/domain/repository/InventoryBalanceRepository.java
-[3]: ../../src/main/java/com/jvjhs/erp/inventory/domain/repository/InventoryMovementRepository.java
+[1]: ../../src/main/java/com/none/erp/inventory/application/service/InventoryMovementService.java
+[2]: ../../src/main/java/com/none/erp/inventory/domain/repository/InventoryBalanceRepository.java
+[3]: ../../src/main/java/com/none/erp/inventory/domain/repository/InventoryMovementRepository.java
 [4]: ../../src/main/resources/db/migration/V45__harden_inventory_balances_and_movements.sql
-[5]: ../../src/test/java/com/jvjhs/erp/inventory/application/service/InventoryMovementServiceTest.java
+[5]: ../../src/test/java/com/none/erp/inventory/application/service/InventoryMovementServiceTest.java

@@ -46,7 +46,7 @@ The following files belong directly to the catalog implementation. Each module f
 
 | Layer | File | Responsibility |
 |---|---|---|
-| DTO | `src/main/java/com/jvjhs/erp/product/application/dto/ProductDto.java` | Validated create/update/status and response records. |
+| DTO | `../../src/main/java/com/none/erp/product/application/dto/ProductDto.java` | Validated create/update/status and response records. |
 | Service | `.../product/application/service/ProductService.java` | Organization-scoped product lifecycle, barcode coordination, audit mapping, pagination, and version checks. |
 | Model | `.../product/domain/model/Product.java` | Mutable domain representation of a product and its persisted timestamps/version. |
 | Port | `.../product/domain/repository/ProductRepository.java` | Product persistence contract. |
@@ -191,9 +191,9 @@ Epic 3 is a modular, organization-scoped catalog bounded by Spring services, rep
 
 ## References
 
-[1]: ../../src/main/java/com/jvjhs/erp/product/application/service/ProductService.java
-[2]: ../../src/main/java/com/jvjhs/erp/product/infrastructure/persistence/jooq/JooqProductRepository.java
-[3]: ../../src/main/java/com/jvjhs/erp/image/application/service/ProductImageService.java
-[4]: ../../src/main/java/com/jvjhs/erp/image/infrastructure/storage/s3/S3ImageStorage.java
+[1]: ../../src/main/java/com/none/erp/product/application/service/ProductService.java
+[2]: ../../src/main/java/com/none/erp/product/infrastructure/persistence/jooq/JooqProductRepository.java
+[3]: ../../src/main/java/com/none/erp/image/application/service/ProductImageService.java
+[4]: ../../src/main/java/com/none/erp/image/infrastructure/storage/s3/S3ImageStorage.java
 [5]: ../../src/main/resources/db/migration/V73__harden_products_for_epic_03.sql
-[6]: ../../src/test/java/com/jvjhs/erp/product/application/service/ProductServiceTest.java
+[6]: ../../src/test/java/com/none/erp/product/application/service/ProductServiceTest.java
