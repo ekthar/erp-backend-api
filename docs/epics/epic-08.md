@@ -85,9 +85,9 @@ For developers: Epic 8 is a tenant-scoped Spring/jOOQ calculation and configurat
 
 ## References
 
-[1]: ../../src/main/java/com/jvjhs/erp/pricing/application/service/PricingService.java
-[2]: ../../src/main/java/com/jvjhs/erp/pricing/application/service/PromotionService.java
-[3]: ../../src/main/java/com/jvjhs/erp/pricing/application/dto/PricingDto.java
-[4]: ../../src/main/java/com/jvjhs/erp/pricing/infrastructure/persistence/jooq/JooqPromotionRepository.java
+[1]: ../../src/main/java/com/none/erp/pricing/application/service/PricingService.java
+[2]: ../../src/main/java/com/none/erp/pricing/application/service/PromotionService.java
+[3]: ../../src/main/java/com/none/erp/pricing/application/dto/PricingDto.java
+[4]: ../../src/main/java/com/none/erp/pricing/infrastructure/persistence/jooq/JooqPromotionRepository.java
 [5]: ../../src/main/resources/db/migration/V60__harden_pricing_promotions.sql
-[6]: ../../src/test/java/com/jvjhs/erp/pricing/application/service/PricingServiceTest.java
+[6]: ../../src/test/java/com/none/erp/pricing/application/service/PricingServiceTest.java

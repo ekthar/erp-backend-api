@@ -89,9 +89,9 @@ For developers: Epic 10 is a tenant-scoped transactional workflow with explicit 
 
 ## References
 
-[1]: ../../src/main/java/com/jvjhs/erp/purchasing/application/service/PurchasingService.java
-[2]: ../../src/main/java/com/jvjhs/erp/purchasing/infrastructure/persistence/jooq/JooqPurchasingWorkflowRepository.java
-[3]: ../../src/main/java/com/jvjhs/erp/purchasing/domain/repository/PurchasingWorkflowRepository.java
+[1]: ../../src/main/java/com/none/erp/purchasing/application/service/PurchasingService.java
+[2]: ../../src/main/java/com/none/erp/purchasing/infrastructure/persistence/jooq/JooqPurchasingWorkflowRepository.java
+[3]: ../../src/main/java/com/none/erp/purchasing/domain/repository/PurchasingWorkflowRepository.java
 [4]: ../../src/main/resources/db/migration/V81__add_purchase_order_approval.sql
 [5]: ../../src/main/resources/db/migration/V82__harden_purchase_invoice_matching.sql
-[6]: ../../src/test/java/com/jvjhs/erp/purchasing/application/service/PurchasingServiceTest.java
+[6]: ../../src/test/java/com/none/erp/purchasing/application/service/PurchasingServiceTest.java

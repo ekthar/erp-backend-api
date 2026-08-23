@@ -15,7 +15,7 @@ CREATE TABLE registers_tmp (
     updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     -- Unique Constraints
-    CONSTRAINT uk_registers_store_code UNIQUE (store_id, code)
+    CONSTRAINT uk_registers12_store_code UNIQUE (store_id, code)
 );
 --
 -- INSERT INTO registers_tmp (organization_id, store_id, code, name, warehouse_id, cash_account_id, default_price_list_id, device_id, is_active, created_at,updated_at)

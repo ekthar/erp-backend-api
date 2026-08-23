@@ -93,8 +93,8 @@ Epic 5 is a transactional POS workflow over jOOQ/PostgreSQL, register-session va
 
 ## References
 
-[1]: ../../src/main/java/com/jvjhs/erp/sale/application/service/SaleService.java
-[2]: ../../src/main/java/com/jvjhs/erp/sale/application/service/SalePaymentPort.java
-[3]: ../../src/main/java/com/jvjhs/erp/sale/application/dto/SaleDto.java
+[1]: ../../src/main/java/com/none/erp/sale/application/service/SaleService.java
+[2]: ../../src/main/java/com/none/erp/sale/application/service/SalePaymentPort.java
+[3]: ../../src/main/java/com/none/erp/sale/application/dto/SaleDto.java
 [4]: ../../src/main/resources/db/migration/V57__add_sale_payment_capture_idempotency.sql
-[5]: ../../src/test/java/com/jvjhs/erp/sale/application/service/SaleServiceTest.java
+[5]: ../../src/test/java/com/none/erp/sale/application/service/SaleServiceTest.java

@@ -77,9 +77,9 @@ Technically, Epic 7 is a set of tenant-scoped Spring/jOOQ modules with optimisti
 
 ## References
 
-[1]: ../../src/main/java/com/jvjhs/erp/customer/application/service/CustomerService.java
-[2]: ../../src/main/java/com/jvjhs/erp/loyalty/application/service/LoyaltyService.java
-[3]: ../../src/main/java/com/jvjhs/erp/coupon/application/service/CouponService.java
-[4]: ../../src/main/java/com/jvjhs/erp/pricing/domain/repository/PromotionRepository.java
+[1]: ../../src/main/java/com/none/erp/customer/application/service/CustomerService.java
+[2]: ../../src/main/java/com/none/erp/loyalty/application/service/LoyaltyService.java
+[3]: ../../src/main/java/com/none/erp/coupon/application/service/CouponService.java
+[4]: ../../src/main/java/com/none/erp/pricing/domain/repository/PromotionRepository.java
 [5]: ../../src/main/resources/db/migration/V58__harden_customers_loyalty_coupons.sql
-[6]: ../../src/test/java/com/jvjhs/erp/coupon/application/service/CouponServiceTest.java
+[6]: ../../src/test/java/com/none/erp/coupon/application/service/CouponServiceTest.java

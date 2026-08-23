@@ -85,8 +85,8 @@ Epic 6 is a tenant-scoped payment/refund module with Spring REST services, BigDe
 
 ## References
 
-[1]: ../../src/main/java/com/jvjhs/erp/payment/domain/validation/RefundValidationPolicy.java
-[2]: ../../src/main/java/com/jvjhs/erp/payment/application/service/RefundService.java
-[3]: ../../src/main/java/com/jvjhs/erp/sale/application/service/SalePaymentPort.java
-[4]: ../../src/main/java/com/jvjhs/erp/sale/infrastructure/persistence/jooq/JooqSalePaymentPort.java
+[1]: ../../src/main/java/com/none/erp/payment/domain/validation/RefundValidationPolicy.java
+[2]: ../../src/main/java/com/none/erp/payment/application/service/RefundService.java
+[3]: ../../src/main/java/com/none/erp/sale/application/service/SalePaymentPort.java
+[4]: ../../src/main/java/com/none/erp/sale/infrastructure/persistence/jooq/JooqSalePaymentPort.java
 [5]: ../../src/main/resources/db/migration/V27__seed_refund_authorize_permission.sql

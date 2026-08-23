@@ -1,0 +1,136 @@
+package com.none.erp.store.application.service;
+
+import com.none.erp.shared.application.dto.PageResponse;
+import com.none.erp.shared.application.dto.ResponseDto;
+import com.none.erp.shared.infrastructure.security.CurrentUserContext;
+import com.none.erp.store.application.dto.StoreDto.*;
+import com.none.erp.store.domain.model.Store;
+import com.none.erp.store.domain.repository.StoreRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.OffsetDateTime;
+import java.util.List;
+
+@Service
+public class StoreService {
+
+    private final StoreRepository storeRepository;
+
+    public StoreService(StoreRepository storeRepository) {
+        this.storeRepository = storeRepository;
+    }
+
+    @Transactional
+    public StoreResponse createStore(Long targetOrganizationId, CreateStoreRequest request) {
+        Long organizationId = CurrentUserContext.resolveWriteOrganizationId(targetOrganizationId);
+        String upperCode = request.code().toUpperCase();
+        if (storeRepository.existsByCodeAndOrganizationId(upperCode, organizationId)) {
+            throw new IllegalArgumentException("Store code already exists for this organization: " + upperCode);
+        }
+
+        OffsetDateTime now = OffsetDateTime.now();
+        Store store = new Store(
+                null,
+                organizationId,
+                upperCode,
+                request.name(),
+                request.gstin(),
+                request.phone(),
+                request.email(),
+                request.addressId(),
+                true,
+                now,
+                now
+        );
+
+        Store saved = storeRepository.save(store);
+        return mapToResponse(saved);
+    }
+
+    @Transactional(readOnly = true)
+    public StoreResponse getStoreById(Long id) {
+        Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
+        return storeRepository.findByIdAndOrganizationId(id, organizationId)
+                .map(this::mapToResponse)
+                .orElseThrow(() -> new IllegalArgumentException("Store not found with ID: " + id));
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<StoreResponse> getAllStores(String search, int page, int size) {
+        Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
+        int offset = page * size;
+        System.out.println("offset:"+offset);
+        ResponseDto.PageResult<Store> pageResult = storeRepository.findAllByOrganizationId(organizationId, search, size, offset);
+
+        List<StoreResponse> list = pageResult.content().stream()
+                .map(this::mapToResponse)
+                .toList();
+
+        return PageResponse.of(list, page, size, pageResult.totalElements());
+    }
+
+    @Transactional
+    public StoreResponse updateStore(Long id, UpdateStoreRequest request) {
+        Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
+        Store existing = storeRepository.findByIdAndOrganizationId(id, organizationId)
+                .orElseThrow(() -> new IllegalArgumentException("Store not found with ID: " + id));
+
+        boolean activeStatus = request.isActive() != null ? request.isActive() : existing.isActive();
+
+        Store updated = new Store(
+                existing.getId(),
+                existing.getOrganizationId(),
+                existing.getCode(),
+                request.name(),
+                request.gstin(),
+                request.phone(),
+                request.email(),
+                request.addressId(),
+                activeStatus,
+                existing.getCreatedAt(),
+                OffsetDateTime.now()
+        );
+
+        Store saved = storeRepository.save(updated);
+        return mapToResponse(saved);
+    }
+
+    public void deactivateStore(Long id){
+        Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
+        Store existing = storeRepository.findByIdAndOrganizationId(id, organizationId)
+                .orElseThrow(() -> new IllegalArgumentException("Store not found with ID: " + id));
+
+        Store updated = new Store(
+                existing.getId(),
+                existing.getOrganizationId(),
+                existing.getCode(),
+                existing.getName(),
+                existing.getGstin(),
+                existing.getPhone(),
+                existing.getEmail(),
+                existing.getAddressId(),
+                false,
+                existing.getCreatedAt(),
+                OffsetDateTime.now()
+        );
+
+        storeRepository.save(updated);
+    }
+
+    private StoreResponse mapToResponse(Store store) {
+        return new StoreResponse(
+                store.getId(),
+                store.getOrganizationId(),
+                store.getCode(),
+                store.getName(),
+                store.getGstin(),
+                store.getPhone(),
+                store.getEmail(),
+                store.getAddressId(),
+                store.isActive(),
+                store.getCreatedAt(),
+                store.getUpdatedAt()
+        );
+    }
+}

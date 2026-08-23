@@ -1,0 +1,121 @@
+package com.none.erp.shared.infrastructure.security;
+
+import io.jsonwebtoken.Claims;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.lang.NonNull;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
+import org.springframework.stereotype.Component;
+import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.servlet.HandlerExceptionResolver;
+
+import java.io.IOException;
+import java.util.List;
+import java.util.Objects;
+
+@Component
+public class JwtAuthenticationFilter extends OncePerRequestFilter {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(JwtAuthenticationFilter.class);
+    private static final String BEARER_PREFIX = "Bearer ";
+
+    private final JwtTokenService jwtTokenService;
+    private final UserPermissionCacheService permissionCacheService;
+    private final HandlerExceptionResolver exceptionResolver;
+
+    public JwtAuthenticationFilter(
+            JwtTokenService jwtTokenService,
+            UserPermissionCacheService permissionCacheService,
+            @Qualifier("handlerExceptionResolver") HandlerExceptionResolver exceptionResolver) {
+        this.jwtTokenService = jwtTokenService;
+        this.permissionCacheService = permissionCacheService;
+        this.exceptionResolver = exceptionResolver;
+    }
+
+    @Override
+    protected void doFilterInternal(
+            @NonNull HttpServletRequest request,
+            @NonNull HttpServletResponse response,
+            @NonNull FilterChain filterChain) throws ServletException, IOException {
+        CurrentUserContext.clear();
+
+        String authorization = request.getHeader("Authorization");
+        if (authorization == null || !authorization.startsWith(BEARER_PREFIX)) {
+            filterChain.doFilter(request, response);
+            return;
+        }
+
+        String token = authorization.substring(BEARER_PREFIX.length()).trim();
+        if (token.isEmpty()) {
+            filterChain.doFilter(request, response);
+            return;
+        }
+
+        try {
+            if (jwtTokenService.validateToken(token)) {
+                authenticate(request, token);
+            }
+            filterChain.doFilter(request, response);
+        } catch (Exception exception) {
+            LOGGER.debug("JWT authentication failed for request {} {}", request.getMethod(), request.getRequestURI());
+            exceptionResolver.resolveException(request, response, null, exception);
+        } finally {
+            CurrentUserContext.clear();
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    private void authenticate(HttpServletRequest request, String token) {
+        Claims claims = jwtTokenService.extractAllClaims(token);
+        String username = claims.getSubject();
+        Long userId = claimAsLong(claims, "userId");
+        Long organizationId = claimAsLong(claims, "organizationId");
+        List<String> roleCodes = claimAsStrings(claims.get("roles"));
+        CurrentUserContext.set(userId, organizationId, roleCodes);
+
+        if (username == null || SecurityContextHolder.getContext().getAuthentication() != null) {
+            return;
+        }
+
+        List<SimpleGrantedAuthority> authorities = permissionCacheService
+                .getUserPermissions(organizationId, userId)
+                .stream()
+                .filter(Objects::nonNull)
+                .map(SimpleGrantedAuthority::new)
+                .toList();
+        UsernamePasswordAuthenticationToken authentication =
+                new UsernamePasswordAuthenticationToken(username, null, authorities);
+        authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+        SecurityContextHolder.getContext().setAuthentication(authentication);
+    }
+
+    private Long claimAsLong(Claims claims, String name) {
+        Object value = claims.get(name);
+        if (value instanceof Number number) {
+            return number.longValue();
+        }
+        if (value instanceof String text && !text.isBlank()) {
+            return Long.valueOf(text);
+        }
+        return null;
+    }
+
+    private List<String> claimAsStrings(Object value) {
+        if (!(value instanceof List<?> values)) {
+            return List.of();
+        }
+        return values.stream()
+                .filter(Objects::nonNull)
+                .map(Object::toString)
+                .filter(valueText -> !valueText.isBlank())
+                .toList();
+    }
+}
