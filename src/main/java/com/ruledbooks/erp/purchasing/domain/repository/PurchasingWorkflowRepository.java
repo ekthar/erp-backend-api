@@ -10,6 +10,8 @@ public interface PurchasingWorkflowRepository {
     Optional<Order> lockOrder(Long organizationId, Long orderId);
     Long createReceipt(Long organizationId, Order order, PurchasingDto.ReceiveRequest request);
     Optional<Long> findReceipt(Long organizationId, Long receiptId);
+    Optional<Long> findReceiptStore(Long organizationId, Long receiptId);
     Long createInvoice(Long organizationId, Order order, Long receiptId, PurchasingDto.InvoiceRequest request,
                       BigDecimal subtotal, BigDecimal taxAmount, BigDecimal grandTotal);
+    Long createReturn(Long organizationId, Long storeId, PurchasingDto.ReturnRequest request);
 }

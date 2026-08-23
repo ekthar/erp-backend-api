@@ -8,5 +8,8 @@ public final class PurchasingDto { private PurchasingDto() {}
  public record ReceiveRequest(@NotNull Long warehouseId,@NotEmpty @Valid List<ReceiptLine> lines) {}
  public record ReceiptLine(@NotNull Long productId,@NotNull Long productUnitId,Long batchId,@NotNull @DecimalMin("0.000001") BigDecimal quantity,@NotNull @DecimalMin("0.00") BigDecimal unitCost,LocalDate expiryDate) {}
  public record InvoiceRequest(@NotNull Long supplierId,@NotNull String invoiceNo,@NotNull LocalDate invoiceDate,@NotEmpty @Valid List<InvoiceLine> lines) {}
- public record InvoiceLine(@NotNull Long productId,@NotNull Long productUnitId,@NotNull @DecimalMin("0.000001") BigDecimal quantity,@NotNull @DecimalMin("0.00") BigDecimal unitCost,@NotNull @DecimalMin("0.00") BigDecimal taxAmount) {}
+  public record InvoiceLine(@NotNull Long productId,@NotNull Long productUnitId,@NotNull @DecimalMin("0.000001") BigDecimal quantity,@NotNull @DecimalMin("0.00") BigDecimal unitCost,@NotNull @DecimalMin("0.00") BigDecimal taxAmount) {}
+ public record ReturnRequest(@NotNull Long goodsReceiptId,@NotNull Long supplierId,@NotEmpty @Valid List<ReturnLine> lines) {}
+ public record ReturnLine(@NotNull Long goodsReceiptLineId,@NotNull Long productId,Long productBatchId,@NotNull @DecimalMin("0.000001") BigDecimal quantity,@NotNull @DecimalMin("0.00") BigDecimal unitCost) {}
+
 }

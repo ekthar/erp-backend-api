@@ -76,6 +76,16 @@ public class PurchasingService {
         return invoiceId;
     }
 
+    @Transactional
+    public Long returnGoods(PurchasingDto.ReturnRequest request) {
+        Long org = organizationId();
+        if (workflowRepository.findReceipt(org, request.goodsReceiptId()).isEmpty()) throw new IllegalArgumentException("Goods receipt not found: " + request.goodsReceiptId());
+        Long storeId = workflowRepository.findReceiptStore(org, request.goodsReceiptId()).orElseThrow(() -> new IllegalArgumentException("Goods receipt store not found: " + request.goodsReceiptId()));
+        Long returnId = workflowRepository.createReturn(org, storeId, request);
+        auditLogWriter.write(org, CurrentUserContext.getCurrentUserId().orElse(null), "PURCHASE_RETURN", returnId, "CREATE", null, request.toString());
+        return returnId;
+    }
+
     @Transactional(readOnly = true)
     public PurchasingDto.OrderResponse get(Long id) {
         return repository.find(organizationId(), id)
