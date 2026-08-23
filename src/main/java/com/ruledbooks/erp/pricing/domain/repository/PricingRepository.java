@@ -23,4 +23,6 @@ public interface PricingRepository {
     Optional<BigDecimal> findCustomerGroupDiscount(Long organizationId, Long customerGroupId);
     Optional<PriceItem> findApplicableItem(Long organizationId, Long storeId, Long productId, Long productVariantId, Long productUnitId, BigDecimal quantity, OffsetDateTime at, Long customerGroupPriceListId);
     Optional<PriceList> findByStoreAndId(Long organizationId, Long storeId, Long id);
+    Optional<ProductClassification> findProductClassification(Long organizationId, Long productId);
+    record ProductClassification(Long categoryId, Long brandId) {}
 }

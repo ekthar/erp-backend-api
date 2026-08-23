@@ -53,6 +53,7 @@ public class JooqPricingRepository implements PricingRepository {
     @Override public Optional<PriceList> findPriceList(Long organizationId, Long id) {
         return dsl.select().from(PRICE_LISTS).where(field("organization_id", Long.class).eq(organizationId)).and(field("id", Long.class).eq(id)).fetchOptional(this::mapList);
     }
+    @Override public Optional<PricingRepository.ProductClassification> findProductClassification(Long organizationId, Long productId) { var category = field("category_id", Long.class); var brand = field("brand_id", Long.class); return dsl.select(category, brand).from(table("products")).where(field("organization_id", Long.class).eq(organizationId)).and(field("id", Long.class).eq(productId)).fetchOptional(r -> new PricingRepository.ProductClassification(r.get(category), r.get(brand))); }
     @Override public Optional<PriceList> findByStoreAndId(Long organizationId, Long storeId, Long id) {
         return dsl.select().from(PRICE_LISTS).where(field("organization_id", Long.class).eq(organizationId)).and(field("store_id", Long.class).eq(storeId)).and(field("id", Long.class).eq(id)).fetchOptional(this::mapList);
     }

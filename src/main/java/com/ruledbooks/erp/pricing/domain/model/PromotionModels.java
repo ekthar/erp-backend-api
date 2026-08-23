@@ -10,7 +10,7 @@ public final class PromotionModels {
                             OffsetDateTime validFrom, OffsetDateTime validTo, boolean exclusive, boolean active,
                             String stackingMode, Long usageLimit, Long redemptionCount, Long version,
                             List<Rule> rules, List<Reward> rewards) {}
-    public record Rule(Long id, Long promotionId, String ruleType, Long productId, Long categoryId, BigDecimal minQty,
+    public record Rule(Long id, Long promotionId, String ruleType, Long productId, Long categoryId, Long brandId, BigDecimal minQty,
                        BigDecimal minAmount, String ruleJson) {}
     public record Reward(Long id, Long promotionId, String rewardType, Long productId, BigDecimal discountPercent,
                          BigDecimal discountAmount, BigDecimal freeQty, String rewardJson) {}
