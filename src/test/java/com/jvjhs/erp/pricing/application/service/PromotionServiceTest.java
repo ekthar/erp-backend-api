@@ -35,6 +35,13 @@ class PromotionServiceTest {
         assertThat(service.create(new PromotionDto.CreatePromotionRequest(" save ", "Save", "PERCENTAGE", 1, from, to, false, "BEST_ONLY", 10L, List.of(), List.of())).code()).isEqualTo("SAVE");
     }
 
+    @Test void rejectsUnsupportedPromotionRule() {
+        OffsetDateTime from = OffsetDateTime.now(); OffsetDateTime to = from.plusDays(1);
+        assertThatThrownBy(() -> service.create(new PromotionDto.CreatePromotionRequest("BOGO", "Buy one", "BOGO", 1, from, to, false, "BEST_ONLY", null, List.of(new PromotionDto.RuleRequest("BOGO", 1L, null, null, null, null)), List.of())))
+                .isInstanceOf(RuntimeException.class).hasMessageContaining("Unsupported promotion rule type");
+        verifyNoInteractions(repository);
+    }
+
     @Test void rejectsNegativePriorityAndInvalidWindow() {
         OffsetDateTime from = OffsetDateTime.now();
         assertThatThrownBy(() -> service.create(new PromotionDto.CreatePromotionRequest("SAVE", "Save", "PERCENTAGE", -1, from, from, false, "BEST_ONLY", null, null, null)))

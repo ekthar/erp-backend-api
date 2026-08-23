@@ -53,6 +53,7 @@ public class JooqPricingRepository implements PricingRepository {
     @Override public Optional<PriceList> findPriceList(Long organizationId, Long id) {
         return dsl.select().from(PRICE_LISTS).where(field("organization_id", Long.class).eq(organizationId)).and(field("id", Long.class).eq(id)).fetchOptional(this::mapList);
     }
+    @Override public Optional<PricingRepository.ProductClassification> findProductClassification(Long organizationId, Long productId) { var category = field("category_id", Long.class); var brand = field("brand_id", Long.class); return dsl.select(category, brand).from(table("products")).where(field("organization_id", Long.class).eq(organizationId)).and(field("id", Long.class).eq(productId)).fetchOptional(r -> new PricingRepository.ProductClassification(r.get(category), r.get(brand))); }
     @Override public Optional<PriceList> findByStoreAndId(Long organizationId, Long storeId, Long id) {
         return dsl.select().from(PRICE_LISTS).where(field("organization_id", Long.class).eq(organizationId)).and(field("store_id", Long.class).eq(storeId)).and(field("id", Long.class).eq(id)).fetchOptional(this::mapList);
     }
@@ -97,7 +98,7 @@ public class JooqPricingRepository implements PricingRepository {
         return dsl.select(field("discount_percent", BigDecimal.class)).from(GROUPS).where(field("organization_id", Long.class).eq(organizationId)).and(field("id", Long.class).eq(customerGroupId)).fetchOptional(field("discount_percent", BigDecimal.class));
     }
     @Override public Optional<PriceItem> findApplicableItem(Long organizationId, Long storeId, Long productId, Long variantId, Long unitId, BigDecimal quantity, OffsetDateTime at, Long groupPriceListId) {
-        Condition scope = field("price_lists.store_id", Long.class).eq(storeId);
+        Condition scope = field("price_lists.store_id", Long.class).eq(storeId).or(field("price_lists.store_id", Long.class).isNull());
         if (groupPriceListId != null) scope = scope.or(field("price_lists.id", Long.class).eq(groupPriceListId));
         Condition c = field("price_lists.organization_id", Long.class).eq(organizationId).and(field("price_lists.is_active", Boolean.class).eq(true)).and(scope)
                 .and((field("price_lists.valid_from", OffsetDateTime.class).isNull()).or(field("price_lists.valid_from", OffsetDateTime.class).le(at)))
@@ -105,7 +106,7 @@ public class JooqPricingRepository implements PricingRepository {
                 .and(field("price_list_items.product_id", Long.class).eq(productId)).and(field("price_list_items.product_unit_id", Long.class).eq(unitId))
                 .and((field("price_list_items.product_variant_id", Long.class).isNull()).or(field("price_list_items.product_variant_id", Long.class).eq(variantId)))
                 .and(field("price_list_items.min_qty", BigDecimal.class).le(quantity)).and((field("price_list_items.max_qty", BigDecimal.class).isNull()).or(field("price_list_items.max_qty", BigDecimal.class).ge(quantity)));
-        return dsl.select().from(ITEMS).join(PRICE_LISTS).on(field("price_list_items.price_list_id", Long.class).eq(field("price_lists.id", Long.class))).where(c).orderBy(case_().when(field("price_lists.store_id", Long.class).eq(storeId), 0).otherwise(1).asc(), field("price_list_items.product_variant_id").isNotNull().desc(), field("price_list_items.min_qty", BigDecimal.class).desc()).limit(1).fetchOptional(this::mapItem);
+        return dsl.select().from(ITEMS).join(PRICE_LISTS).on(field("price_list_items.price_list_id", Long.class).eq(field("price_lists.id", Long.class))).where(c).orderBy(case_().when(field("price_lists.store_id", Long.class).eq(storeId), 0).when(groupPriceListId == null ? falseCondition() : field("price_lists.id", Long.class).eq(groupPriceListId), 1).otherwise(2).asc(), field("price_list_items.product_variant_id").isNotNull().desc(), field("price_list_items.min_qty", BigDecimal.class).desc()).limit(1).fetchOptional(this::mapItem);
     }
 
     private Optional<PriceItem> findItem(Long org, Long list, Long id) { return dsl.select().from(ITEMS).join(PRICE_LISTS).on(field("price_list_items.price_list_id", Long.class).eq(field("price_lists.id", Long.class))).where(field("price_lists.organization_id", Long.class).eq(org)).and(field("price_list_items.price_list_id", Long.class).eq(list)).and(field("price_list_items.id", Long.class).eq(id)).fetchOptional(this::mapItem); }

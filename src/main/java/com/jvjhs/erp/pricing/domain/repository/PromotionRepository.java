@@ -3,6 +3,7 @@ package com.jvjhs.erp.pricing.domain.repository;
 import com.jvjhs.erp.pricing.domain.model.PromotionModels.Promotion;
 
 import java.util.List;
+import java.time.OffsetDateTime;
 import java.util.Optional;
 
 public interface PromotionRepository {
@@ -11,5 +12,6 @@ public interface PromotionRepository {
     Optional<Promotion> findById(Long organizationId, Long id);
     List<Promotion> findAll(Long organizationId, int limit, int offset);
     long count(Long organizationId);
+    List<Promotion> findActive(Long organizationId, OffsetDateTime at);
     Optional<Promotion> update(Promotion promotion, Long expectedVersion);
 }

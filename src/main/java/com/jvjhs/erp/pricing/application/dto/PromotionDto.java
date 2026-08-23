@@ -22,8 +22,8 @@ public final class PromotionDto {
                                          boolean exclusive, @NotBlank @Size(max = 20) String stackingMode,
                                          Long usageLimit, boolean active, @NotNull Long expectedVersion,
                                          @Valid List<RuleRequest> rules, @Valid List<RewardRequest> rewards) {}
-    public record RuleRequest(@NotBlank @Size(max = 40) String ruleType, Long productId, Long categoryId,
-                              BigDecimal minQty, BigDecimal minAmount, String ruleJson) {}
+    public record RuleRequest(@NotBlank @Size(max = 40) String ruleType, Long productId, Long categoryId, Long brandId,
+                              BigDecimal minQty, BigDecimal minAmount, String ruleJson) { public RuleRequest(String ruleType, Long productId, Long categoryId, BigDecimal minQty, BigDecimal minAmount, String ruleJson) { this(ruleType, productId, categoryId, null, minQty, minAmount, ruleJson); } }
     public record RewardRequest(@NotBlank @Size(max = 40) String rewardType, Long productId,
                                 BigDecimal discountPercent, @DecimalMin("0.00") BigDecimal discountAmount,
                                 BigDecimal freeQty, String rewardJson) {}

@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -27,6 +28,13 @@ class PricingServiceTest {
     private PricingService service;
     @BeforeEach void setUp() { CurrentUserContext.set(7L, 42L); service = new PricingService(repository, auditLogWriter); }
     @AfterEach void tearDown() { CurrentUserContext.clear(); }
+
+    @Test void rejectsCouponWhenProviderIsNotConfigured() {
+        when(repository.storeBelongsToOrganization(42L, 5L)).thenReturn(true);
+        assertThatThrownBy(() -> service.calculate(new PricingDto.CalculateRequest(5L, 20L, null, List.of(new PricingDto.CalculateLine(100L, null, 2L, new BigDecimal("1"))), null, "SAVE10")))
+                .isInstanceOf(RuntimeException.class).hasMessageContaining("Coupon pricing is not configured");
+        verify(repository, never()).findApplicableItem(anyLong(), anyLong(), anyLong(), any(), anyLong(), any(), any(), any());
+    }
 
     @Test void calculatesTierPriceAndCustomerGroupDiscount() {
         when(repository.storeBelongsToOrganization(42L, 5L)).thenReturn(true);
