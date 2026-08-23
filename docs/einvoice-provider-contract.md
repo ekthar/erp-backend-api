@@ -1,0 +1,11 @@
+# E-Invoice Provider Contract — NIC Sandbox Baseline
+
+The implementation baseline is the official GST-NIC e-Invoice API Developer Portal. The portal currently documents authentication as v1.04 and Generate IRN and Cancel IRN as v1.03. Generate IRN is a POST request to the provider's `/api/Invoice` endpoint.
+
+The documented request headers are `client_id`, `client_secret`, `Gstin`, `user_name`, and `AuthToken`. The request body contains encrypted invoice JSON in a Base64 `Data` field. On success, the provider response contains encoded data that yields `AckNo`, `AckDt`, `Irn`, `SignedInvoice`, `SignedQRCode`, and status fields. On failure, `ErrorDetails` contains an encoded provider error code and message. The official Generate IRN page does not promise provider-side retry or idempotency semantics.
+
+The ERP adapter must therefore provide its own idempotency key and persist one submission identity per tax document. It must persist sanitized request/response data, attempt count, provider status, IRN, acknowledgement, signed invoice/QR values, and error details. Retries must not create a second local submission identity or blindly assume that repeating a request is safe. The adapter must use the provider's documented encryption/session-key flow and official schema/validation files; no encryption algorithm or payload field may be guessed from this summary.
+
+Provider configuration must come from deployment secrets and environment configuration. No client ID, client secret, GSTIN credential, username, authentication token, private key, or encryption key belongs in source control or logs. The fake provider remains test-profile only. Unit tests can validate state transitions and idempotency; NIC sandbox contract tests are required to validate authentication, encryption, payload schema, successful IRN response parsing, provider rejection, timeout, rate limit, retry, and cancellation behavior.
+
+Until a taxpayer/provider sandbox account and the exact NIC/GSP onboarding credentials are supplied, the backend must expose the adapter contract and fail closed with a configuration error rather than pretending that e-invoice submission is production-ready. The official reference used for this baseline is <https://einv-apisandbox.nic.in/> and the Generate IRN specification is <https://einv-apisandbox.nic.in/version1.03/generate-irn.html>.

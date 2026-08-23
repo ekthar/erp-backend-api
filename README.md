@@ -1,0 +1,170 @@
+# JVJHS ERP Backend API
+
+This repository contains a multi-tenant ERP backend for retail and point-of-sale workflows. It exposes versioned REST APIs for catalog, warehouse, inventory, sales, customers, loyalty, coupons, pricing, GST/tax documents, purchasing, authentication, and payment records. The implementation is a Spring Boot application using Java 25, PostgreSQL, jOOQ, Flyway, Redis support, JWT security, and S3-compatible product-image storage.
+
+The Java package namespace is `com.jvjhs.erp`. The Maven coordinates are `com.jvjhs:erp-backend:0.0.1-SNAPSHOT`.
+
+## Scope and implementation status
+
+The repository contains the backend implementation for Epics 3 through 10. The core workflows are present, but “implemented” does not mean that every production integration or enterprise test category is complete. In particular, Epic 6 payment/refund integration is a boundary owned by the payment workstream, and production NIC/GSP e-invoice connectivity requires a real provider contract, credentials, certificates, and sandbox verification.
+
+The source code is the authority for behavior. The detailed walkthroughs in [`docs/epics/`](docs/epics/) describe the current implementation and explicitly identify behavior that could not be verified or remains incomplete.
+
+## Technology and architecture
+
+The application uses a modular monolith structure. Each business module generally contains application DTOs and services, domain models and repository ports, jOOQ persistence adapters, and REST controllers. PostgreSQL is the source of truth for business data. Flyway applies the SQL migrations in `src/main/resources/db/migration`.
+
+| Concern | Repository implementation |
+|---|---|
+| Application entry point | `src/main/java/com/jvjhs/erp/ErpBackendApplication.java` |
+| REST API | Spring MVC controllers under `*/presentation/rest` |
+| Business orchestration | Services under `*/application/service` |
+| Persistence ports | Interfaces under `*/domain/repository` |
+| PostgreSQL access | jOOQ repositories under `*/infrastructure/persistence/jooq` |
+| Database migrations | `src/main/resources/db/migration` |
+| Authentication | JWT filter and token service under `shared/infrastructure/security` |
+| Authorization | Spring method security with permission authorities |
+| Tenant context | `CurrentUserContext` and organization-scoped repository predicates |
+| Audit trail | `shared/infrastructure/audit/AuditLogWriter` |
+| Object storage | S3 adapter under `image/infrastructure/storage/s3` |
+| API description | SpringDoc/OpenAPI configuration |
+| Test infrastructure | JUnit, Mockito, Spring test support, and PostgreSQL Testcontainers |
+
+## Repository layout
+
+```text
+src/main/java/com/jvjhs/erp/
+├── auth/          Authentication, JWT, refresh tokens
+├── product/       Products and catalog identity
+├── variant/       Product variants
+├── barcode/       Product barcode management
+├── batch/         Batch, manufacture, and expiry data
+├── image/         Product-image validation and S3 storage
+├── category/      Hierarchical product categories
+├── brand/         Product brands
+├── unit/          Units of measure
+├── warehouse/     Warehouses
+├── location/      Warehouse locations
+├── inventory/     Stock balances and movements
+├── adjustment/    Stock adjustments
+├── transfer/      Inter-warehouse transfers
+├── register/      POS registers and sessions
+├── sale/          Sales, completion, returns, and payment boundary
+├── customer/      Customers, groups, and addresses
+├── loyalty/       Loyalty accounts and point transactions
+├── coupon/        Coupon validation and redemption
+├── pricing/       Price lists and promotions
+├── tax/           GST calculation, tax documents, and e-invoice lifecycle
+├── purchasing/    Purchase orders, receipts, invoices, and returns
+├── payment/       Payment records, transactions, and refunds
+└── shared/        Security, audit, errors, configuration, and utilities
+```
+
+Tests are under `src/test/java/com/jvjhs/erp` and follow the module/application-service structure. The test suite includes focused unit tests and an application-context test that starts PostgreSQL through Testcontainers and applies Flyway migrations.
+
+## Requirements
+
+The verified build configuration specifies Java 25. Docker is required for the Testcontainers integration test and for the optional local PostgreSQL/Redis Compose services. Maven can be used directly, but the repository includes the Maven wrapper (`mvnw` and `mvnw.cmd`).
+
+## Configuration
+
+The default `application.properties` reads database credentials and the JWT signing key from environment variables. The runtime properties are:
+
+| Property | Environment variable | Default or requirement |
+|---|---|---|
+| `spring.datasource.url` | `DATABASE_URL` | Defaults to the local `my_erp_app` JDBC URL. |
+| `spring.datasource.username` | `DATABASE_USERNAME` | No default; provide a value at runtime. |
+| `spring.datasource.password` | `DATABASE_PASSWORD` | No default; provide a value at runtime. |
+| `jwt.secret` | `JWT_SECRET` | Required and must satisfy the token service’s minimum key-length validation. |
+| `storage.s3.endpoint` | `S3_ENDPOINT` | Optional; empty by default. |
+| `storage.s3.region` | `S3_REGION` | Defaults to `us-east-1`. |
+| `storage.s3.bucket` | `S3_BUCKET` | Optional in the default profile; image operations require a usable bucket. |
+| `storage.s3.public-base-url` | `S3_PUBLIC_BASE_URL` | Optional. |
+| `storage.s3.path-style-access` | `S3_PATH_STYLE_ACCESS` | Defaults to `false`. |
+| `storage.s3.max-image-size-bytes` | `S3_MAX_IMAGE_SIZE_BYTES` | Defaults to `10000000`. |
+
+The repository also contains `application-dev.properties` for local development and `docker-compose.yml` for PostgreSQL and Redis. Treat the development credentials and JWT value in that profile as local-development configuration only; they must not be reused for deployed environments.
+
+## Running local infrastructure
+
+The repository’s Compose file defines PostgreSQL 16 and Redis 7 with health checks. Start them with:
+
+```bash
+docker compose up -d
+```
+
+The service can then be started with the development profile using the Maven wrapper. On Windows use `mvnw.cmd` instead of `./mvnw`.
+
+```bash
+export JWT_SECRET="replace-with-a-secret-at-least-32-characters-long"
+./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
+```
+
+The API uses port 8080 by default. SpringDoc exposes `/swagger-ui.html` and `/v3/api-docs` when the application is running. The exact security and route behavior is documented in the Epic walkthroughs and controllers; do not infer authorization from the README alone.
+
+## Build and test commands
+
+The following commands are supported by the repository’s Maven wrapper:
+
+```bash
+# Compile and run the complete test suite
+./mvnw clean test -Dstorage.s3.bucket=test-bucket
+
+# Validate the Maven model without running tests
+./mvnw validate
+
+# Run one focused test class
+./mvnw test -Dtest="PurchasingServiceTest"
+```
+
+The integration test needs Docker because it starts PostgreSQL with Testcontainers. The verified full-suite result on the local integration branch is 112 tests passing with zero failures, errors, or skips. That result does not replace provider contract testing, load testing, penetration testing, or complete endpoint-matrix testing.
+
+## Epic map
+
+| Epic | Main implementation packages | Primary responsibility |
+|---|---|---|
+| 3 | `product`, `variant`, `barcode`, `batch`, `image`, `category`, `brand`, `unit` | Product identity, classification, units, media, and catalog administration. |
+| 4 | `warehouse`, `location`, `inventory`, `adjustment`, `transfer` | Warehouse structure and auditable stock movement. |
+| 5 | `register`, `sale` | POS sales, reservation, completion, returns, voiding, and price authority. |
+| 6 | `payment` plus `sale/SalePaymentPort` | Payment records, transactions, refunds, and the payment boundary used by sales. |
+| 7 | `customer`, `loyalty`, `coupon` | Customer records, groups, loyalty points, coupons, and redemptions. |
+| 8 | `pricing`, with coupon and catalog classification dependencies | Price lists, customer-group prices, quantity tiers, promotions, and calculation preview. |
+| 9 | `tax` | GST calculation, tax snapshots, tax documents, invoice numbering, and provider-neutral e-invoice lifecycle. |
+| 10 | `purchasing` | Purchase orders, approval, receipts, invoices, landed cost, returns, inventory, and payable posting. |
+
+The detailed documentation is indexed in [`docs/epics/README.md`](docs/epics/README.md). Each Epic document distinguishes current code from intended or unavailable behavior.
+
+## Cross-Epic data flow
+
+```mermaid
+flowchart LR
+    Catalog[Epic 3 catalog] --> Inventory[Epic 4 inventory]
+    Inventory --> Sales[Epic 5 sales]
+    Register[Register and session] --> Sales
+    Sales --> Payment[Epic 6 payment boundary]
+    Customer[Epic 7 customer and loyalty] --> Sales
+    Coupon[Epic 7 coupons] --> Pricing[Epic 8 pricing preview]
+    Pricing --> Sales
+    Sales --> Tax[Epic 9 tax document]
+    Catalog --> Purchasing[Epic 10 purchasing]
+    Purchasing --> Inventory
+    Purchasing --> Tax
+```
+
+This diagram represents repository-level relationships, not an assertion that every possible business workflow is fully integrated. For example, the current sale contract validates authoritative backend prices but does not yet persist a complete PricingService quote snapshot.
+
+## Security and data-integrity principles visible in the code
+
+Requests are authenticated through JWT middleware except for explicitly public authentication, health, and API-documentation routes. Controllers use permission authorities such as `products:read` or `purchasing:approve`, and services resolve organization context through `CurrentUserContext`. Repositories include organization predicates for tenant-scoped access.
+
+Financial and inventory workflows use Spring transactions, PostgreSQL constraints, optimistic version checks, and auditable movement/event records where implemented. Monetary values use `BigDecimal`; the tax and pricing paths use two-decimal half-up rounding where specified by their services. Posted or completed history is generally corrected through lifecycle operations rather than destructive overwrites.
+
+## Known boundaries
+
+The repository does not contain a production NIC/GSP implementation. `EInvoiceProvider` is a provider-neutral seam and `FakeEInvoiceProvider` supports deterministic tests. Real authentication, encryption, signed QR validation, provider status polling, cancellation, and sandbox contract tests require provider documentation and credentials.
+
+Epic 6 payment/refund integration is intentionally not changed by the integration hardening work. The sale module exposes a payment port so the payment implementation can be connected without making the sales module depend directly on payment persistence.
+
+## Further documentation
+
+Start with [`docs/epics/README.md`](docs/epics/README.md), then open the Epic document that matches the feature being changed. The Epic files contain file maps, route inventories, execution flows, database notes, test coverage, edge cases, security considerations, and explicit unresolved items.

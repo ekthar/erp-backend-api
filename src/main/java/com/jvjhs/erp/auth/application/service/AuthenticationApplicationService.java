@@ -58,7 +58,6 @@ public class AuthenticationApplicationService {
         List<String> roles = userRepository.findRoleCodesByUserId(user.getId());
         List<String> permissions = permissionRepository.findPermissionCodesByUserId(user.getId());
 
-        // 1. Generate short-lived Access Token (15 mins - configured in application.properties)
         String accessToken = jwtTokenService.generateAccessToken(
                 user.getId(),
                 user.getOrganizationId(),
@@ -67,11 +66,9 @@ public class AuthenticationApplicationService {
                 permissions
         );
 
-        // 2. Generate opaque Refresh Token (UUID string)
         String refreshToken = UUID.randomUUID().toString();
         OffsetDateTime refreshTokenExpiry = OffsetDateTime.now().plusDays(7);
 
-        // 3. Persist Refresh Token into Database
         dsl.insertInto(table("user_refresh_tokens"))
                 .set(field("user_id"), user.getId())
                 .set(field("token_hash"), refreshToken)
@@ -85,11 +82,6 @@ public class AuthenticationApplicationService {
         return AuthTokenResponse.of(accessToken, refreshToken, jwtTokenService.getExpirationInSeconds());
     }
 
-    // --- FORCEFUL LOGOUT / REVOCATION FEATURES ---
-
-    /**
-     * Revokes a specific refresh token (User logout from current device)
-     */
     @Transactional
     public void logout(String refreshToken) {
         dsl.update(table("user_refresh_tokens"))
@@ -98,9 +90,6 @@ public class AuthenticationApplicationService {
                 .execute();
     }
 
-    /**
-     * Admin capability: Forcefully logs out a user from ALL sessions/devices
-     */
     @Transactional
     public void forceLogoutUser(Long userId) {
         dsl.update(table("user_refresh_tokens"))
@@ -110,9 +99,6 @@ public class AuthenticationApplicationService {
                 .execute();
     }
 
-    /**
-     * Exchange a valid refresh token for a fresh access token
-     */
     @Transactional
     public AuthTokenResponse refreshAccessToken(String refreshToken) {
         var tokenRecord = dsl.selectFrom(table("user_refresh_tokens"))

@@ -1,0 +1,265 @@
+package com.jvjhs.erp.pricing.infrastructure.persistence.jooq;
+
+import com.jvjhs.erp.pricing.domain.model.PromotionModels.Promotion;
+import com.jvjhs.erp.pricing.domain.model.PromotionModels.Reward;
+import com.jvjhs.erp.pricing.domain.model.PromotionModels.Rule;
+import com.jvjhs.erp.pricing.domain.repository.PromotionRepository;
+import org.jooq.DSLContext;
+import org.jooq.Field;
+import org.jooq.JSONB;
+import org.jooq.Record;
+import org.jooq.Table;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Optional;
+
+import static org.jooq.impl.DSL.coalesce;
+import static org.jooq.impl.DSL.field;
+import static org.jooq.impl.DSL.select;
+import static org.jooq.impl.DSL.selectCount;
+import static org.jooq.impl.DSL.selectOne;
+import static org.jooq.impl.DSL.table;
+
+@Repository
+public class JooqPromotionRepository implements PromotionRepository {
+
+    private static final Table<Record> PROMOTIONS = table("promotions");
+    private static final Table<Record> RULES = table("promotion_rules");
+    private static final Table<Record> REWARDS = table("promotion_rewards");
+
+    private final DSLContext dsl;
+
+    public JooqPromotionRepository(DSLContext dsl) {
+        this.dsl = dsl;
+    }
+
+    @Override
+    public boolean codeExists(Long organizationId, String code, Long excludingId) {
+        var condition = field("organization_id", Long.class).eq(organizationId)
+                .and(field("code", String.class).eq(code));
+        if (excludingId != null) {
+            condition = condition.and(field("id", Long.class).ne(excludingId));
+        }
+        return dsl.fetchExists(selectOne().from(PROMOTIONS).where(condition));
+    }
+
+    @Override
+    @Transactional
+    public Promotion create(Promotion promotion) {
+        Record record = dsl.insertInto(PROMOTIONS)
+                .set(field("organization_id", Long.class), promotion.organizationId())
+                .set(field("code", String.class), promotion.code())
+                .set(field("name", String.class), promotion.name())
+                .set(field("promotion_type", String.class), promotion.promotionType())
+                .set(field("priority", Integer.class), promotion.priority())
+                .set(field("valid_from", OffsetDateTime.class), promotion.validFrom())
+                .set(field("valid_to", OffsetDateTime.class), promotion.validTo())
+                .set(field("is_exclusive", Boolean.class), promotion.exclusive())
+                .set(field("is_active", Boolean.class), promotion.active())
+                .set(field("stacking_mode", String.class), promotion.stackingMode())
+                .set(field("usage_limit", Long.class), promotion.usageLimit())
+                .set(field("redemption_count", Long.class), 0L)
+                .set(field("version", Long.class), 0L)
+                .set(field("created_at", OffsetDateTime.class), OffsetDateTime.now())
+                .set(field("updated_at", OffsetDateTime.class), OffsetDateTime.now())
+                .returning(field("id", Long.class))
+                .fetchOne();
+        if (record == null) {
+            throw new IllegalStateException("Promotion was not created");
+        }
+
+        Long id = record.get(field("id", Long.class));
+        replaceChildren(id, promotion.rules(), promotion.rewards());
+        return findById(promotion.organizationId(), id).orElseThrow();
+    }
+
+    @Override
+    public Optional<Promotion> findById(Long organizationId, Long id) {
+        return dsl.select()
+                .from(PROMOTIONS)
+                .where(field("organization_id", Long.class).eq(organizationId))
+                .and(field("id", Long.class).eq(id))
+                .fetchOptional(this::map);
+    }
+
+    @Override
+    public List<Promotion> findAll(Long organizationId, int limit, int offset) {
+        return dsl.select()
+                .from(PROMOTIONS)
+                .where(field("organization_id", Long.class).eq(organizationId))
+                .orderBy(field("priority", Integer.class).asc(), field("id", Long.class).desc())
+                .limit(limit)
+                .offset(offset)
+                .fetch(this::map);
+    }
+
+    @Override
+    public long count(Long organizationId) {
+        Long count = dsl.selectCount()
+                .from(PROMOTIONS)
+                .where(field("organization_id", Long.class).eq(organizationId))
+                .fetchOne(0, Long.class);
+        return count == null ? 0 : count;
+    }
+
+    @Override
+    public List<Promotion> findActive(Long organizationId, OffsetDateTime at) {
+        return dsl.select()
+                .from(PROMOTIONS)
+                .where(field("organization_id", Long.class).eq(organizationId))
+                .and(field("is_active", Boolean.class).eq(true))
+                .and(field("valid_from", OffsetDateTime.class).le(at))
+                .and(field("valid_to", OffsetDateTime.class).gt(at))
+                .orderBy(field("priority", Integer.class).asc())
+                .fetch(this::map);
+    }
+
+    @Override
+    @Transactional
+    public Optional<Promotion> update(Promotion promotion, Long expectedVersion) {
+        int updated = dsl.update(PROMOTIONS)
+                .set(field("name", String.class), promotion.name())
+                .set(field("priority", Integer.class), promotion.priority())
+                .set(field("valid_from", OffsetDateTime.class), promotion.validFrom())
+                .set(field("valid_to", OffsetDateTime.class), promotion.validTo())
+                .set(field("is_exclusive", Boolean.class), promotion.exclusive())
+                .set(field("is_active", Boolean.class), promotion.active())
+                .set(field("stacking_mode", String.class), promotion.stackingMode())
+                .set(field("usage_limit", Long.class), promotion.usageLimit())
+                .set(field("updated_at", OffsetDateTime.class), OffsetDateTime.now())
+                .set(field("version", Long.class), field("version", Long.class).add(1L))
+                .where(field("organization_id", Long.class).eq(promotion.organizationId()))
+                .and(field("id", Long.class).eq(promotion.id()))
+                .and(field("version", Long.class).eq(expectedVersion))
+                .execute();
+        if (updated == 0) {
+            return Optional.empty();
+        }
+
+        replaceChildren(promotion.id(), promotion.rules(), promotion.rewards());
+        return findById(promotion.organizationId(), promotion.id());
+    }
+
+    @Override
+    @Transactional
+    public boolean reserveRedemption(Long organizationId, Long promotionId) {
+        Field<Long> usageLimit = field("usage_limit", Long.class);
+        Field<Long> redemptionCount = field("redemption_count", Long.class);
+        int updated = dsl.update(PROMOTIONS)
+                .set(redemptionCount, coalesce(redemptionCount, 0L).add(1L))
+                .set(field("updated_at", OffsetDateTime.class), OffsetDateTime.now())
+                .where(field("organization_id", Long.class).eq(organizationId))
+                .and(field("id", Long.class).eq(promotionId))
+                .and(usageLimit.isNull().or(redemptionCount.lt(usageLimit)))
+                .execute();
+        return updated == 1;
+    }
+
+    private void replaceChildren(Long promotionId, List<Rule> rules, List<Reward> rewards) {
+        dsl.deleteFrom(RULES)
+                .where(field("promotion_id", Long.class).eq(promotionId))
+                .execute();
+        dsl.deleteFrom(REWARDS)
+                .where(field("promotion_id", Long.class).eq(promotionId))
+                .execute();
+
+        if (rules != null) {
+            for (Rule rule : rules) {
+                dsl.insertInto(RULES)
+                        .set(field("promotion_id", Long.class), promotionId)
+                        .set(field("rule_type", String.class), rule.ruleType())
+                        .set(field("product_id", Long.class), rule.productId())
+                        .set(field("category_id", Long.class), rule.categoryId())
+                        .set(field("brand_id", Long.class), rule.brandId())
+                        .set(field("min_qty", BigDecimal.class), rule.minQty())
+                        .set(field("min_amount", BigDecimal.class), rule.minAmount())
+                        .set(field("rule_json", JSONB.class), jsonValue(rule.ruleJson()))
+                        .set(field("created_at", OffsetDateTime.class), OffsetDateTime.now())
+                        .execute();
+            }
+        }
+        if (rewards != null) {
+            for (Reward reward : rewards) {
+                dsl.insertInto(REWARDS)
+                        .set(field("promotion_id", Long.class), promotionId)
+                        .set(field("reward_type", String.class), reward.rewardType())
+                        .set(field("product_id", Long.class), reward.productId())
+                        .set(field("discount_percent", BigDecimal.class), reward.discountPercent())
+                        .set(field("discount_amount", BigDecimal.class), reward.discountAmount())
+                        .set(field("free_qty", BigDecimal.class), reward.freeQty())
+                        .set(field("reward_json", JSONB.class), jsonValue(reward.rewardJson()))
+                        .set(field("created_at", OffsetDateTime.class), OffsetDateTime.now())
+                        .execute();
+            }
+        }
+    }
+
+    private JSONB jsonValue(String value) {
+        return value == null ? null : JSONB.valueOf(value);
+    }
+
+    private String jsonData(JSONB value) {
+        return value == null ? null : value.data();
+    }
+
+    private Promotion map(Record record) {
+        Long id = value(record, field("promotions.id", Long.class), field("id", Long.class));
+        return new Promotion(
+                id,
+                value(record, field("promotions.organization_id", Long.class), field("organization_id", Long.class)),
+                value(record, field("promotions.code", String.class), field("code", String.class)),
+                value(record, field("promotions.name", String.class), field("name", String.class)),
+                value(record, field("promotions.promotion_type", String.class), field("promotion_type", String.class)),
+                value(record, field("promotions.priority", Integer.class), field("priority", Integer.class)),
+                value(record, field("promotions.valid_from", OffsetDateTime.class), field("valid_from", OffsetDateTime.class)),
+                value(record, field("promotions.valid_to", OffsetDateTime.class), field("valid_to", OffsetDateTime.class)),
+                Boolean.TRUE.equals(value(record, field("promotions.is_exclusive", Boolean.class), field("is_exclusive", Boolean.class))),
+                Boolean.TRUE.equals(value(record, field("promotions.is_active", Boolean.class), field("is_active", Boolean.class))),
+                value(record, field("promotions.stacking_mode", String.class), field("stacking_mode", String.class)),
+                value(record, field("promotions.usage_limit", Long.class), field("usage_limit", Long.class)),
+                value(record, field("promotions.redemption_count", Long.class), field("redemption_count", Long.class)),
+                value(record, field("promotions.version", Long.class), field("version", Long.class)),
+                rules(id),
+                rewards(id));
+    }
+
+    private <T> T value(Record record, Field<T> qualified, Field<T> plain) {
+        T qualifiedValue = record.get(qualified);
+        return qualifiedValue == null ? record.get(plain) : qualifiedValue;
+    }
+
+    private List<Rule> rules(Long promotionId) {
+        return dsl.selectFrom(RULES)
+                .where(field("promotion_id", Long.class).eq(promotionId))
+                .orderBy(field("id", Long.class))
+                .fetch(record -> new Rule(
+                        record.get(field("id", Long.class)),
+                        promotionId,
+                        record.get(field("rule_type", String.class)),
+                        record.get(field("product_id", Long.class)),
+                        record.get(field("category_id", Long.class)),
+                        record.get(field("brand_id", Long.class)),
+                        record.get(field("min_qty", BigDecimal.class)),
+                        record.get(field("min_amount", BigDecimal.class)),
+                        jsonData(record.get(field("rule_json", JSONB.class)))));
+    }
+
+    private List<Reward> rewards(Long promotionId) {
+        return dsl.selectFrom(REWARDS)
+                .where(field("promotion_id", Long.class).eq(promotionId))
+                .orderBy(field("id", Long.class))
+                .fetch(record -> new Reward(
+                        record.get(field("id", Long.class)),
+                        promotionId,
+                        record.get(field("reward_type", String.class)),
+                        record.get(field("product_id", Long.class)),
+                        record.get(field("discount_percent", BigDecimal.class)),
+                        record.get(field("discount_amount", BigDecimal.class)),
+                        record.get(field("free_qty", BigDecimal.class)),
+                        jsonData(record.get(field("reward_json", JSONB.class)))));
+    }
+}

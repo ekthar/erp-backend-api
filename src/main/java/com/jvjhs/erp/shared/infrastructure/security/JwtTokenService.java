@@ -4,6 +4,8 @@ import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -15,49 +17,56 @@ import java.util.List;
 @Service
 public class JwtTokenService {
 
+    private static final Logger LOGGER = LoggerFactory.getLogger(JwtTokenService.class);
+    private static final int MINIMUM_SECRET_LENGTH = 32;
+
     private final SecretKey key;
     private final long expirationInMs;
 
-    public JwtTokenService(@Value("${jwt.secret:401b657120db07d4f4a2d1d115201740d12e624d7756f70a1e3e7f2238478d10}") String secret,
-            @Value("${jwt.expiration-ms:86400000}") long expirationInMs) {
-        System.out.println("SECRET:"+secret);
-        System.out.println("EXPIRATION:"+expirationInMs);
-        // Ensure key length is at least 32 bytes (256 bits) to prevent JJWT WeakKeyException
-        String safeSecret = secret;
-        if (safeSecret.length() < 32) {
-            safeSecret = String.format("%-32s", safeSecret).replace(' ', '0');
+    public JwtTokenService(
+            @Value("${jwt.secret}") String secret,
+            @Value("${jwt.expiration-ms:900000}") long expirationInMs) {
+        if (secret == null || secret.length() < MINIMUM_SECRET_LENGTH) {
+            throw new IllegalStateException("JWT_SECRET must contain at least 32 characters");
         }
-
-        this.key = Keys.hmacShaKeyFor(safeSecret.getBytes(StandardCharsets.UTF_8));
+        if (expirationInMs <= 0) {
+            throw new IllegalStateException("JWT expiration must be positive");
+        }
+        this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
         this.expirationInMs = expirationInMs;
     }
 
-    public String generateAccessToken(Long userId, Long organizationId, String username, List<String> roles, List<String> permission) {
-        Date now = new Date();
-        Date expiryDate = new Date(now.getTime() + expirationInMs);
+    public String generateAccessToken(
+            Long userId,
+            Long organizationId,
+            String username,
+            List<String> roles,
+            List<String> permissions) {
+        Date issuedAt = new Date();
+        Date expiresAt = new Date(issuedAt.getTime() + expirationInMs);
 
         return Jwts.builder()
                 .subject(username)
                 .claim("userId", userId)
                 .claim("organizationId", organizationId)
                 .claim("roles", roles)
-//                .claim("permissions", permission)
-                .issuedAt(now)
-                .expiration(expiryDate)
+                .issuedAt(issuedAt)
+                .expiration(expiresAt)
                 .signWith(key)
                 .compact();
     }
 
     public boolean validateToken(String token) {
-//        try {
-//            Jwts.parser().verifyWith(key).build().parseSignedClaims(token);
-//            return true;
-//        } catch (JwtException | IllegalArgumentException e) {
-//            System.out.println(e.getMessage());
-//            return false;
-//        }
-        Jwts.parser().verifyWith(key).build().parseSignedClaims(token);
-        return true;
+        try {
+            Jwts.parser()
+                    .verifyWith(key)
+                    .build()
+                    .parseSignedClaims(token);
+            return true;
+        } catch (JwtException | IllegalArgumentException exception) {
+            LOGGER.debug("JWT validation failed: {}", exception.getMessage());
+            return false;
+        }
     }
 
     public Claims extractAllClaims(String token) {
@@ -74,12 +83,12 @@ public class JwtTokenService {
 
     public Long extractUserId(String token) {
         Number userId = extractAllClaims(token).get("userId", Number.class);
-        return userId != null ? userId.longValue() : null;
+        return userId == null ? null : userId.longValue();
     }
 
     public Long extractOrganizationId(String token) {
-        Number orgId = extractAllClaims(token).get("organizationId", Number.class);
-        return orgId != null ? orgId.longValue() : null;
+        Number organizationId = extractAllClaims(token).get("organizationId", Number.class);
+        return organizationId == null ? null : organizationId.longValue();
     }
 
     @SuppressWarnings("unchecked")
