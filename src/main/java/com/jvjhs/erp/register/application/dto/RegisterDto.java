@@ -9,6 +9,7 @@ import java.time.OffsetDateTime;
 public class RegisterDto {
 
     public record CreateRegisterRequest(
+            @NotBlank Long storeId,
             @NotBlank @Size(max = 30) @Pattern(regexp = "^[A-Z0-9_-]+$", message = "Code must be uppercase alphanumeric") String code,
             @NotBlank @Size(max = 80) String name,
             Long warehouseId,

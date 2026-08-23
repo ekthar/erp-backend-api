@@ -76,6 +76,7 @@ public class JooqRegisterRepository implements RegisterRepository {
             Record resultRecord =null;
             try {
                 resultRecord = dsl.insertInto(table("registers"))
+                        .set(field("organization_id"), register.getOrganizationIdId())
                         .set(field("store_id"), register.getStoreId())
                         .set(field("code"), register.getCode())
                         .set(field("name"), register.getName())
@@ -84,6 +85,8 @@ public class JooqRegisterRepository implements RegisterRepository {
                         .set(field("default_price_list_id"), register.getDefaultPriceListId())
                         .set(field("device_id"), register.getDeviceId())
                         .set(field("is_active"), register.isActive())
+                        .set(field("created_by"), register.getCreatedBy())
+                        .set(field("updated_by"), register.getUpdatedBy())
                         .set(field("created_at"), register.getCreatedAt())
                         .set(field("updated_at"), register.getUpdatedAt())
                         .returning(field("id", Long.class))
@@ -100,6 +103,7 @@ public class JooqRegisterRepository implements RegisterRepository {
 
             return new Register(
                     generatedId,
+                    register.getOrganizationIdId(),
                     register.getStoreId(),
                     null,
                     register.getCode(),
@@ -109,6 +113,8 @@ public class JooqRegisterRepository implements RegisterRepository {
                     register.getDefaultPriceListId(),
                     register.getDeviceId(),
                     register.isActive(),
+                    register.getCreatedBy(),
+                    register.getUpdatedBy(),
                     register.getCreatedAt(),
                     register.getUpdatedAt()
             );
@@ -120,6 +126,7 @@ public class JooqRegisterRepository implements RegisterRepository {
                     .set(field("default_price_list_id"), register.getDefaultPriceListId())
                     .set(field("device_id"), register.getDeviceId())
                     .set(field("is_active"), register.isActive())
+                    .set(field("updated_by"), register.getUpdatedBy())
                     .set(field("updated_at"), register.getUpdatedAt())
                     .where(field("id", Long.class).eq(register.getId()))
                     .and(field("store_id", Long.class).eq(register.getStoreId()))
@@ -144,6 +151,7 @@ public class JooqRegisterRepository implements RegisterRepository {
     private Register mapRecordToRegister(Record r) {
         return new Register(
                 r.get("id", Long.class),
+                r.get("organization_id", Long.class),
                 r.get("store_id", Long.class),
                 null,
                 r.get("code", String.class),
@@ -153,6 +161,8 @@ public class JooqRegisterRepository implements RegisterRepository {
                 r.get("default_price_list_id", Long.class),
                 r.get("device_id", String.class),
                 r.get("is_active", Boolean.class),
+                r.get("created_by", Long.class),
+                r.get("updated_by", Long.class),
                 r.get("created_at", OffsetDateTime.class),
                 r.get("updated_at", OffsetDateTime.class)
         );
