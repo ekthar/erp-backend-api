@@ -2,8 +2,7 @@ ALTER TABLE price_lists
     ADD COLUMN tax_inclusive BOOLEAN NOT NULL DEFAULT FALSE,
     ADD COLUMN version BIGINT NOT NULL DEFAULT 0;
 
-ALTER TABLE price_lists
-    ALTER COLUMN store_id SET NOT NULL;
+-- `store_id` remains nullable because Epic 5 supports organization-wide price lists.
 
 ALTER TABLE price_list_items
     ADD COLUMN product_variant_id BIGINT,
