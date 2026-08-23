@@ -8,7 +8,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-@RestControllerAdvice(basePackages = "com.jvjhs.erp.image")
+@RestControllerAdvice(basePackages = "com.none.erp.image")
 public class ProductImageExceptionHandler {
 
     @ExceptionHandler({

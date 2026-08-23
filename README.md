@@ -1,8 +1,8 @@
-# JVJHS ERP Backend API
+# N-ONE ERP Backend API
 
 This repository contains a multi-tenant ERP backend for retail and point-of-sale workflows. It exposes versioned REST APIs for catalog, warehouse, inventory, sales, customers, loyalty, coupons, pricing, GST/tax documents, purchasing, authentication, and payment records. The implementation is a Spring Boot application using Java 25, PostgreSQL, jOOQ, Flyway, Redis support, JWT security, and S3-compatible product-image storage.
 
-The Java package namespace is `com.jvjhs.erp`. The Maven coordinates are `com.jvjhs:erp-backend:0.0.1-SNAPSHOT`.
+The Java package namespace is `com.none.erp`. The Maven coordinates are `com.none:erp-backend:0.0.1-SNAPSHOT`.
 
 ## Scope and implementation status
 
@@ -33,7 +33,7 @@ The application uses a modular monolith structure. Each business module generall
 ## Repository layout
 
 ```text
-src/main/java/com/jvjhs/erp/
+src/main/java/com/none/erp/
 ├── auth/          Authentication, JWT, refresh tokens
 ├── product/       Products and catalog identity
 ├── variant/       Product variants

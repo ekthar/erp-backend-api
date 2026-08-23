@@ -1,6 +1,6 @@
 # Epic 5 POS Sales–Epic 6 Payments/Refunds Contract
 
-Epic 5 is implemented on the Epic 4 branch baseline under `com.jvjhs.erp.sale`. Flutter is out of scope. The Flutter POS client should integrate through the REST endpoints below. Epic 6 should provide the payment/refund behavior through `SalePaymentPort`; Epic 6 should not import sales repositories or merge the Epic 6 branch wholesale.
+Epic 5 is implemented on the Epic 4 branch baseline under `com.none.erp.sale`. Flutter is out of scope. The Flutter POS client should integrate through the REST endpoints below. Epic 6 should provide the payment/refund behavior through `SalePaymentPort`; Epic 6 should not import sales repositories or merge the Epic 6 branch wholesale.
 
 ## REST endpoints
 
@@ -64,7 +64,7 @@ Only completed sales can be returned. Each original line is accepted once per re
 Epic 6 supplies a Spring bean implementing:
 
 ```java
-service.application.sale.com.n-one.erp.SalePaymentPort
+service.application.sale.com.none.erp.SalePaymentPort
 ```
 
 The current seam is:

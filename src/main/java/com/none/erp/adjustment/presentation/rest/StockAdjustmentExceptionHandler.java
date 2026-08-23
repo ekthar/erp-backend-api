@@ -9,7 +9,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-@RestControllerAdvice(basePackages = "com.jvjhs.erp.adjustment")
+@RestControllerAdvice(basePackages = "com.none.erp.adjustment")
 public class StockAdjustmentExceptionHandler {
 
     @ExceptionHandler({

@@ -6,7 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
 
-@RestControllerAdvice(basePackages="com.jvjhs.erp.category")
+@RestControllerAdvice(basePackages="com.none.erp.category")
 public class CategoryExceptionHandler {
     @ExceptionHandler({CategoryExceptions.NotFound.class}) public ResponseEntity<ApiErrorResponse> notFound(RuntimeException e,HttpServletRequest r){return error(HttpStatus.NOT_FOUND,e,r);}
     @ExceptionHandler({CategoryExceptions.AlreadyExists.class,CategoryExceptions.VersionConflict.class,CategoryExceptions.InvalidParent.class,CategoryExceptions.SelfParent.class,CategoryExceptions.Cycle.class}) public ResponseEntity<ApiErrorResponse> conflict(RuntimeException e,HttpServletRequest r){return error(HttpStatus.CONFLICT,e,r);}

@@ -10,7 +10,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-@RestControllerAdvice(basePackages = "com.jvjhs.erp.unit")
+@RestControllerAdvice(basePackages = "com.none.erp.unit")
 public class UnitExceptionHandler {
 
     @ExceptionHandler(UnitNotFoundException.class)

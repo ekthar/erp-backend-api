@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import java.util.HashMap;
 import java.util.Map;
 
-@RestControllerAdvice(basePackages = "com.jvjhs.erp.auth")
+@RestControllerAdvice(basePackages = "com.none.erp.auth")
 public class AuthExceptionHandler {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(AuthExceptionHandler.class);

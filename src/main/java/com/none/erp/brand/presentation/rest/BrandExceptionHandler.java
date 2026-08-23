@@ -8,7 +8,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-@RestControllerAdvice(basePackages = "com.jvjhs.erp.brand")
+@RestControllerAdvice(basePackages = "com.none.erp.brand")
 public class BrandExceptionHandler {
 
     @ExceptionHandler(BrandExceptions.NotFound.class)

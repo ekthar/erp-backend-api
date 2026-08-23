@@ -8,7 +8,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-@RestControllerAdvice(basePackages = "com.jvjhs.erp.warehouse")
+@RestControllerAdvice(basePackages = "com.none.erp.warehouse")
 public class WarehouseExceptionHandler {
 
     @ExceptionHandler({

@@ -8,7 +8,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-@RestControllerAdvice(basePackages = "com.jvjhs.erp.variant")
+@RestControllerAdvice(basePackages = "com.none.erp.variant")
 public class VariantExceptionHandler {
 
     @ExceptionHandler(VariantExceptions.NotFound.class)
