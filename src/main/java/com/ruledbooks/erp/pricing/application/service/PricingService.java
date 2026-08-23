@@ -35,7 +35,7 @@ public class PricingService {
     @Transactional
     public PricingDto.PriceListResponse createPriceList(PricingDto.CreatePriceListRequest request) {
         Long org = org(); validateDates(request.validFrom(), request.validTo()); String code = upper(request.code()); String currency = upper(request.currency());
-        if (!repository.storeBelongsToOrganization(org, request.storeId())) throw new PricingExceptions.NotFound("Store", request.storeId());
+        if (request.storeId() != null && !repository.storeBelongsToOrganization(org, request.storeId())) throw new PricingExceptions.NotFound("Store", request.storeId());
         if (repository.priceListCodeExists(org, code, null)) throw new PricingExceptions.Conflict("Price list code already exists: " + code);
         OffsetDateTime now = OffsetDateTime.now();
         PriceList saved = repository.createPriceList(new PriceList(null, org, request.storeId(), code, request.name().trim(), currency, request.taxInclusive(), request.validFrom(), request.validTo(), true, 0L, now, now, List.of()));
@@ -61,7 +61,7 @@ public class PricingService {
         PriceItem changed = new PriceItem(itemId, priceListId, existing.productId(), existing.productVariantId(), existing.productUnitId(), existing.productBatchId(), money(request.price()), min, max, existing.version(), existing.createdAt(), OffsetDateTime.now()); PriceItem saved = repository.updateItem(org, changed, request.expectedVersion()).orElseThrow(() -> new PricingExceptions.VersionConflict(itemId)); return itemResponse(saved);
     }
     @Transactional(readOnly = true) public PricingDto.CalculateResponse calculate(PricingDto.CalculateRequest request) {
-        Long org = org(); if (!repository.storeBelongsToOrganization(org, request.storeId())) throw new PricingExceptions.NotFound("Store", request.storeId()); OffsetDateTime at = request.at() == null ? OffsetDateTime.now() : request.at();
+        Long org = org(); if (!repository.storeBelongsToOrganization(org, request.storeId())) throw new PricingExceptions.NotFound("Store", request.storeId()); if (request.couponCode() != null && !request.couponCode().isBlank()) throw new PricingExceptions.Conflict("Coupon application is not available in the pricing engine"); OffsetDateTime at = request.at() == null ? OffsetDateTime.now() : request.at();
         Long groupPriceListId = request.customerGroupId() == null ? null : repository.findCustomerGroupPriceList(org, request.customerGroupId()).orElseThrow(() -> new PricingExceptions.NotFound("Customer group", request.customerGroupId()));
         BigDecimal groupDiscount = request.customerGroupId() == null ? BigDecimal.ZERO : repository.findCustomerGroupDiscount(org, request.customerGroupId()).orElse(BigDecimal.ZERO);
         List<Promotion> promotions = promotionRepository == null ? List.of() : promotionRepository.findActive(org, at);

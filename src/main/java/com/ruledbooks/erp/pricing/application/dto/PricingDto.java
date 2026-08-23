@@ -14,7 +14,7 @@ import java.util.List;
 public final class PricingDto {
     private PricingDto() {}
 
-    public record CreatePriceListRequest(@NotNull Long storeId, @NotBlank @Size(max = 40) String code,
+    public record CreatePriceListRequest(Long storeId, @NotBlank @Size(max = 40) String code,
                                          @NotBlank @Size(max = 100) String name, @NotBlank @Size(min = 3, max = 3) String currency,
                                          boolean taxInclusive, OffsetDateTime validFrom, OffsetDateTime validTo) {}
     public record UpdatePriceListRequest(@NotBlank @Size(max = 100) String name, @NotBlank @Size(min = 3, max = 3) String currency,
