@@ -38,9 +38,10 @@ public class OrganizationController {
     @GetMapping
     @PreAuthorize("hasAuthority('organizations:access')")
     public ResponseEntity<PageResponse<OrganizationResponse>> getAll(
+            @RequestParam(required = false) String search,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        return ResponseEntity.ok(organizationService.getAllOrganizations(page, size));
+        return ResponseEntity.ok(organizationService.getAllOrganizations(search, page, size));
     }
 
     @PutMapping("/{id}")

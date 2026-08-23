@@ -1,6 +1,8 @@
 package com.jvjhs.erp.store.application.service;
 
 import com.jvjhs.erp.shared.application.dto.PageResponse;
+import com.jvjhs.erp.shared.application.dto.ResponseDto;
+import com.jvjhs.erp.shared.infrastructure.security.CurrentUserContext;
 import com.jvjhs.erp.store.application.dto.StoreDto.*;
 import com.jvjhs.erp.store.domain.model.Store;
 import com.jvjhs.erp.store.domain.repository.StoreRepository;
@@ -20,7 +22,8 @@ public class StoreService {
     }
 
     @Transactional
-    public StoreResponse createStore(Long organizationId, CreateStoreRequest request) {
+    public StoreResponse createStore(Long targetOrganizationId, CreateStoreRequest request) {
+        Long organizationId = CurrentUserContext.resolveWriteOrganizationId(targetOrganizationId);
         String upperCode = request.code().toUpperCase();
         if (storeRepository.existsByCodeAndOrganizationId(upperCode, organizationId)) {
             throw new IllegalArgumentException("Store code already exists for this organization: " + upperCode);
@@ -46,27 +49,30 @@ public class StoreService {
     }
 
     @Transactional(readOnly = true)
-    public StoreResponse getStoreById(Long id, Long organizationId) {
+    public StoreResponse getStoreById(Long id) {
+        Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
         return storeRepository.findByIdAndOrganizationId(id, organizationId)
                 .map(this::mapToResponse)
                 .orElseThrow(() -> new IllegalArgumentException("Store not found with ID: " + id));
     }
 
     @Transactional(readOnly = true)
-    public PageResponse<StoreResponse> getAllStores(Long organizationId, int page, int size) {
+    public PageResponse<StoreResponse> getAllStores(String search, int page, int size) {
+        Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
         int offset = page * size;
-        long totalElements = storeRepository.countByOrganizationId(organizationId);
-        List<Store> stores = storeRepository.findAllByOrganizationId(organizationId, size, offset);
+        System.out.println("offset:"+offset);
+        ResponseDto.PageResult<Store> pageResult = storeRepository.findAllByOrganizationId(organizationId, search, size, offset);
 
-        List<StoreResponse> content = stores.stream()
+        List<StoreResponse> list = pageResult.content().stream()
                 .map(this::mapToResponse)
                 .toList();
 
-        return PageResponse.of(content, page, size, totalElements);
+        return PageResponse.of(list, page, size, pageResult.totalElements());
     }
 
     @Transactional
-    public StoreResponse updateStore(Long id, Long organizationId, UpdateStoreRequest request) {
+    public StoreResponse updateStore(Long id, UpdateStoreRequest request) {
+        Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
         Store existing = storeRepository.findByIdAndOrganizationId(id, organizationId)
                 .orElseThrow(() -> new IllegalArgumentException("Store not found with ID: " + id));
 
@@ -90,7 +96,8 @@ public class StoreService {
         return mapToResponse(saved);
     }
 
-    public void deactivateStore(Long id, Long organizationId){
+    public void deactivateStore(Long id){
+        Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
         Store existing = storeRepository.findByIdAndOrganizationId(id, organizationId)
                 .orElseThrow(() -> new IllegalArgumentException("Store not found with ID: " + id));
 

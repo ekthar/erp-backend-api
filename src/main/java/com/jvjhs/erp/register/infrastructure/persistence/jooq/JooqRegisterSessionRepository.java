@@ -152,6 +152,7 @@ public class JooqRegisterSessionRepository implements RegisterSessionRepository 
     private RegisterSession mapRecordToSession(Record r) {
         Register register = new Register(
                 r.get("rs_register_id", Long.class),
+                r.get("r_organization_id", Long.class),
                 r.get("r_store_id", Long.class),
                 null,
                 r.get("r_code", String.class),
@@ -161,6 +162,8 @@ public class JooqRegisterSessionRepository implements RegisterSessionRepository 
                 r.get("r_default_price_list_id", Long.class),
                 r.get("r_device_id", String.class),
                 r.get("r_is_active", Boolean.class),
+                r.get("r_created_by", Long.class),
+                r.get("r_updated_by", Long.class),
                 r.get("r_created_at", OffsetDateTime.class),
                 r.get("r_updated_at", OffsetDateTime.class)
         );

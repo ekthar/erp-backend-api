@@ -24,45 +24,42 @@ public class StoreController {
     @PostMapping
     @PreAuthorize("hasAuthority('stores:create')")
     public ResponseEntity<StoreResponse> create(
-            @RequestHeader("X-Organization-Id") Long organizationId,
+            @RequestHeader("X-Target-Organization-Id") Long targetOrganizationId,
             @Valid @RequestBody CreateStoreRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(storeService.createStore(organizationId, request));
+                .body(storeService.createStore(targetOrganizationId, request));
     }
 
     @GetMapping("/{id}")
     @PreAuthorize("hasAuthority('stores:read')")
     public ResponseEntity<StoreResponse> getById(
-            @RequestHeader("X-Organization-Id") Long organizationId,
             @PathVariable Long id) {
-        return ResponseEntity.ok(storeService.getStoreById(id, organizationId));
+        return ResponseEntity.ok(storeService.getStoreById(id));
     }
 
     @GetMapping
     @PreAuthorize("hasAuthority('stores:read')")
     public ResponseEntity<PageResponse<StoreResponse>> getAll(
-            @RequestHeader("X-Organization-Id") Long organizationId,
+            @RequestParam(required = false) String search,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        return ResponseEntity.ok(storeService.getAllStores(organizationId, page, size));
+        return ResponseEntity.ok(storeService.getAllStores(search, page, size));
     }
 
     @PutMapping("/{id}")
     @PreAuthorize("hasAuthority('stores:update')")
     public ResponseEntity<StoreResponse> update(
-            @RequestHeader("X-Organization-Id") Long organizationId,
             @PathVariable Long id,
             @Valid @RequestBody UpdateStoreRequest request) {
-        return ResponseEntity.ok(storeService.updateStore(id, organizationId, request));
+        return ResponseEntity.ok(storeService.updateStore(id, request));
     }
 
     @DeleteMapping("/{id}")
     @PreAuthorize("hasAuthority('stores:remove')")
     public ResponseEntity<StoreResponse> remove(
-            @RequestHeader("X-Organization-Id") Long organizationId,
             @PathVariable Long id,
             @Valid @RequestBody UpdateStoreRequest request) {
-        storeService.deactivateStore(id, organizationId);
+        storeService.deactivateStore(id);
         return ResponseEntity.noContent().build();
     }
 }

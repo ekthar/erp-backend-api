@@ -23,9 +23,10 @@ public class AddressController {
 
     @PostMapping
     @PreAuthorize("hasAuthority('addresses:create')")
-    public ResponseEntity<AddressResponse> create(@Valid @RequestBody CreateAddressRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(addressService.createAddress(request));
+    public ResponseEntity<AddressResponse> create(
+            @RequestHeader(value = "X-Target-Organization-Id") Long targetOrganizationId,
+            @Valid @RequestBody CreateAddressRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(addressService.createAddress(targetOrganizationId, request));
     }
 
     @GetMapping("/{id}")
@@ -37,9 +38,10 @@ public class AddressController {
     @GetMapping
     @PreAuthorize("hasAuthority('addresses:read')")
     public ResponseEntity<PageResponse<AddressResponse>> getAll(
+            @RequestParam(required = false) String search,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        return ResponseEntity.ok(addressService.getAllAddresses(page, size));
+        return ResponseEntity.ok(addressService.getAllAddresses(search, page, size));
     }
 
     @PutMapping("/{id}")

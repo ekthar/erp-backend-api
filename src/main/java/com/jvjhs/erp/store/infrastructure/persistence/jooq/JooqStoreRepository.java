@@ -1,10 +1,14 @@
 package com.jvjhs.erp.store.infrastructure.persistence.jooq;
 
+import com.jvjhs.erp.shared.application.dto.ResponseDto;
 import com.jvjhs.erp.store.domain.model.Store;
 import com.jvjhs.erp.store.domain.repository.StoreRepository;
+import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record;
+import org.jooq.impl.DSL;
 import org.springframework.stereotype.Repository;
+import com.jvjhs.erp.shared.application.dto.ResponseDto;
 
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -24,9 +28,13 @@ public class JooqStoreRepository implements StoreRepository {
 
     @Override
     public Optional<Store> findByIdAndOrganizationId(Long id, Long organizationId) {
+        Condition condition = field("id").eq(id);
+        if (organizationId != null) {
+            condition = condition.and(field("organization_id").eq(organizationId));
+        }
+
         return dsl.selectFrom(table("stores"))
-                .where(field("id", Long.class).eq(id))
-                .and(field("organization_id", Long.class).eq(organizationId))
+                .where(condition)
                 .fetchOptional()
                 .map(this::mapRecordToStore);
     }
@@ -41,14 +49,36 @@ public class JooqStoreRepository implements StoreRepository {
     }
 
     @Override
-    public List<Store> findAllByOrganizationId(Long organizationId, int limit, int offset) {
-        return dsl.selectFrom(table("stores"))
-                .where(field("organization_id", Long.class).eq(organizationId))
+    public ResponseDto.PageResult<Store> findAllByOrganizationId(Long organizationId, String search, int limit, int offset) {
+        Condition condition = DSL.noCondition();
+
+        if (organizationId != null) {
+            condition = condition.and(field("organization_id").eq(organizationId));
+        }
+
+        if (search != null && !search.trim().isEmpty()) {
+            String searchPattern = "%" + search.trim() + "%";
+            condition = condition.and(
+                    field("code", String.class).likeIgnoreCase(searchPattern)
+                            .or(field("name", String.class).likeIgnoreCase(searchPattern))
+                            .or(field("gstin", String.class).likeIgnoreCase(searchPattern))
+                            .or(field("phone", String.class).likeIgnoreCase(searchPattern))
+                            .or(field("email", String.class).likeIgnoreCase(searchPattern))
+            );
+        }
+
+        List<Store> content = dsl.selectFrom(table("stores"))
+                .where(condition)
                 .orderBy(field("id", Long.class).desc())
                 .limit(limit)
                 .offset(offset)
-                .fetch()
-                .map(this::mapRecordToStore);
+                .fetch(this::mapRecordToStore);
+
+        long totalElements = dsl.fetchCount(
+                dsl.select(field("id")).from(table("stores")).where(condition)
+        );
+
+        return new ResponseDto.PageResult<>(content, totalElements);
     }
 
     @Override

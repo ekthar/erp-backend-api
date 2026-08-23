@@ -25,10 +25,10 @@ public class RegisterController {
     @PostMapping
     @PreAuthorize("hasAuthority('registers:create')")
     public ResponseEntity<RegisterResponse> create(
-            @RequestHeader("X-Store-Id") Long storeId,
+            @RequestHeader("X-Target-organization-Id") Long targetOrganizationId,
             @Valid @RequestBody CreateRegisterRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(registerService.createRegister(storeId, request));
+                .body(registerService.createRegister(targetOrganizationId, request));
     }
 
     @GetMapping("/{id}")
