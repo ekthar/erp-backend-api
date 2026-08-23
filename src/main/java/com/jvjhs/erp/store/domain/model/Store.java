@@ -1,0 +1,46 @@
+package com.jvjhs.erp.store.domain.model;
+
+import java.time.OffsetDateTime;
+
+public class Store {
+
+    private final Long id;
+    private final Long organizationId;
+    private final String code;
+    private final String name;
+    private final String gstin;
+    private final String phone;
+    private final String email;
+    private final Long addressId;
+    private final Boolean isActive;
+    private final OffsetDateTime createdAt;
+    private final OffsetDateTime updatedAt;
+
+    public Store(Long id, Long organizationId, String code, String name, String gstin,
+                 String phone, String email, Long addressId, Boolean isActive,
+                 OffsetDateTime createdAt, OffsetDateTime updatedAt) {
+        this.id = id;
+        this.organizationId = organizationId;
+        this.code = code;
+        this.name = name;
+        this.gstin = gstin;
+        this.phone = phone;
+        this.email = email;
+        this.addressId = addressId;
+        this.isActive = isActive;
+        this.createdAt = createdAt;
+        this.updatedAt = updatedAt;
+    }
+
+    public Long getId() { return id; }
+    public Long getOrganizationId() { return organizationId; }
+    public String getCode() { return code; }
+    public String getName() { return name; }
+    public String getGstin() { return gstin; }
+    public String getPhone() { return phone; }
+    public String getEmail() { return email; }
+    public Long getAddressId() { return addressId; }
+    public Boolean isActive() { return isActive; }
+    public OffsetDateTime getCreatedAt() { return createdAt; }
+    public OffsetDateTime getUpdatedAt() { return updatedAt; }
+}
