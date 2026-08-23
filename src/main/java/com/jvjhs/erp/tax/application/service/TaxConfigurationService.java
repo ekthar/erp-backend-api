@@ -18,22 +18,261 @@ import static org.jooq.impl.DSL.table;
 
 @Service
 public class TaxConfigurationService {
+
+    private static final List<String> TAX_COMPONENTS = List.of("CGST", "SGST", "IGST", "CESS");
+
     private final DSLContext dsl;
-    public TaxConfigurationService(DSLContext dsl) { this.dsl = dsl; }
 
-    @Transactional public TaxDto.RegistrationResponse createRegistration(TaxDto.RegistrationRequest request) { Long org = org(); String gstin = request.gstin().trim().toUpperCase(Locale.ROOT); if (!gstin.matches("[0-9A-Z]{15}")) throw new IllegalArgumentException("GSTIN must contain 15 alphanumeric characters"); if (!dsl.fetchExists(dsl.selectOne().from(table("stores")).where(field("organization_id",Long.class).eq(org)).and(field("id",Long.class).eq(request.storeId())))) throw new IllegalArgumentException("Store does not belong to organization"); Record r = dsl.insertInto(table("gst_registrations")).set(field("organization_id",Long.class),org).set(field("store_id",Long.class),request.storeId()).set(field("gstin",String.class),gstin).set(field("state_code",String.class),request.stateCode().trim().toUpperCase(Locale.ROOT)).set(field("legal_name",String.class),request.legalName().trim()).set(field("is_active",Boolean.class),true).set(field("version",Long.class),0L).returning(field("id",Long.class)).fetchOne(); if (r == null) throw new IllegalStateException("GST registration was not created"); return registration(r.get(field("id",Long.class))); }
-    @Transactional(readOnly = true) public List<TaxDto.RegistrationResponse> registrations() { Long org = org(); return dsl.select().from(table("gst_registrations")).where(field("organization_id",Long.class).eq(org)).orderBy(field("id",Long.class).desc()).fetch(r -> new TaxDto.RegistrationResponse(r.get(field("id",Long.class)), r.get(field("store_id",Long.class)), r.get(field("gstin",String.class)), r.get(field("state_code",String.class)), r.get(field("legal_name",String.class)), Boolean.TRUE.equals(r.get(field("is_active",Boolean.class))), r.get(field("version",Long.class)))); }
-    @Transactional public void deactivateRegistration(Long id, Long expectedVersion) { Long org=org(); int n=dsl.update(table("gst_registrations")).set(field("is_active",Boolean.class),false).set(field("version",Long.class),field("version",Long.class).add(1L)).where(field("organization_id",Long.class).eq(org)).and(field("id",Long.class).eq(id)).and(field("version",Long.class).eq(expectedVersion)).execute(); if(n==0)throw new IllegalStateException("GST registration was not found or version changed"); }
+    public TaxConfigurationService(DSLContext dsl) {
+        this.dsl = dsl;
+    }
 
-    @Transactional public TaxDto.CategoryResponse createCategory(TaxDto.CategoryRequest request) { Long org=org(); String code=request.code().trim().toUpperCase(Locale.ROOT); if(dsl.fetchExists(dsl.selectOne().from(table("tax_categories")).where(field("organization_id",Long.class).eq(org)).and(field("code",String.class).eq(code)))) throw new IllegalStateException("Tax category code already exists"); Record r=dsl.insertInto(table("tax_categories")).set(field("organization_id",Long.class),org).set(field("code",String.class),code).set(field("name",String.class),request.name().trim()).set(field("hsn_sac",String.class),request.hsnSac()).set(field("is_active",Boolean.class),true).set(field("version",Long.class),0L).returning(field("id",Long.class)).fetchOne(); if(r==null)throw new IllegalStateException("Tax category was not created"); return category(r.get(field("id",Long.class))); }
-    @Transactional(readOnly = true) public List<TaxDto.CategoryResponse> categories() { Long org=org(); return dsl.select().from(table("tax_categories")).where(field("organization_id",Long.class).eq(org)).orderBy(field("id",Long.class).desc()).fetch(r -> new TaxDto.CategoryResponse(r.get(field("id",Long.class)),r.get(field("code",String.class)),r.get(field("name",String.class)),r.get(field("hsn_sac",String.class)),Boolean.TRUE.equals(r.get(field("is_active",Boolean.class))),r.get(field("version",Long.class)))); }
-    @Transactional public void deactivateCategory(Long id, Long expectedVersion) { Long org=org(); int n=dsl.update(table("tax_categories")).set(field("is_active",Boolean.class),false).set(field("version",Long.class),field("version",Long.class).add(1L)).where(field("organization_id",Long.class).eq(org)).and(field("id",Long.class).eq(id)).and(field("version",Long.class).eq(expectedVersion)).execute(); if(n==0)throw new IllegalStateException("Tax category was not found or version changed"); }
+    @Transactional
+    public TaxDto.RegistrationResponse createRegistration(TaxDto.RegistrationRequest request) {
+        Long organizationId = organizationId();
+        String gstin = normalize(request.gstin());
+        if (!gstin.matches("[0-9A-Z]{15}")) {
+            throw new IllegalArgumentException("GSTIN must contain 15 alphanumeric characters");
+        }
+        if (!storeBelongsToOrganization(organizationId, request.storeId())) {
+            throw new IllegalArgumentException("Store does not belong to organization");
+        }
 
-    @Transactional public TaxDto.RateResponse createRate(TaxDto.RateRequest request) { Long org=org(); String component=request.component().trim().toUpperCase(Locale.ROOT); if(!List.of("CGST","SGST","IGST","CESS").contains(component))throw new IllegalArgumentException("Unsupported tax component"); if(!dsl.fetchExists(dsl.selectOne().from(table("tax_categories")).where(field("organization_id",Long.class).eq(org)).and(field("id",Long.class).eq(request.categoryId())).and(field("is_active",Boolean.class).eq(true))))throw new IllegalArgumentException("Tax category is not active for organization"); if(request.validTo()!=null&&!request.validTo().isAfter(request.validFrom()))throw new IllegalArgumentException("validTo must be after validFrom"); var overlap=dsl.fetchExists(dsl.selectOne().from(table("tax_rates")).where(field("tax_category_id",Long.class).eq(request.categoryId())).and(field("component",String.class).eq(component)).and(field("valid_from",LocalDate.class).lt(request.validTo()==null?LocalDate.MAX:request.validTo())).and(field("valid_to",LocalDate.class).isNull().or(field("valid_to",LocalDate.class).gt(request.validFrom())))); if(overlap)throw new IllegalStateException("Tax rate validity overlaps an existing rate"); Record r=dsl.insertInto(table("tax_rates")).set(field("tax_category_id",Long.class),request.categoryId()).set(field("component",String.class),component).set(field("rate",BigDecimal.class),request.rate().setScale(4)).set(field("valid_from",LocalDate.class),request.validFrom()).set(field("valid_to",LocalDate.class),request.validTo()).set(field("version",Long.class),0L).returning(field("id",Long.class)).fetchOne(); if(r==null)throw new IllegalStateException("Tax rate was not created"); return rate(r.get(field("id",Long.class))); }
-    @Transactional(readOnly = true) public List<TaxDto.RateResponse> rates(Long categoryId) { Long org=org(); var c=field("tax_rates.tax_category_id",Long.class); return dsl.select().from(table("tax_rates")).join(table("tax_categories")).on(field("tax_rates.tax_category_id",Long.class).eq(field("tax_categories.id",Long.class))).where(field("tax_categories.organization_id",Long.class).eq(org)).and(categoryId==null?field("tax_categories.id",Long.class).isNotNull():field("tax_categories.id",Long.class).eq(categoryId)).orderBy(field("tax_rates.id",Long.class).desc()).fetch(r -> new TaxDto.RateResponse(r.get(field("tax_rates.id",Long.class)),r.get(c),r.get(field("tax_rates.component",String.class)),r.get(field("tax_rates.rate",BigDecimal.class)),r.get(field("tax_rates.valid_from",LocalDate.class)),r.get(field("tax_rates.valid_to",LocalDate.class)),r.get(field("tax_rates.version",Long.class)))); }
+        Record record = dsl.insertInto(table("gst_registrations"))
+                .set(field("organization_id", Long.class), organizationId)
+                .set(field("store_id", Long.class), request.storeId())
+                .set(field("gstin", String.class), gstin)
+                .set(field("state_code", String.class), normalize(request.stateCode()))
+                .set(field("legal_name", String.class), request.legalName().trim())
+                .set(field("is_active", Boolean.class), true)
+                .set(field("version", Long.class), 0L)
+                .returning(field("id", Long.class))
+                .fetchOne();
+        if (record == null) {
+            throw new IllegalStateException("GST registration was not created");
+        }
+        return registration(record.get(field("id", Long.class)));
+    }
 
-    private TaxDto.RegistrationResponse registration(Long id) { return dsl.select().from(table("gst_registrations")).where(field("organization_id",Long.class).eq(org())).and(field("id",Long.class).eq(id)).fetchOptional(r -> new TaxDto.RegistrationResponse(r.get(field("id",Long.class)),r.get(field("store_id",Long.class)),r.get(field("gstin",String.class)),r.get(field("state_code",String.class)),r.get(field("legal_name",String.class)),Boolean.TRUE.equals(r.get(field("is_active",Boolean.class))),r.get(field("version",Long.class)))).orElseThrow(); }
-    private TaxDto.CategoryResponse category(Long id) { return dsl.select().from(table("tax_categories")).where(field("organization_id",Long.class).eq(org())).and(field("id",Long.class).eq(id)).fetchOptional(r -> new TaxDto.CategoryResponse(r.get(field("id",Long.class)),r.get(field("code",String.class)),r.get(field("name",String.class)),r.get(field("hsn_sac",String.class)),Boolean.TRUE.equals(r.get(field("is_active",Boolean.class))),r.get(field("version",Long.class)))).orElseThrow(); }
-    private TaxDto.RateResponse rate(Long id) { return dsl.select().from(table("tax_rates")).where(field("id",Long.class).eq(id)).fetchOptional(r -> new TaxDto.RateResponse(r.get(field("id",Long.class)),r.get(field("tax_category_id",Long.class)),r.get(field("component",String.class)),r.get(field("rate",BigDecimal.class)),r.get(field("valid_from",LocalDate.class)),r.get(field("valid_to",LocalDate.class)),r.get(field("version",Long.class)))).orElseThrow(); }
-    private Long org(){return CurrentUserContext.getCurrentOrganizationId().orElseThrow(MissingOrganizationContextException::new);}
+    @Transactional(readOnly = true)
+    public List<TaxDto.RegistrationResponse> registrations() {
+        Long organizationId = organizationId();
+        return dsl.select()
+                .from(table("gst_registrations"))
+                .where(field("organization_id", Long.class).eq(organizationId))
+                .orderBy(field("id", Long.class).desc())
+                .fetch(this::mapRegistration);
+    }
+
+    @Transactional
+    public void deactivateRegistration(Long id, Long expectedVersion) {
+        Long organizationId = organizationId();
+        int updated = dsl.update(table("gst_registrations"))
+                .set(field("is_active", Boolean.class), false)
+                .set(field("version", Long.class), field("version", Long.class).add(1L))
+                .where(field("organization_id", Long.class).eq(organizationId))
+                .and(field("id", Long.class).eq(id))
+                .and(field("version", Long.class).eq(expectedVersion))
+                .execute();
+        if (updated == 0) {
+            throw new IllegalStateException("GST registration was not found or version changed");
+        }
+    }
+
+    @Transactional
+    public TaxDto.CategoryResponse createCategory(TaxDto.CategoryRequest request) {
+        Long organizationId = organizationId();
+        String code = normalize(request.code());
+        if (dsl.fetchExists(dsl.selectOne()
+                .from(table("tax_categories"))
+                .where(field("organization_id", Long.class).eq(organizationId))
+                .and(field("code", String.class).eq(code)))) {
+            throw new IllegalStateException("Tax category code already exists");
+        }
+
+        Record record = dsl.insertInto(table("tax_categories"))
+                .set(field("organization_id", Long.class), organizationId)
+                .set(field("code", String.class), code)
+                .set(field("name", String.class), request.name().trim())
+                .set(field("hsn_sac", String.class), request.hsnSac())
+                .set(field("is_active", Boolean.class), true)
+                .set(field("version", Long.class), 0L)
+                .returning(field("id", Long.class))
+                .fetchOne();
+        if (record == null) {
+            throw new IllegalStateException("Tax category was not created");
+        }
+        return category(record.get(field("id", Long.class)));
+    }
+
+    @Transactional(readOnly = true)
+    public List<TaxDto.CategoryResponse> categories() {
+        Long organizationId = organizationId();
+        return dsl.select()
+                .from(table("tax_categories"))
+                .where(field("organization_id", Long.class).eq(organizationId))
+                .orderBy(field("id", Long.class).desc())
+                .fetch(this::mapCategory);
+    }
+
+    @Transactional
+    public void deactivateCategory(Long id, Long expectedVersion) {
+        Long organizationId = organizationId();
+        int updated = dsl.update(table("tax_categories"))
+                .set(field("is_active", Boolean.class), false)
+                .set(field("version", Long.class), field("version", Long.class).add(1L))
+                .where(field("organization_id", Long.class).eq(organizationId))
+                .and(field("id", Long.class).eq(id))
+                .and(field("version", Long.class).eq(expectedVersion))
+                .execute();
+        if (updated == 0) {
+            throw new IllegalStateException("Tax category was not found or version changed");
+        }
+    }
+
+    @Transactional
+    public TaxDto.RateResponse createRate(TaxDto.RateRequest request) {
+        Long organizationId = organizationId();
+        String component = normalize(request.component());
+        if (!TAX_COMPONENTS.contains(component)) {
+            throw new IllegalArgumentException("Unsupported tax component");
+        }
+        if (!activeCategoryExists(organizationId, request.categoryId())) {
+            throw new IllegalArgumentException("Tax category is not active for organization");
+        }
+        if (request.validTo() != null && !request.validTo().isAfter(request.validFrom())) {
+            throw new IllegalArgumentException("validTo must be after validFrom");
+        }
+        if (rateOverlaps(request, component)) {
+            throw new IllegalStateException("Tax rate validity overlaps an existing rate");
+        }
+
+        Record record = dsl.insertInto(table("tax_rates"))
+                .set(field("tax_category_id", Long.class), request.categoryId())
+                .set(field("component", String.class), component)
+                .set(field("rate", BigDecimal.class), request.rate().setScale(4))
+                .set(field("valid_from", LocalDate.class), request.validFrom())
+                .set(field("valid_to", LocalDate.class), request.validTo())
+                .set(field("version", Long.class), 0L)
+                .returning(field("id", Long.class))
+                .fetchOne();
+        if (record == null) {
+            throw new IllegalStateException("Tax rate was not created");
+        }
+        return rate(record.get(field("id", Long.class)));
+    }
+
+    @Transactional(readOnly = true)
+    public List<TaxDto.RateResponse> rates(Long categoryId) {
+        Long organizationId = organizationId();
+        var categoryIdField = field("tax_rates.tax_category_id", Long.class);
+        var categoryCondition = categoryId == null
+                ? field("tax_categories.id", Long.class).isNotNull()
+                : field("tax_categories.id", Long.class).eq(categoryId);
+        return dsl.select()
+                .from(table("tax_rates"))
+                .join(table("tax_categories"))
+                .on(field("tax_rates.tax_category_id", Long.class)
+                        .eq(field("tax_categories.id", Long.class)))
+                .where(field("tax_categories.organization_id", Long.class).eq(organizationId))
+                .and(categoryCondition)
+                .orderBy(field("tax_rates.id", Long.class).desc())
+                .fetch(record -> new TaxDto.RateResponse(
+                        record.get(field("tax_rates.id", Long.class)),
+                        record.get(categoryIdField),
+                        record.get(field("tax_rates.component", String.class)),
+                        record.get(field("tax_rates.rate", BigDecimal.class)),
+                        record.get(field("tax_rates.valid_from", LocalDate.class)),
+                        record.get(field("tax_rates.valid_to", LocalDate.class)),
+                        record.get(field("tax_rates.version", Long.class))));
+    }
+
+    private boolean storeBelongsToOrganization(Long organizationId, Long storeId) {
+        return dsl.fetchExists(dsl.selectOne()
+                .from(table("stores"))
+                .where(field("organization_id", Long.class).eq(organizationId))
+                .and(field("id", Long.class).eq(storeId)));
+    }
+
+    private boolean activeCategoryExists(Long organizationId, Long categoryId) {
+        return dsl.fetchExists(dsl.selectOne()
+                .from(table("tax_categories"))
+                .where(field("organization_id", Long.class).eq(organizationId))
+                .and(field("id", Long.class).eq(categoryId))
+                .and(field("is_active", Boolean.class).eq(true)));
+    }
+
+    private boolean rateOverlaps(TaxDto.RateRequest request, String component) {
+        LocalDate exclusiveEnd = request.validTo() == null ? LocalDate.MAX : request.validTo();
+        return dsl.fetchExists(dsl.selectOne()
+                .from(table("tax_rates"))
+                .where(field("tax_category_id", Long.class).eq(request.categoryId()))
+                .and(field("component", String.class).eq(component))
+                .and(field("valid_from", LocalDate.class).lt(exclusiveEnd))
+                .and(field("valid_to", LocalDate.class).isNull()
+                        .or(field("valid_to", LocalDate.class).gt(request.validFrom()))));
+    }
+
+    private TaxDto.RegistrationResponse registration(Long id) {
+        return dsl.select()
+                .from(table("gst_registrations"))
+                .where(field("organization_id", Long.class).eq(organizationId()))
+                .and(field("id", Long.class).eq(id))
+                .fetchOptional(this::mapRegistration)
+                .orElseThrow();
+    }
+
+    private TaxDto.RegistrationResponse mapRegistration(Record record) {
+        return new TaxDto.RegistrationResponse(
+                record.get(field("id", Long.class)),
+                record.get(field("store_id", Long.class)),
+                record.get(field("gstin", String.class)),
+                record.get(field("state_code", String.class)),
+                record.get(field("legal_name", String.class)),
+                Boolean.TRUE.equals(record.get(field("is_active", Boolean.class))),
+                record.get(field("version", Long.class)));
+    }
+
+    private TaxDto.CategoryResponse category(Long id) {
+        return dsl.select()
+                .from(table("tax_categories"))
+                .where(field("organization_id", Long.class).eq(organizationId()))
+                .and(field("id", Long.class).eq(id))
+                .fetchOptional(this::mapCategory)
+                .orElseThrow();
+    }
+
+    private TaxDto.CategoryResponse mapCategory(Record record) {
+        return new TaxDto.CategoryResponse(
+                record.get(field("id", Long.class)),
+                record.get(field("code", String.class)),
+                record.get(field("name", String.class)),
+                record.get(field("hsn_sac", String.class)),
+                Boolean.TRUE.equals(record.get(field("is_active", Boolean.class))),
+                record.get(field("version", Long.class)));
+    }
+
+    private TaxDto.RateResponse rate(Long id) {
+        return dsl.select()
+                .from(table("tax_rates"))
+                .where(field("id", Long.class).eq(id))
+                .fetchOptional(record -> new TaxDto.RateResponse(
+                        record.get(field("id", Long.class)),
+                        record.get(field("tax_category_id", Long.class)),
+                        record.get(field("component", String.class)),
+                        record.get(field("rate", BigDecimal.class)),
+                        record.get(field("valid_from", LocalDate.class)),
+                        record.get(field("valid_to", LocalDate.class)),
+                        record.get(field("version", Long.class))))
+                .orElseThrow();
+    }
+
+    private Long organizationId() {
+        return CurrentUserContext.getCurrentOrganizationId()
+                .orElseThrow(MissingOrganizationContextException::new);
+    }
+
+    private String normalize(String value) {
+        return value.trim().toUpperCase(Locale.ROOT);
+    }
 }
