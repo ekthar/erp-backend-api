@@ -13,6 +13,10 @@ ALTER TABLE purchase_invoices ADD COLUMN organization_id BIGINT,
     ADD COLUMN version BIGINT NOT NULL DEFAULT 0;
 ALTER TABLE purchase_invoice_lines ADD COLUMN product_unit_id BIGINT,
     ADD COLUMN goods_receipt_line_id BIGINT,
+    ADD COLUMN cgst_amount DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    ADD COLUMN sgst_amount DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    ADD COLUMN igst_amount DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    ADD COLUMN cess_amount DECIMAL(18,2) NOT NULL DEFAULT 0.00,
     ADD COLUMN version BIGINT NOT NULL DEFAULT 0;
 
 CREATE TABLE purchase_returns (

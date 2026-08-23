@@ -25,12 +25,14 @@ public class PurchasingService {
     private final AuditLogWriter auditLogWriter;
     private final PurchasingWorkflowRepository workflowRepository;
     private final InventoryMovementService inventoryMovementService;
+    private final PayablePostingService payablePostingService;
 
-    public PurchasingService(PurchasingRepository repository, AuditLogWriter auditLogWriter, PurchasingWorkflowRepository workflowRepository, InventoryMovementService inventoryMovementService) {
+    public PurchasingService(PurchasingRepository repository, AuditLogWriter auditLogWriter, PurchasingWorkflowRepository workflowRepository, InventoryMovementService inventoryMovementService, PayablePostingService payablePostingService) {
         this.repository = repository;
         this.auditLogWriter = auditLogWriter;
         this.workflowRepository = workflowRepository;
         this.inventoryMovementService = inventoryMovementService;
+        this.payablePostingService = payablePostingService;
     }
 
     @Transactional
@@ -69,6 +71,11 @@ public class PurchasingService {
         BigDecimal subtotal = request.lines().stream().map(x -> x.quantity().multiply(x.unitCost())).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, java.math.RoundingMode.HALF_UP);
         BigDecimal tax = request.lines().stream().map(PurchasingDto.InvoiceLine::taxAmount).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, java.math.RoundingMode.HALF_UP);
         Long invoiceId = workflowRepository.createInvoice(org, order, receiptId, request, subtotal, tax, subtotal.add(tax).setScale(2, java.math.RoundingMode.HALF_UP));
+        BigDecimal cgst = request.lines().stream().map(x -> x.cgstAmount() == null ? BigDecimal.ZERO : x.cgstAmount()).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, java.math.RoundingMode.HALF_UP);
+        BigDecimal sgst = request.lines().stream().map(x -> x.sgstAmount() == null ? BigDecimal.ZERO : x.sgstAmount()).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, java.math.RoundingMode.HALF_UP);
+        BigDecimal igst = request.lines().stream().map(x -> x.igstAmount() == null ? BigDecimal.ZERO : x.igstAmount()).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, java.math.RoundingMode.HALF_UP);
+        BigDecimal cess = request.lines().stream().map(x -> x.cessAmount() == null ? BigDecimal.ZERO : x.cessAmount()).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, java.math.RoundingMode.HALF_UP);
+        payablePostingService.post(org, request.supplierId(), invoiceId, subtotal, cgst, sgst, igst, cess, subtotal.add(tax).setScale(2, java.math.RoundingMode.HALF_UP), request.invoiceDate());
         for (var line : request.lines()) {
             inventoryMovementService.post(new InventoryDto.CreateMovementRequest(order.warehouseId(), line.productId(), null, line.productUnitId(), "RECEIVED", line.quantity(), line.unitCost(), "PURCHASE_INVOICE", invoiceId, OffsetDateTime.now(), "purchase-invoice:" + invoiceId + ":product:" + line.productId()));
         }
