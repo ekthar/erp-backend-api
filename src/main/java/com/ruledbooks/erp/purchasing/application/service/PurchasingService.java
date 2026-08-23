@@ -1,3 +1,65 @@
 package com.ruledbooks.erp.purchasing.application.service;
-import com.ruledbooks.erp.purchasing.application.dto.PurchasingDto; import com.ruledbooks.erp.purchasing.domain.model.PurchasingModels.*; import com.ruledbooks.erp.purchasing.domain.repository.PurchasingRepository; import com.ruledbooks.erp.shared.infrastructure.exception.MissingOrganizationContextException; import com.ruledbooks.erp.shared.infrastructure.security.CurrentUserContext; import org.springframework.stereotype.Service; import org.springframework.transaction.annotation.Transactional; import java.math.*; import java.util.*;
-@Service public class PurchasingService { private final PurchasingRepository r; public PurchasingService(PurchasingRepository r){this.r=r;} @Transactional public Order create(PurchasingDto.CreateOrderRequest q){Long o=org(); if(!r.storeBelongsToOrganization(o,q.storeId())||!r.supplierBelongsToOrganization(o,q.supplierId()))throw new IllegalArgumentException("Store or supplier is outside the organization"); var ls=q.lines().stream().map(x->new Line(null,null,x.productId(),x.productUnitId(),x.quantity().setScale(6),BigDecimal.ZERO,x.unitCost().setScale(6))).toList(); return r.create(new Order(null,o,q.storeId(),q.supplierId(),q.warehouseId(),"PO-"+UUID.randomUUID(),"APPROVED",0L,q.orderDate(),q.expectedDate(),ls)); } @Transactional(readOnly=true) public Order get(Long id){return r.find(org(),id).orElseThrow(()->new IllegalArgumentException("Purchase order not found: "+id));} private Long org(){return CurrentUserContext.getCurrentOrganizationId().orElseThrow(MissingOrganizationContextException::new);} }
+
+import com.ruledbooks.erp.purchasing.application.dto.PurchasingDto;
+import com.ruledbooks.erp.purchasing.domain.model.PurchasingModels.Line;
+import com.ruledbooks.erp.purchasing.domain.model.PurchasingModels.Order;
+import com.ruledbooks.erp.purchasing.domain.repository.PurchasingRepository;
+import com.ruledbooks.erp.shared.infrastructure.audit.AuditLogWriter;
+import com.ruledbooks.erp.shared.infrastructure.exception.MissingOrganizationContextException;
+import com.ruledbooks.erp.shared.infrastructure.security.CurrentUserContext;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.Year;
+import java.util.UUID;
+
+@Service
+public class PurchasingService {
+    private final PurchasingRepository repository;
+    private final AuditLogWriter auditLogWriter;
+
+    public PurchasingService(PurchasingRepository repository, AuditLogWriter auditLogWriter) {
+        this.repository = repository;
+        this.auditLogWriter = auditLogWriter;
+    }
+
+    @Transactional
+    public PurchasingDto.OrderResponse create(PurchasingDto.CreateOrderRequest request) {
+        Long organizationId = organizationId();
+        if (!repository.storeBelongsToOrganization(organizationId, request.storeId())) {
+            throw new IllegalArgumentException("Store is outside the organization");
+        }
+        if (!repository.supplierBelongsToOrganization(organizationId, request.supplierId())) {
+            throw new IllegalArgumentException("Supplier is outside the organization");
+        }
+        var lines = request.lines().stream()
+                .map(line -> new Line(null, null, line.productId(), line.productUnitId(),
+                        line.quantity().setScale(6), BigDecimal.ZERO.setScale(6), line.unitCost().setScale(6)))
+                .toList();
+        String orderNo = "PO-" + financialYear(request.orderDate()) + "-" + UUID.randomUUID();
+        Order saved = repository.create(new Order(null, organizationId, request.storeId(), request.supplierId(),
+                request.warehouseId(), orderNo, "APPROVED", 0L, request.orderDate(), request.expectedDate(), lines));
+        auditLogWriter.write(organizationId, CurrentUserContext.getCurrentUserId().orElse(null), "PURCHASE_ORDER",
+                saved.id(), "CREATE", null, saved.toString());
+        return map(saved);
+    }
+
+    @Transactional(readOnly = true)
+    public PurchasingDto.OrderResponse get(Long id) {
+        return repository.find(organizationId(), id)
+                .map(this::map)
+                .orElseThrow(() -> new IllegalArgumentException("Purchase order not found: " + id));
+    }
+
+    private PurchasingDto.OrderResponse map(Order order) {
+        return new PurchasingDto.OrderResponse(order.id(), order.storeId(), order.supplierId(), order.warehouseId(),
+                order.orderNo(), order.status(), order.version(), order.lines().stream()
+                .map(line -> new PurchasingDto.OrderLineResponse(line.id(), line.productId(), line.productUnitId(),
+                        line.orderedQty(), line.receivedQty(), line.unitCost())).toList());
+    }
+    private String financialYear(LocalDate date) { int year = date.getMonthValue() >= 4 ? date.getYear() : date.getYear() - 1; return year + "-" + String.valueOf(year + 1).substring(2); }
+    private Long organizationId() { return CurrentUserContext.getCurrentOrganizationId().orElseThrow(MissingOrganizationContextException::new); }
+}
