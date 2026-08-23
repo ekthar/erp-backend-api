@@ -82,3 +82,11 @@ CREATE INDEX idx_e_invoice_submissions_document ON e_invoice_submissions(tax_doc
 ALTER TABLE tax_categories ADD CONSTRAINT ck_tax_categories_version_nonnegative CHECK (version >= 0);
 ALTER TABLE tax_rates ADD CONSTRAINT ck_tax_rates_version_nonnegative CHECK (version >= 0);
 ALTER TABLE tax_documents ADD CONSTRAINT ck_tax_documents_version_nonnegative CHECK (version >= 0);
+ALTER TABLE gst_registrations ADD CONSTRAINT fk_gst_registrations_org FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE RESTRICT;
+ALTER TABLE gst_registrations ADD CONSTRAINT fk_gst_registrations_store FOREIGN KEY (store_id) REFERENCES stores(id) ON DELETE RESTRICT;
+ALTER TABLE tax_document_lines ADD CONSTRAINT fk_tax_document_lines_document FOREIGN KEY (tax_document_id) REFERENCES tax_documents(id) ON DELETE CASCADE;
+ALTER TABLE invoice_number_sequences ADD CONSTRAINT fk_invoice_sequences_org FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE RESTRICT;
+ALTER TABLE invoice_number_sequences ADD CONSTRAINT fk_invoice_sequences_store FOREIGN KEY (store_id) REFERENCES stores(id) ON DELETE RESTRICT;
+ALTER TABLE invoice_number_sequences ADD CONSTRAINT fk_invoice_sequences_register FOREIGN KEY (register_id) REFERENCES registers(id) ON DELETE RESTRICT;
+ALTER TABLE e_invoice_submissions ADD CONSTRAINT fk_e_invoice_submissions_org FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE RESTRICT;
+ALTER TABLE e_invoice_submissions ADD CONSTRAINT fk_e_invoice_submissions_document FOREIGN KEY (tax_document_id) REFERENCES tax_documents(id) ON DELETE RESTRICT;
