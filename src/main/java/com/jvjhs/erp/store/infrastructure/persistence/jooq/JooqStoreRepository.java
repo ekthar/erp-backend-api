@@ -1,0 +1,138 @@
+package com.jvjhs.erp.store.infrastructure.persistence.jooq;
+
+import com.jvjhs.erp.store.domain.model.Store;
+import com.jvjhs.erp.store.domain.repository.StoreRepository;
+import org.jooq.DSLContext;
+import org.jooq.Record;
+import org.springframework.stereotype.Repository;
+
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Optional;
+
+import static org.jooq.impl.DSL.field;
+import static org.jooq.impl.DSL.table;
+
+@Repository
+public class JooqStoreRepository implements StoreRepository {
+
+    private final DSLContext dsl;
+
+    public JooqStoreRepository(DSLContext dsl) {
+        this.dsl = dsl;
+    }
+
+    @Override
+    public Optional<Store> findByIdAndOrganizationId(Long id, Long organizationId) {
+        return dsl.selectFrom(table("stores"))
+                .where(field("id", Long.class).eq(id))
+                .and(field("organization_id", Long.class).eq(organizationId))
+                .fetchOptional()
+                .map(this::mapRecordToStore);
+    }
+
+    @Override
+    public Optional<Store> findByCodeAndOrganizationId(String code, Long organizationId) {
+        return dsl.selectFrom(table("stores"))
+                .where(field("code", String.class).eq(code))
+                .and(field("organization_id", Long.class).eq(organizationId))
+                .fetchOptional()
+                .map(this::mapRecordToStore);
+    }
+
+    @Override
+    public List<Store> findAllByOrganizationId(Long organizationId, int limit, int offset) {
+        return dsl.selectFrom(table("stores"))
+                .where(field("organization_id", Long.class).eq(organizationId))
+                .orderBy(field("id", Long.class).desc())
+                .limit(limit)
+                .offset(offset)
+                .fetch()
+                .map(this::mapRecordToStore);
+    }
+
+    @Override
+    public long countByOrganizationId(Long organizationId) {
+        Long count = dsl.selectCount()
+                .from(table("stores"))
+                .where(field("organization_id", Long.class).eq(organizationId))
+                .fetchOne(0, Long.class);
+        return count != null ? count : 0L;
+    }
+
+    @Override
+    public boolean existsByCodeAndOrganizationId(String code, Long organizationId) {
+        return dsl.fetchExists(
+                dsl.selectFrom(table("stores"))
+                        .where(field("code", String.class).eq(code))
+                        .and(field("organization_id", Long.class).eq(organizationId))
+        );
+    }
+
+    @Override
+    public Store save(Store store) {
+        if (store.getId() == null) {
+            Long generatedId = dsl.insertInto(table("stores"))
+                    .set(field("organization_id"), store.getOrganizationId())
+                    .set(field("code"), store.getCode())
+                    .set(field("name"), store.getName())
+                    .set(field("gstin"), store.getGstin())
+                    .set(field("phone"), store.getPhone())
+                    .set(field("email"), store.getEmail())
+                    .set(field("address_id"), store.getAddressId())
+                    .set(field("is_active"), store.isActive())
+                    .set(field("created_at"), store.getCreatedAt())
+                    .set(field("updated_at"), store.getUpdatedAt())
+                    .returning(field("id", Long.class))
+                    .fetchOne()
+                    .get("id", Long.class);
+
+            return new Store(
+                    generatedId,
+                    store.getOrganizationId(),
+                    store.getCode(),
+                    store.getName(),
+                    store.getGstin(),
+                    store.getPhone(),
+                    store.getEmail(),
+                    store.getAddressId(),
+                    store.isActive(),
+                    store.getCreatedAt(),
+                    store.getUpdatedAt()
+            );
+        } else {
+            dsl.update(table("stores"))
+                    .set(field("name"), store.getName())
+                    .set(field("gstin"), store.getGstin())
+                    .set(field("phone"), store.getPhone())
+                    .set(field("email"), store.getEmail())
+                    .set(field("address_id"), store.getAddressId())
+                    .set(field("is_active"), store.isActive())
+                    .set(field("updated_at"), store.getUpdatedAt())
+                    .where(field("id", Long.class).eq(store.getId()))
+                    .and(field("organization_id", Long.class).eq(store.getOrganizationId()))
+                    .execute();
+            return store;
+        }
+    }
+
+    private Store mapRecordToStore(Record r) {
+        return new Store(
+                r.get("id", Long.class),
+                r.get("organization_id", Long.class),
+                r.get("code", String.class),
+                r.get("name", String.class),
+                r.get("gstin", String.class),
+                r.get("phone", String.class),
+                r.get("email", String.class),
+                r.get("address_id", Long.class),
+                r.get("is_active", Boolean.class),
+                r.get("created_at", OffsetDateTime.class),
+                r.get("updated_at", OffsetDateTime.class)
+        );
+    }
+
+    public Integer removebyId(Long id){
+        return dsl.deleteFrom(table("stores")).where("id", id).execute();
+    }
+}
