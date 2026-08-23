@@ -57,3 +57,14 @@ CREATE INDEX idx_purchase_orders_org_status ON purchase_orders(organization_id, 
 CREATE INDEX idx_goods_receipts_org_po ON goods_receipts(organization_id, purchase_order_id);
 CREATE INDEX idx_purchase_invoices_org_status ON purchase_invoices(organization_id, status);
 CREATE INDEX idx_purchase_return_lines_return ON purchase_return_lines(purchase_return_id);
+
+CREATE TABLE purchase_order_sequences (
+    organization_id BIGINT NOT NULL,
+    store_id BIGINT NOT NULL,
+    financial_year VARCHAR(9) NOT NULL,
+    next_sequence BIGINT NOT NULL DEFAULT 1,
+    PRIMARY KEY (organization_id, store_id, financial_year),
+    CONSTRAINT ck_purchase_order_sequences_positive CHECK (next_sequence > 0),
+    CONSTRAINT fk_purchase_order_sequences_org FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_purchase_order_sequences_store FOREIGN KEY (store_id) REFERENCES stores(id) ON DELETE RESTRICT
+);

@@ -17,7 +17,6 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.Year;
-import java.util.UUID;
 
 @Service
 public class PurchasingService {
@@ -48,7 +47,7 @@ public class PurchasingService {
                 .map(line -> new Line(null, null, line.productId(), line.productUnitId(),
                         line.quantity().setScale(6), BigDecimal.ZERO.setScale(6), line.unitCost().setScale(6)))
                 .toList();
-        String orderNo = "PO-" + financialYear(request.orderDate()) + "-" + UUID.randomUUID();
+        String orderNo = repository.nextOrderNumber(organizationId, request.storeId(), financialYear(request.orderDate()));
         Order saved = repository.create(new Order(null, organizationId, request.storeId(), request.supplierId(),
                 request.warehouseId(), orderNo, "APPROVED", 0L, request.orderDate(), request.expectedDate(), lines));
         auditLogWriter.write(organizationId, CurrentUserContext.getCurrentUserId().orElse(null), "PURCHASE_ORDER",
