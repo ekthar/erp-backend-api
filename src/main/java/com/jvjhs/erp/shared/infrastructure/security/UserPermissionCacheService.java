@@ -1,6 +1,8 @@
 package com.jvjhs.erp.shared.infrastructure.security;
 
 import com.jvjhs.erp.auth.domain.repository.PermissionRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 
@@ -11,55 +13,50 @@ import java.util.Set;
 @Service
 public class UserPermissionCacheService {
 
+    private static final Logger LOGGER = LoggerFactory.getLogger(UserPermissionCacheService.class);
     private static final Duration CACHE_TTL = Duration.ofHours(8);
 
     private final RedisTemplate<String, String> redisTemplate;
     private final PermissionRepository permissionRepository;
 
-    public UserPermissionCacheService(RedisTemplate<String, String> redisTemplate,
-                                      PermissionRepository permissionRepository) {
+    public UserPermissionCacheService(
+            RedisTemplate<String, String> redisTemplate,
+            PermissionRepository permissionRepository) {
         this.redisTemplate = redisTemplate;
         this.permissionRepository = permissionRepository;
     }
 
-    /**
-     * Builds a tenant-scoped Redis key to prevent ID collision across cloud and local users.
-     * Pattern: org:{orgId}:user:{userId}:permissions
-     */
-    private String buildCacheKey(Long orgId, Long userId) {
-        return String.format("org:%d:user:%d:permissions", orgId, userId);
-    }
+    public List<String> getUserPermissions(Long organizationId, Long userId) {
+        if (organizationId == null || userId == null) {
+            return List.of();
+        }
 
-    /**
-     * Gets user permissions from Redis cache scoped by orgId and userId.
-     */
-    public List<String> getUserPermissions(Long orgId, Long userId) {
-        String cacheKey = buildCacheKey(orgId, userId);
-        System.out.println("cacheKey:"+cacheKey);
-        // 1. Fetch from Redis Set
+        String cacheKey = buildCacheKey(organizationId, userId);
         Set<String> cachedPermissions = redisTemplate.opsForSet().members(cacheKey);
-        System.out.println("cachedPermissions:"+cachedPermissions);
-
         if (cachedPermissions != null && !cachedPermissions.isEmpty()) {
+            LOGGER.debug("Loaded {} permissions from cache for organization {} and user {}",
+                    cachedPermissions.size(), organizationId, userId);
             return List.copyOf(cachedPermissions);
         }
 
-        // 2. Cache Miss: Fetch from DB using tenant context
-        List<String> permissionsFromDb = permissionRepository.findPermissionCodesByOrgIdAndUserId(orgId, userId);
-
-        if (!permissionsFromDb.isEmpty()) {
-            // 3. Hydrate Redis Set and set TTL
-            redisTemplate.opsForSet().add(cacheKey, permissionsFromDb.toArray(new String[0]));
-            redisTemplate.expire(cacheKey, CACHE_TTL);
+        List<String> permissionsFromDatabase = permissionRepository
+                .findPermissionCodesByOrgIdAndUserId(organizationId, userId);
+        if (permissionsFromDatabase.isEmpty()) {
+            return List.of();
         }
 
-        return permissionsFromDb;
+        redisTemplate.opsForSet().add(cacheKey, permissionsFromDatabase.toArray(new String[0]));
+        redisTemplate.expire(cacheKey, CACHE_TTL);
+        return List.copyOf(permissionsFromDatabase);
     }
 
-    /**
-     * Evicts the tenant-scoped user permissions cache when role/permissions change.
-     */
-    public void evictUserPermissions(Long orgId, Long userId) {
-        redisTemplate.delete(buildCacheKey(orgId, userId));
+    public void evictUserPermissions(Long organizationId, Long userId) {
+        if (organizationId != null && userId != null) {
+            redisTemplate.delete(buildCacheKey(organizationId, userId));
+        }
+    }
+
+    private String buildCacheKey(Long organizationId, Long userId) {
+        return String.format("org:%d:user:%d:permissions", organizationId, userId);
     }
 }

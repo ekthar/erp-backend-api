@@ -41,9 +41,6 @@ public class JooqSalexRepository implements SalexRepository {
     }
 
     @Override
-//    public Optional<BigDecimal> findTotalAmountById(Long id) {
-//        return Optional.empty();
-//    }
     public Optional<BigDecimal> findTotalAmountById(Long id) {
         Field<BigDecimal> amountField = DSL.field("grand_total", BigDecimal.class);
         Field<Long> idField = DSL.field("id", Long.class);

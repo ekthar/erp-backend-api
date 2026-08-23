@@ -29,7 +29,6 @@ public class PaymentTransactionService {
     @Transactional
     public PaymentTransactionResponse createTransaction(Long paymentId, Long targetOrganizationId, CreatePaymentTransactionRequest req) {
         Long organizationId = CurrentUserContext.resolveWriteOrganizationId(targetOrganizationId);
-        // Verify payment existence within the authorized tenant context
         paymentRepository.findByIdAndOrganizationId(paymentId, organizationId)
                 .orElseThrow(() -> new IllegalArgumentException("Payment record not found with ID: " + paymentId));
 

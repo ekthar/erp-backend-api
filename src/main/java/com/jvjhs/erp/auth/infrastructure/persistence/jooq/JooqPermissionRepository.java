@@ -28,7 +28,6 @@ public class JooqPermissionRepository implements PermissionRepository {
     @Transactional
     public Permission save(Permission permission) {
         if (permission.getId() == null) {
-            // Insert
             Record record = dsl.insertInto(table("permissions"))
                     .set(field("code"), permission.getCode())
                     .set(field("module"), permission.getModule())
@@ -43,7 +42,6 @@ public class JooqPermissionRepository implements PermissionRepository {
                 permission.setCreatedAt(record.get(field("created_at"), OffsetDateTime.class));
             }
         } else {
-            // Update
             dsl.update(table("permissions"))
                     .set(field("module"), permission.getModule())
                     .set(field("description"), permission.getDescription())
@@ -107,14 +105,12 @@ public class JooqPermissionRepository implements PermissionRepository {
     @Override
     @Transactional
     public void assignPermissionsToRole(Long roleId, Set<Long> permissionIds) {
-        // 1. Clear existing assignments for sync
         revokeAllPermissionsFromRole(roleId);
 
         if (permissionIds == null || permissionIds.isEmpty()) {
             return;
         }
 
-        // 2. Batch insert new assignments
         var insertStep = dsl.insertInto(table("role_permissions"), field("role_id"), field("permission_id"));
         for (Long permId : permissionIds) {
             insertStep.values(roleId, permId);
@@ -140,11 +136,10 @@ public class JooqPermissionRepository implements PermissionRepository {
                 .join(table("users").as("u"))
                 .on(field("u.id").eq(field("ur.user_id")))
                 .where(field("ur.user_id", Long.class).eq(userId))
-                .and(field("u.organization_id", Long.class).eq(orgId)) // Use .and() to chain conditions
+                .and(field("u.organization_id", Long.class).eq(orgId))
                 .fetchInto(String.class);
     }
 
-    // Helper mapper from jOOQ Record to Domain Entity
     private Permission mapToPermission(Record record) {
         return new Permission(
                 record.get(field("id"), Long.class),

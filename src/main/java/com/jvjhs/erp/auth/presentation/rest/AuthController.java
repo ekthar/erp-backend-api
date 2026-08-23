@@ -3,7 +3,7 @@ package com.jvjhs.erp.auth.presentation.rest;
 import com.jvjhs.erp.auth.application.dto.AuthTokenResponse;
 import com.jvjhs.erp.auth.application.dto.LoginRequest;
 import com.jvjhs.erp.auth.application.service.AuthenticationApplicationService;
-import com.jvjhs.erp.common.util.NetworkUtils;
+import com.jvjhs.erp.shared.infrastructure.util.NetworkUtils;
 import com.jvjhs.erp.shared.infrastructure.security.CurrentUserContext;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -32,7 +32,6 @@ public class AuthController {
         String deviceInfo = servletRequest.getHeader("User-Agent");
         String clientIp = NetworkUtils.extractClientIp(servletRequest);
 
-//        return ResponseEntity.ok(authService.login(request, deviceInfo, clientIp));
         AuthTokenResponse response = authService.login(request, deviceInfo, clientIp);
         return ResponseEntity
                 .status(HttpStatus.OK)
@@ -54,7 +53,6 @@ public class AuthController {
         return ResponseEntity.ok(Map.of("message", "Logged out successfully"));
     }
 
-    // Admin endpoint to forcefully invalidate all sessions for a specific user
     @PreAuthorize("hasAuthority('auth:force-logout')")
     @PostMapping("/force-logout/{userId}")
     public ResponseEntity<Map<String, String>> forceLogoutUser(@PathVariable Long userId) {

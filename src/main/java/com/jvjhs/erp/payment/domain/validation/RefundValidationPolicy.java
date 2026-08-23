@@ -37,7 +37,6 @@ public class RefundValidationPolicy {
         BigDecimal totalPaymentAmount;
         BigDecimal totalAlreadyRefunded;
 
-        // 1. Resolve source balance and previous refunds
         if (request.paymentId() != null) {
             totalPaymentAmount = paymentRepository.findAmountById(request.paymentId())
                     .orElseThrow(() -> new IllegalArgumentException("Payment not found with ID: " + request.paymentId()));
@@ -50,9 +49,8 @@ public class RefundValidationPolicy {
                     .orElse(BigDecimal.ZERO);
         }
 
-        // 2. Calculate remaining capacity
         BigDecimal maxRefundable = totalPaymentAmount.subtract(totalAlreadyRefunded);
-        // 3. Enforce over-refund guard
+
         if (request.amount().compareTo(maxRefundable) > 0) {
             throw new IllegalArgumentException(
                     String.format("Refund amount (%s) exceeds maximum remaining refundable balance (%s).",
@@ -60,7 +58,6 @@ public class RefundValidationPolicy {
             );
         }
 
-        // 4. Derive refund classification
         PaymentRefundDto.RefundType type = request.amount().compareTo(maxRefundable) == 0
                 ? PaymentRefundDto.RefundType.FULL
                 : PaymentRefundDto.RefundType.PARTIAL;

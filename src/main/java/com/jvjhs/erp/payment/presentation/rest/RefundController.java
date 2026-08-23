@@ -3,7 +3,7 @@ package com.jvjhs.erp.payment.presentation.rest;
 import com.jvjhs.erp.payment.application.dto.PaymentRefundDto.*;
 import com.jvjhs.erp.payment.application.service.RefundService;
 import com.jvjhs.erp.shared.application.dto.PageResponse;
-import com.jvjhs.erp.shared.infrastructure.security.CurrentUserContext;
+
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -63,7 +63,7 @@ public class RefundController {
             @RequestParam(required = false) String search,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        System.out.println("isSuperAdmin:"+ CurrentUserContext.isSuperAdmin());
+        
         return ResponseEntity.ok(refundService.getAllRefunds(search, page, size));
     }
 

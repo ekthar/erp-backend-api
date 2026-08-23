@@ -67,7 +67,6 @@ public class RegisterService {
         storeRepository.findByIdAndOrganizationId(storeId, organizationId)
                 .orElseThrow(() -> new IllegalArgumentException("Invalid store or access denied."));
 
-        // 2. Fetch register bound to verified store
         return registerRepository.findByIdAndStoreId(id, storeId)
                 .map(this::mapToResponse)
                 .orElseThrow(() -> new IllegalArgumentException("Register not found with ID: " + id));

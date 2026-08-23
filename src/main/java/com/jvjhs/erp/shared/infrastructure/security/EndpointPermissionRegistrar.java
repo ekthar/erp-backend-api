@@ -51,6 +51,10 @@ public class EndpointPermissionRegistrar implements CommandLineRunner {
 
             endpoints.forEach((info, method) -> {
                 String controllerName = method.getBeanType().getSimpleName();
+                Long superAdminRoleId = resolveSuperAdminRoleId();
+                if (superAdminRoleId == null) {
+                    return;
+                }
 
                 if (!controllerName.startsWith("org.springframework") && info.getDirectPaths() != null) {
                     info.getDirectPaths().forEach(path -> {
@@ -58,7 +62,6 @@ public class EndpointPermissionRegistrar implements CommandLineRunner {
                         String module = extractModuleName(path);
 
                         if (permissionCode != null && !permissionCode.isBlank() && !permissionCode.startsWith(":")) {
-                            // 1. Insert permission if missing
                             dsl.insertInto(table("permissions"))
                                     .set(field("code"), permissionCode)
                                     .set(field("module"), module)
@@ -73,18 +76,11 @@ public class EndpointPermissionRegistrar implements CommandLineRunner {
                                     .fetchOneInto(Integer.class);
 
                             dsl.insertInto(table("role_permissions"))
-                                    .set(field("role_id"), 1)
+                                    .set(field("role_id"), superAdminRoleId)
                                     .set(field("permission_id"), permissionId)
                                     .onConflict(field("role_id"), field("permission_id"))
                                     .doNothing()
                                     .execute();
-
-                            // 2. Automatically assign new endpoints to SUPERADMIN (Role ID = 1)
-//                            dsl.execute("""
-//                                INSERT INTO role_permissions (role_id, permission_id)
-//                                SELECT 1, p.id FROM permissions p WHERE p.code = ?
-//                                ON CONFLICT (role_id, permission_id) DO NOTHING
-//                            """, permissionCode);
                         }
                     });
                 }
@@ -95,6 +91,13 @@ public class EndpointPermissionRegistrar implements CommandLineRunner {
             log.error("Failed to auto-sync endpoint permissions on startup: {}", e.getMessage(), e);
             // Non-blocking: Do not crash app startup if sync fails in production
         }
+    }
+
+    private Long resolveSuperAdminRoleId() {
+        return dsl.select(field("id", Long.class))
+                .from(table("roles"))
+                .where(field("code").eq("SUPERADMIN"))
+                .fetchOne(field("id", Long.class));
     }
 
     private String formatPathToPermissionCode(String path) {

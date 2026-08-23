@@ -2,18 +2,26 @@ package com.jvjhs.erp.shared.infrastructure.security;
 
 import com.jvjhs.erp.shared.infrastructure.constant.SecurityConstants;
 
-import java.util.Optional;
 import java.util.List;
+import java.util.Optional;
 
-public class CurrentUserContext {
+public final class CurrentUserContext {
+
     private static final ThreadLocal<Long> CURRENT_USER_ID = new ThreadLocal<>();
-    private static final ThreadLocal<Long> CURRENT_ORG_ID = new ThreadLocal<>();
+    private static final ThreadLocal<Long> CURRENT_ORGANIZATION_ID = new ThreadLocal<>();
     private static final ThreadLocal<List<String>> CURRENT_ROLE_CODES = new ThreadLocal<>();
 
-    public static void set(Long userId, Long orgId, List<String> roles) {
+    private CurrentUserContext() {
+    }
+
+    public static void set(Long userId, Long organizationId) {
+        set(userId, organizationId, List.of());
+    }
+
+    public static void set(Long userId, Long organizationId, List<String> roleCodes) {
         CURRENT_USER_ID.set(userId);
-        CURRENT_ORG_ID.set(orgId);
-        CURRENT_ROLE_CODES.set(roles);
+        CURRENT_ORGANIZATION_ID.set(organizationId);
+        CURRENT_ROLE_CODES.set(roleCodes == null ? List.of() : List.copyOf(roleCodes));
     }
 
     public static Optional<Long> getCurrentUserId() {
@@ -21,7 +29,7 @@ public class CurrentUserContext {
     }
 
     public static Optional<Long> getCurrentOrganizationId() {
-        return Optional.ofNullable(CURRENT_ORG_ID.get());
+        return Optional.ofNullable(CURRENT_ORGANIZATION_ID.get());
     }
 
     public static boolean isSuperAdmin() {
@@ -30,9 +38,9 @@ public class CurrentUserContext {
     }
 
     /**
-     * Resolves tenant ID for read/search scoping.
-     * Returns null for Superadmins (to bypass filtering and search across all orgs),
-     * or the user's explicit organizationId for non-superadmin users.
+     * Returns the tenant used for read and search operations. A super administrator
+     * may intentionally operate across tenants, while regular users remain scoped
+     * to the organization in their authenticated context.
      */
     public static Long getEffectiveOrganizationId() {
         if (isSuperAdmin()) {
@@ -42,30 +50,26 @@ public class CurrentUserContext {
     }
 
     /**
-     * Resolves the target organization ID for WRITE operations (Create/Update).
-     * <p>
-     * - Regular users are strictly bound to their session organizationId.
-     * - Superadmins fall back to the provided targetOrganizationId (e.g., from X-Target-Organization-Id header or payload).
-     *
-     * @param targetOrganizationId Optional tenant ID passed for Superadmin overrides
-     * @return Resolved organization ID
+     * Resolves the organization for a write operation. A regular user cannot
+     * override the authenticated organization; a super administrator must supply
+     * an explicit target when operating outside the current context.
      */
     public static Long resolveWriteOrganizationId(Long targetOrganizationId) {
         Long organizationId = getEffectiveOrganizationId();
         if (organizationId == null) {
             organizationId = targetOrganizationId;
         }
-
         if (organizationId == null) {
-            throw new IllegalArgumentException("Target organization ID must be provided for superadmin write operations.");
+            throw new IllegalArgumentException(
+                    "Target organization ID must be provided for superadmin write operations."
+            );
         }
-
         return organizationId;
     }
 
     public static void clear() {
         CURRENT_USER_ID.remove();
-        CURRENT_ORG_ID.remove();
+        CURRENT_ORGANIZATION_ID.remove();
         CURRENT_ROLE_CODES.remove();
     }
 }

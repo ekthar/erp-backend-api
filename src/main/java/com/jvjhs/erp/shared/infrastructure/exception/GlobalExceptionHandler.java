@@ -4,10 +4,9 @@ import com.jvjhs.erp.shared.application.dto.ApiErrorResponse;
 import io.jsonwebtoken.ExpiredJwtException;
 import io.jsonwebtoken.JwtException;
 import jakarta.servlet.http.HttpServletRequest;
-import org.jooq.exception.DataAccessException;
-//import org.slf.Logger;
-//import org.slf.LoggerFactory;
 import org.jooq.exception.IntegrityConstraintViolationException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -17,6 +16,7 @@ import org.springframework.security.authorization.AuthorizationDeniedException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
@@ -29,10 +29,13 @@ import java.util.Map;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
-//    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     @ExceptionHandler(ExpiredJwtException.class)
-    public ResponseEntity<Map<String, Object>> handleExpiredJwtException(ExpiredJwtException ex, HttpServletRequest request) {
+    public ResponseEntity<Map<String, Object>> handleExpiredJwt(
+            ExpiredJwtException exception,
+            HttpServletRequest request
+    ) {
         Map<String, Object> body = new HashMap<>();
         body.put("timestamp", Instant.now().toString());
         body.put("status", HttpStatus.UNAUTHORIZED.value());
@@ -40,12 +43,14 @@ public class GlobalExceptionHandler {
         body.put("code", "TOKEN_EXPIRED");
         body.put("message", "JWT token has expired. Please refresh your token.");
         body.put("path", request.getServletPath());
-
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(body);
     }
 
     @ExceptionHandler(JwtException.class)
-    public ResponseEntity<Map<String, Object>> handleJwtException(JwtException ex, HttpServletRequest request) {
+    public ResponseEntity<Map<String, Object>> handleJwt(
+            JwtException exception,
+            HttpServletRequest request
+    ) {
         Map<String, Object> body = new HashMap<>();
         body.put("timestamp", Instant.now().toString());
         body.put("status", HttpStatus.UNAUTHORIZED.value());
@@ -53,152 +58,197 @@ public class GlobalExceptionHandler {
         body.put("code", "INVALID_TOKEN");
         body.put("message", "Invalid authentication token signature or format.");
         body.put("path", request.getServletPath());
-
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(body);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<Map<String, Object>> handleValidationExceptions(MethodArgumentNotValidException ex) {
+    public ResponseEntity<Map<String, Object>> handleValidation(
+            MethodArgumentNotValidException exception
+    ) {
         Map<String, String> errors = new HashMap<>();
-        for (FieldError error : ex.getBindingResult().getFieldErrors()) {
-            errors.put(error.getField(), error.getDefaultMessage());
+        for (FieldError fieldError : exception.getBindingResult().getFieldErrors()) {
+            errors.put(fieldError.getField(), fieldError.getDefaultMessage());
         }
 
-        Map<String, Object> response = new HashMap<>();
-        response.put("status", HttpStatus.BAD_REQUEST.value());
-        response.put("error", "Validation Failed");
-        response.put("errors", errors);
-
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(response);
+        Map<String, Object> body = new HashMap<>();
+        body.put("status", HttpStatus.BAD_REQUEST.value());
+        body.put("error", "Validation Failed");
+        body.put("errors", errors);
+        return ResponseEntity.badRequest().body(body);
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
-    public ResponseEntity<ApiErrorResponse> handleIllegalArgumentException(IllegalArgumentException ex, HttpServletRequest request) {
-        ApiErrorResponse response = ApiErrorResponse.of(
-                HttpStatus.BAD_REQUEST.value(),
-                HttpStatus.BAD_REQUEST.getReasonPhrase(),
-                ex.getMessage(),
+    public ResponseEntity<ApiErrorResponse> handleIllegalArgument(
+            IllegalArgumentException exception,
+            HttpServletRequest request
+    ) {
+        return response(
+                HttpStatus.BAD_REQUEST,
+                exception.getMessage(),
                 request.getRequestURI()
         );
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(response);
     }
 
     @ExceptionHandler(IllegalStateException.class)
-    public ResponseEntity<ApiErrorResponse> handleIllegalState(IllegalStateException ex, HttpServletRequest request) {
-        ApiErrorResponse response = ApiErrorResponse.of(
-                HttpStatus.CONFLICT.value(),
-                HttpStatus.CONFLICT.getReasonPhrase(),
-                ex.getMessage(),
+    public ResponseEntity<ApiErrorResponse> handleIllegalState(
+            IllegalStateException exception,
+            HttpServletRequest request
+    ) {
+        log.warn("Business operation rejected at {}: {}", request.getRequestURI(), exception.getMessage());
+        return response(
+                HttpStatus.CONFLICT,
+                exception.getMessage(),
                 request.getRequestURI()
         );
-        return ResponseEntity.status(HttpStatus.CONFLICT).body(response);
     }
 
     @ExceptionHandler(MissingRequestHeaderException.class)
-    public ResponseEntity<ApiErrorResponse> handleMissingRequestHeaderExceptions(MissingRequestHeaderException ex, HttpServletRequest request) {
-        ApiErrorResponse response = ApiErrorResponse.of(
-                HttpStatus.BAD_REQUEST.value(),
-                HttpStatus.BAD_REQUEST.getReasonPhrase(),
-                ex.getMessage(),
+    public ResponseEntity<ApiErrorResponse> handleMissingRequestHeader(
+            MissingRequestHeaderException exception,
+            HttpServletRequest request
+    ) {
+        return response(
+                HttpStatus.BAD_REQUEST,
+                exception.getMessage(),
                 request.getRequestURI()
         );
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(response);
+    }
+
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ResponseEntity<ApiErrorResponse> handleMissingRequestParameter(
+            MissingServletRequestParameterException exception,
+            HttpServletRequest request
+    ) {
+        return response(
+                HttpStatus.BAD_REQUEST,
+                "Missing required request parameter: " + exception.getParameterName(),
+                request.getRequestURI()
+        );
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
-    public ResponseEntity<ApiErrorResponse> handleMessageNotReadableExceptions(HttpMessageNotReadableException ex, HttpServletRequest request) {
-        ApiErrorResponse response = ApiErrorResponse.of(
-                HttpStatus.BAD_REQUEST.value(),
-                HttpStatus.BAD_REQUEST.getReasonPhrase(),
+    public ResponseEntity<ApiErrorResponse> handleMalformedRequest(
+            HttpMessageNotReadableException exception,
+            HttpServletRequest request
+    ) {
+        return response(
+                HttpStatus.BAD_REQUEST,
                 "Malformed JSON request body or invalid data formats.",
                 request.getRequestURI()
         );
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(response);
     }
 
-    @ExceptionHandler(DataAccessException.class)
-    public ResponseEntity<ApiErrorResponse> handleDataAccessExceptions(DataAccessException ex, HttpServletRequest request) {
-//        log.error("Database error occurred at path {}: ", request.getRequestURI(), ex);
-
-        ApiErrorResponse response = ApiErrorResponse.of(
-                HttpStatus.INTERNAL_SERVER_ERROR.value(),
-                HttpStatus.INTERNAL_SERVER_ERROR.getReasonPhrase(),
-                "A database error occurred while processing your request.",
+    @ExceptionHandler(MissingOrganizationContextException.class)
+    public ResponseEntity<ApiErrorResponse> handleMissingOrganizationContext(
+            MissingOrganizationContextException exception,
+            HttpServletRequest request
+    ) {
+        return response(
+                HttpStatus.UNAUTHORIZED,
+                exception.getMessage(),
                 request.getRequestURI()
         );
-        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(response);
-    }
-
-    @ExceptionHandler({AuthorizationDeniedException.class, AccessDeniedException.class})
-    public ResponseEntity<ApiErrorResponse> handleAccessDeniedExceptions(Exception ex, HttpServletRequest request) {
-        ApiErrorResponse response = ApiErrorResponse.of(
-                HttpStatus.FORBIDDEN.value(),
-                HttpStatus.FORBIDDEN.getReasonPhrase(),
-                "Access Denied: You do not have permission to execute this operation.",
-                request.getRequestURI()
-        );
-        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(response);
-    }
-
-    // Catch-all safety net for unexpected runtime exceptions
-    @ExceptionHandler(Exception.class)
-    public ResponseEntity<ApiErrorResponse> handleGenericException(Exception ex, HttpServletRequest request) {
-//        log.error("Unhandled exception at path {}: ", request.getRequestURI(), ex);
-
-        ApiErrorResponse response = ApiErrorResponse.of(
-                HttpStatus.INTERNAL_SERVER_ERROR.value(),
-                HttpStatus.INTERNAL_SERVER_ERROR.getReasonPhrase(),
-                "An unexpected internal error occurred.",
-                request.getRequestURI()
-        );
-        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(response);
     }
 
     @ExceptionHandler(IntegrityConstraintViolationException.class)
     public ResponseEntity<ApiErrorResponse> handleIntegrityConstraintViolation(
-            IntegrityConstraintViolationException ex,
-            HttpServletRequest request) {
-        // log.error("Database integrity constraint violation: {}", ex.getMessage(), ex);
-        // Sanitize raw SQL/DB internal message for public-facing API response
-        String userFriendlyMessage = "The operation could not be completed because it violates a database constraint " +
-                "(e.g., duplicate record, foreign key reference missing, or restricted deletion).";
-
-        ApiErrorResponse response = ApiErrorResponse.of(
-                HttpStatus.CONFLICT.value(),
-                HttpStatus.CONFLICT.getReasonPhrase(),
-                userFriendlyMessage,
+            IntegrityConstraintViolationException exception,
+            HttpServletRequest request
+    ) {
+        log.warn("Database constraint violation at {}: {}", request.getRequestURI(), exception.getMessage());
+        return response(
+                HttpStatus.CONFLICT,
+                "The operation could not be completed because it violates a database constraint.",
                 request.getRequestURI()
         );
-        return ResponseEntity.status(HttpStatus.CONFLICT).body(response);
     }
 
     @ExceptionHandler(DuplicateKeyException.class)
-    public ResponseEntity<ApiErrorResponse> handleDuplicateKeyException(
-            DuplicateKeyException ex,
-            HttpServletRequest request) {
-
-        //log.error("Duplicate key violation: {}", ex.getMessage(), ex);
-
-        ApiErrorResponse errorResponse = ApiErrorResponse.of(
-                HttpStatus.CONFLICT.value(),
-                HttpStatus.CONFLICT.getReasonPhrase(),
+    public ResponseEntity<ApiErrorResponse> handleDuplicateKey(
+            DuplicateKeyException exception,
+            HttpServletRequest request
+    ) {
+        log.warn("Duplicate key rejected at {}: {}", request.getRequestURI(), exception.getMessage());
+        return response(
+                HttpStatus.CONFLICT,
                 "A record with this identifier already exists.",
                 request.getRequestURI()
         );
+    }
 
-        return ResponseEntity.status(HttpStatus.CONFLICT).body(errorResponse);
+    @ExceptionHandler(org.jooq.exception.DataAccessException.class)
+    public ResponseEntity<ApiErrorResponse> handleJooqDataAccess(
+            org.jooq.exception.DataAccessException exception,
+            HttpServletRequest request
+    ) {
+        log.error("jOOQ database error at {}", request.getRequestURI(), exception);
+        return response(
+                HttpStatus.INTERNAL_SERVER_ERROR,
+                "A database error occurred while processing your request.",
+                request.getRequestURI()
+        );
+    }
+
+    @ExceptionHandler(org.springframework.dao.DataAccessException.class)
+    public ResponseEntity<ApiErrorResponse> handleSpringDataAccess(
+            org.springframework.dao.DataAccessException exception,
+            HttpServletRequest request
+    ) {
+        log.error("Spring database error at {}", request.getRequestURI(), exception);
+        return response(
+                HttpStatus.INTERNAL_SERVER_ERROR,
+                "A database error occurred while processing your request.",
+                request.getRequestURI()
+        );
+    }
+
+    @ExceptionHandler({AuthorizationDeniedException.class, AccessDeniedException.class})
+    public ResponseEntity<ApiErrorResponse> handleAccessDenied(
+            Exception exception,
+            HttpServletRequest request
+    ) {
+        log.warn("Access denied at {}: {}", request.getRequestURI(), exception.getMessage());
+        return response(
+                HttpStatus.FORBIDDEN,
+                "Access Denied: You do not have permission to execute this operation.",
+                request.getRequestURI()
+        );
     }
 
     @ExceptionHandler(NoResourceFoundException.class)
-    public ResponseEntity<Map<String, Object>> handleNoResourceFoundException(NoResourceFoundException ex) {
+    public ResponseEntity<Map<String, Object>> handleMissingResource(
+            NoResourceFoundException exception
+    ) {
         Map<String, Object> body = Map.of(
                 "timestamp", LocalDateTime.now(),
                 "status", HttpStatus.NOT_FOUND.value(),
                 "error", "Not Found",
-                "message", "The requested resource or endpoint was not found: " + ex.getResourcePath(),
-                "path", ex.getResourcePath()
+                "message", "The requested resource or endpoint was not found: " + exception.getResourcePath(),
+                "path", exception.getResourcePath()
         );
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(body);
+    }
 
-        return new ResponseEntity<>(body, HttpStatus.NOT_FOUND);
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<ApiErrorResponse> handleUnexpected(
+            Exception exception,
+            HttpServletRequest request
+    ) {
+        log.error("Unhandled exception at {}", request.getRequestURI(), exception);
+        return response(
+                HttpStatus.INTERNAL_SERVER_ERROR,
+                "An unexpected internal error occurred.",
+                request.getRequestURI()
+        );
+    }
+
+    private ResponseEntity<ApiErrorResponse> response(
+            HttpStatus status,
+            String message,
+            String path
+    ) {
+        return ResponseEntity.status(status).body(
+                ApiErrorResponse.of(status.value(), status.getReasonPhrase(), message, path)
+        );
     }
 }

@@ -13,5 +13,4 @@ public interface RegisterSessionRepository {
     RegisterSession save(RegisterSession session);
 
     Long sessionExists(@NotNull Long aLong, Long storeId);
-//    long sessionExists(Long registerId, Long storeId);
 }
