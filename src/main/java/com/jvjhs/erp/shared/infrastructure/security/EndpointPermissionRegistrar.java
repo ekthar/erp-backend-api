@@ -62,7 +62,6 @@ public class EndpointPermissionRegistrar implements CommandLineRunner {
                         String module = extractModuleName(path);
 
                         if (permissionCode != null && !permissionCode.isBlank() && !permissionCode.startsWith(":")) {
-                            // 1. Insert permission if missing
                             dsl.insertInto(table("permissions"))
                                     .set(field("code"), permissionCode)
                                     .set(field("module"), module)
@@ -76,7 +75,6 @@ public class EndpointPermissionRegistrar implements CommandLineRunner {
                                     .where(field("code").eq(permissionCode))
                                     .fetchOneInto(Integer.class);
 
-                            // 2. Grant the endpoint to the SUPERADMIN role by code, not by hard-coded id
                             dsl.insertInto(table("role_permissions"))
                                     .set(field("role_id"), superAdminRoleId)
                                     .set(field("permission_id"), permissionId)

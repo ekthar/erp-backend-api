@@ -61,10 +61,6 @@ public class OrganizationService {
         long totalElements = organizationRepository.count();
         List<Organization> organizations = organizationRepository.findAll(size, offset);
 
-//        return organizationRepository.findAll(size, offset).stream()
-//                .map(this::mapToResponse)
-//                .toList();
-
         List<OrganizationDto.OrganizationResponse> content = organizations.stream()
                 .map(this::mapToResponse)
                 .toList();

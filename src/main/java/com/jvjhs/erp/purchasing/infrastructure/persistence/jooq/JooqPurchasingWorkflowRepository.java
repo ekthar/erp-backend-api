@@ -3,7 +3,7 @@ package com.jvjhs.erp.purchasing.infrastructure.persistence.jooq;
 import static org.jooq.impl.DSL.*;
 
 import com.jvjhs.erp.purchasing.application.dto.PurchasingDto;
-import com.jvjhs.erp.purchasing.domain.model.PurchasingModels.Order;
+import com.jvjhs.erp.purchasing.domain.model.PurchaseOrder;
 import com.jvjhs.erp.purchasing.domain.repository.PurchasingWorkflowRepository;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -31,7 +31,7 @@ public class JooqPurchasingWorkflowRepository implements PurchasingWorkflowRepos
   }
 
   @Override
-  public Optional<Order> lockOrder(Long org, Long id) {
+  public Optional<PurchaseOrder> lockOrder(Long org, Long id) {
     boolean locked =
         dsl.select(field("id", Long.class))
             .from(ORDERS)
@@ -47,7 +47,7 @@ public class JooqPurchasingWorkflowRepository implements PurchasingWorkflowRepos
   @Transactional
   public Long createReceipt(
       Long org,
-      Order order,
+      PurchaseOrder order,
       PurchasingDto.ReceiveRequest request,
       boolean overReceiptApproved,
       Long approvedBy,
@@ -276,7 +276,7 @@ public class JooqPurchasingWorkflowRepository implements PurchasingWorkflowRepos
   @Transactional
   public Long createInvoice(
       Long org,
-      Order order,
+      PurchaseOrder order,
       Long receiptId,
       PurchasingDto.InvoiceRequest request,
       BigDecimal subtotal,

@@ -1,6 +1,6 @@
 package com.jvjhs.erp.purchasing.domain.repository;
 
-import com.jvjhs.erp.purchasing.domain.model.PurchasingModels.Order;
+import com.jvjhs.erp.purchasing.domain.model.PurchaseOrder;
 
 import java.util.Optional;
 
@@ -17,9 +17,9 @@ public interface PurchasingRepository {
 
     String nextOrderNumber(Long organizationId, Long storeId, String financialYear);
 
-    Order create(Order order);
+    PurchaseOrder create(PurchaseOrder order);
 
-    Optional<Order> find(Long organizationId, Long id);
+    Optional<PurchaseOrder> find(Long organizationId, Long id);
 
     boolean approve(Long organizationId, Long orderId);
 }

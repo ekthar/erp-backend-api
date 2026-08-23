@@ -58,12 +58,10 @@ public class RegisterService {
 
     @Transactional(readOnly = true)
     public RegisterResponse getRegisterById(Long id, Long storeId) {
-        // 1. Verify store belongs to organization
         Long organizationId =  CurrentUserContext.getCurrentOrganizationId().orElse(null);
         storeRepository.findByIdAndOrganizationId(storeId, organizationId)
                 .orElseThrow(() -> new IllegalArgumentException("Invalid store or access denied."));
 
-        // 2. Fetch register bound to verified store
         return registerRepository.findByIdAndStoreId(id, storeId)
                 .map(this::mapToResponse)
                 .orElseThrow(() -> new IllegalArgumentException("Register not found with ID: " + id));

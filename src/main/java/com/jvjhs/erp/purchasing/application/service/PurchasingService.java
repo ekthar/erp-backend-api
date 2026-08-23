@@ -3,8 +3,9 @@ package com.jvjhs.erp.purchasing.application.service;
 import com.jvjhs.erp.inventory.application.dto.InventoryDto;
 import com.jvjhs.erp.inventory.application.service.InventoryMovementService;
 import com.jvjhs.erp.purchasing.application.dto.PurchasingDto;
-import com.jvjhs.erp.purchasing.domain.model.PurchasingModels.Line;
-import com.jvjhs.erp.purchasing.domain.model.PurchasingModels.Order;
+import com.jvjhs.erp.purchasing.domain.exception.PurchasingExceptions;
+import com.jvjhs.erp.purchasing.domain.model.PurchaseOrder;
+import com.jvjhs.erp.purchasing.domain.model.PurchaseOrderLine;
 import com.jvjhs.erp.purchasing.domain.repository.PurchasingRepository;
 import com.jvjhs.erp.purchasing.domain.repository.PurchasingWorkflowRepository;
 import com.jvjhs.erp.shared.infrastructure.audit.AuditLogWriter;
@@ -45,7 +46,7 @@ public class PurchasingService {
         validateOrderReferences(organizationId, request);
 
         var lines = request.lines().stream()
-                .map(line -> new Line(
+                .map(line -> new PurchaseOrderLine(
                         null,
                         null,
                         line.productId(),
@@ -59,7 +60,7 @@ public class PurchasingService {
                 organizationId,
                 request.storeId(),
                 financialYear(request.orderDate()));
-        Order saved = repository.create(new Order(
+        PurchaseOrder saved = repository.create(new PurchaseOrder(
                 null,
                 organizationId,
                 request.storeId(),
@@ -86,16 +87,16 @@ public class PurchasingService {
     @Transactional
     public PurchasingDto.OrderResponse approve(Long orderId) {
         Long organizationId = organizationId();
-        Order current = repository.find(organizationId, orderId)
-                .orElseThrow(() -> new IllegalArgumentException("Purchase order not found: " + orderId));
+        PurchaseOrder current = repository.find(organizationId, orderId)
+                .orElseThrow(() -> new PurchasingExceptions.OrderNotFound(orderId));
         if (!"DRAFT".equals(current.status())) {
-            throw new IllegalStateException("Only draft purchase orders can be approved");
+            throw new PurchasingExceptions.InvalidOrderState("Only draft purchase orders can be approved");
         }
         if (!repository.approve(organizationId, orderId)) {
-            throw new IllegalStateException("Purchase order approval failed because it was changed concurrently");
+            throw new PurchasingExceptions.VersionConflict(orderId);
         }
 
-        Order approved = repository.find(organizationId, orderId)
+        PurchaseOrder approved = repository.find(organizationId, orderId)
                 .orElseThrow(() -> new IllegalStateException("Approved purchase order could not be reloaded"));
         auditLogWriter.write(
                 organizationId,
@@ -121,8 +122,8 @@ public class PurchasingService {
     private Long receive(Long orderId, PurchasingDto.ReceiveRequest request, boolean authorizedOverage) {
         Long organizationId = organizationId();
         Long actorId = CurrentUserContext.getCurrentUserId().orElse(null);
-        Order order = workflowRepository.lockOrder(organizationId, orderId)
-                .orElseThrow(() -> new IllegalArgumentException("Purchase order not found: " + orderId));
+        PurchaseOrder order = workflowRepository.lockOrder(organizationId, orderId)
+                .orElseThrow(() -> new PurchasingExceptions.OrderNotFound(orderId));
         requireApproved(order);
 
         ensureUniqueReceiptLines(request);
@@ -132,18 +133,17 @@ public class PurchasingService {
                     .filter(line -> line.productId().equals(received.productId())
                             && line.productUnitId().equals(received.productUnitId()))
                     .findFirst()
-                    .orElseThrow(() -> new IllegalArgumentException(
+                    .orElseThrow(() -> new PurchasingExceptions.ValidationFailed(
                             "Receipt line is not present on the purchase order: " + received.productId()));
             if (received.quantity().compareTo(ordered.orderedQty().subtract(ordered.receivedQty())) > 0) {
                 overage = true;
             }
         }
         if (overage && !authorizedOverage) {
-            throw new IllegalStateException(
-                    "Receipt quantity exceeds the outstanding purchase-order quantity and requires purchasing:over-receipt approval");
+            throw new PurchasingExceptions.OverReceiptNotAuthorized();
         }
         if (overage && (request.overReceiptReason() == null || request.overReceiptReason().isBlank())) {
-            throw new IllegalArgumentException("An over-receipt reason is required");
+            throw new PurchasingExceptions.ValidationFailed("An over-receipt reason is required");
         }
 
         Long receiptId = workflowRepository.createReceipt(
@@ -167,28 +167,28 @@ public class PurchasingService {
     @Transactional
     public Long invoice(Long orderId, Long receiptId, PurchasingDto.InvoiceRequest request) {
         Long organizationId = organizationId();
-        Order order = workflowRepository.lockOrder(organizationId, orderId)
-                .orElseThrow(() -> new IllegalArgumentException("Purchase order not found: " + orderId));
+        PurchaseOrder order = workflowRepository.lockOrder(organizationId, orderId)
+                .orElseThrow(() -> new PurchasingExceptions.OrderNotFound(orderId));
         requireApproved(order);
         if (!order.supplierId().equals(request.supplierId())) {
-            throw new IllegalArgumentException("Invoice supplier does not match the purchase order supplier");
+            throw new PurchasingExceptions.ValidationFailed("Invoice supplier does not match the purchase order supplier");
         }
         if (request.lines().stream().anyMatch(line -> line.goodsReceiptLineId() == null)) {
-            throw new IllegalArgumentException("Every purchase invoice line must reference a goods-receipt line");
+            throw new PurchasingExceptions.ValidationFailed("Every purchase invoice line must reference a goods-receipt line");
         }
         ensureUniqueInvoiceLines(request);
         if (workflowRepository.invoiceNumberExists(organizationId, request.supplierId(), request.invoiceNo().trim())) {
-            throw new IllegalArgumentException("Supplier invoice number already exists for this organization and supplier");
+            throw new PurchasingExceptions.InvoiceNumberExists(request.invoiceNo().trim());
         }
         if (!workflowRepository.receiptBelongsToOrder(
                 organizationId,
                 receiptId,
                 orderId,
                 request.supplierId())) {
-            throw new IllegalArgumentException("Goods receipt does not belong to this purchase order and supplier");
+            throw new PurchasingExceptions.ValidationFailed("Goods receipt does not belong to this purchase order and supplier");
         }
         if (!workflowRepository.receiptCoversInvoiceLines(organizationId, receiptId, request)) {
-            throw new IllegalArgumentException("Purchase invoice lines do not match the actual goods receipt quantities or costs");
+            throw new PurchasingExceptions.ValidationFailed("Purchase invoice lines do not match the actual goods receipt quantities or costs");
         }
 
         BigDecimal subtotal = request.lines().stream()
@@ -260,10 +260,10 @@ public class PurchasingService {
         Long organizationId = organizationId();
         ensureUniqueReturnLines(request);
         if (workflowRepository.findReceipt(organizationId, request.goodsReceiptId()).isEmpty()) {
-            throw new IllegalArgumentException("Goods receipt not found: " + request.goodsReceiptId());
+            throw new PurchasingExceptions.ReceiptNotFound(request.goodsReceiptId());
         }
         if (!workflowRepository.receiptCoversReturnLines(organizationId, request.goodsReceiptId(), request)) {
-            throw new IllegalArgumentException("Purchase return lines do not match the recorded goods receipt");
+            throw new PurchasingExceptions.ValidationFailed("Purchase return lines do not match the recorded goods receipt");
         }
         Long storeId = workflowRepository.findReceiptStore(organizationId, request.goodsReceiptId())
                 .orElseThrow(() -> new IllegalArgumentException("Goods receipt store not found: " + request.goodsReceiptId()));
@@ -313,7 +313,7 @@ public class PurchasingService {
     public PurchasingDto.OrderResponse get(Long id) {
         return repository.find(organizationId(), id)
                 .map(this::map)
-                .orElseThrow(() -> new IllegalArgumentException("Purchase order not found: " + id));
+                .orElseThrow(() -> new PurchasingExceptions.OrderNotFound(id));
     }
 
     private void ensureUniqueReceiptLines(PurchasingDto.ReceiveRequest request) {
@@ -322,7 +322,7 @@ public class PurchasingService {
                 .distinct()
                 .count();
         if (distinctLines != request.lines().size()) {
-            throw new IllegalArgumentException("Receipt cannot contain duplicate product and unit lines");
+            throw new PurchasingExceptions.DuplicateLines("Receipt cannot contain duplicate product and unit lines");
         }
     }
 
@@ -332,7 +332,7 @@ public class PurchasingService {
                 .distinct()
                 .count();
         if (distinctLines != request.lines().size()) {
-            throw new IllegalArgumentException("Purchase invoice cannot contain duplicate goods-receipt lines");
+            throw new PurchasingExceptions.DuplicateLines("Purchase invoice cannot contain duplicate goods-receipt lines");
         }
     }
 
@@ -342,33 +342,33 @@ public class PurchasingService {
                 .distinct()
                 .count();
         if (distinctLines != request.lines().size()) {
-            throw new IllegalArgumentException("Purchase return cannot contain duplicate goods-receipt lines");
+            throw new PurchasingExceptions.DuplicateLines("Purchase return cannot contain duplicate goods-receipt lines");
         }
     }
 
     private void validateOrderReferences(Long organizationId, PurchasingDto.CreateOrderRequest request) {
         if (!repository.storeBelongsToOrganization(organizationId, request.storeId())) {
-            throw new IllegalArgumentException("Store is outside the organization");
+            throw new PurchasingExceptions.ReferenceViolation("Store is outside the organization");
         }
         if (!repository.supplierBelongsToOrganization(organizationId, request.supplierId())) {
-            throw new IllegalArgumentException("Supplier is outside the organization");
+            throw new PurchasingExceptions.ReferenceViolation("Supplier is outside the organization");
         }
         if (!repository.warehouseBelongsToStore(organizationId, request.storeId(), request.warehouseId())) {
-            throw new IllegalArgumentException("Warehouse is outside the selected store or organization");
+            throw new PurchasingExceptions.ReferenceViolation("Warehouse is outside the selected store or organization");
         }
         for (var line : request.lines()) {
             if (!repository.productBelongsToOrganization(organizationId, line.productId())) {
-                throw new IllegalArgumentException("Product is outside the organization: " + line.productId());
+                throw new PurchasingExceptions.ReferenceViolation("Product is outside the organization: " + line.productId());
             }
             if (!repository.productUnitBelongsToProduct(organizationId, line.productId(), line.productUnitId())) {
-                throw new IllegalArgumentException("Product unit does not belong to the product and organization: " + line.productUnitId());
+                throw new PurchasingExceptions.ReferenceViolation("Product unit does not belong to the product and organization: " + line.productUnitId());
             }
         }
     }
 
-    private void requireApproved(Order order) {
+    private void requireApproved(PurchaseOrder order) {
         if (!"APPROVED".equals(order.status())) {
-            throw new IllegalStateException("Purchase order must be approved before this operation");
+            throw new PurchasingExceptions.InvalidOrderState("Purchase order must be approved before this operation");
         }
     }
 
@@ -376,7 +376,7 @@ public class PurchasingService {
         return value == null ? BigDecimal.ZERO : value;
     }
 
-    private PurchasingDto.OrderResponse map(Order order) {
+    private PurchasingDto.OrderResponse map(PurchaseOrder order) {
         return new PurchasingDto.OrderResponse(
                 order.id(),
                 order.storeId(),

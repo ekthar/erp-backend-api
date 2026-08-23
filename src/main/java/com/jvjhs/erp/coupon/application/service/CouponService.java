@@ -34,9 +34,6 @@ public class CouponService {
     private final AuditLogWriter auditLogWriter;
     private final PromotionRepository promotionRepository;
 
-    /**
-     * Compatibility constructor retained for unit callers that do not exercise linked promotions.
-     */
     public CouponService(
             CouponRepository repository,
             SaleRepository saleRepository,

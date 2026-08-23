@@ -1,4 +1,4 @@
-package com.jvjhs.erp.common.util;
+package com.jvjhs.erp.shared.infrastructure.util;
 
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.util.StringUtils;
@@ -6,7 +6,6 @@ import org.springframework.util.StringUtils;
 public final class NetworkUtils {
 
     private NetworkUtils() {
-        // Prevent instantiation of utility class
     }
 
     public static String extractClientIp(HttpServletRequest request) {
@@ -25,7 +24,6 @@ public final class NetworkUtils {
         for (String header : headerNames) {
             String ip = request.getHeader(header);
             if (StringUtils.hasText(ip) && !"unknown".equalsIgnoreCase(ip)) {
-                // If forwarded through multiple proxies, take the first IP
                 return ip.split(",")[0].trim();
             }
         }

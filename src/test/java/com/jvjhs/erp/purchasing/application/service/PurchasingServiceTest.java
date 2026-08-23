@@ -2,8 +2,9 @@ package com.jvjhs.erp.purchasing.application.service;
 
 import com.jvjhs.erp.inventory.application.service.InventoryMovementService;
 import com.jvjhs.erp.purchasing.application.dto.PurchasingDto;
-import com.jvjhs.erp.purchasing.domain.model.PurchasingModels.Line;
-import com.jvjhs.erp.purchasing.domain.model.PurchasingModels.Order;
+import com.jvjhs.erp.purchasing.domain.exception.PurchasingExceptions;
+import com.jvjhs.erp.purchasing.domain.model.PurchaseOrder;
+import com.jvjhs.erp.purchasing.domain.model.PurchaseOrderLine;
 import com.jvjhs.erp.purchasing.domain.repository.PurchasingRepository;
 import com.jvjhs.erp.purchasing.domain.repository.PurchasingWorkflowRepository;
 import com.jvjhs.erp.shared.infrastructure.audit.AuditLogWriter;
@@ -66,7 +67,7 @@ class PurchasingServiceTest {
         when(repository.storeBelongsToOrganization(42L, 1L)).thenReturn(false);
 
         assertThatThrownBy(() -> service.create(createRequest()))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(PurchasingExceptions.ReferenceViolation.class)
                 .hasMessageContaining("Store");
         verifyNoInteractions(workflow, payable);
     }
@@ -75,12 +76,12 @@ class PurchasingServiceTest {
     void createsPurchaseOrderAsDraft() {
         stubValidReferences();
         when(repository.nextOrderNumber(eq(42L), eq(1L), anyString())).thenReturn("PO-2026-000001");
-        when(repository.create(any(Order.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(repository.create(any(PurchaseOrder.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         PurchasingDto.OrderResponse response = service.create(createRequest());
 
         assertThat(response.status()).isEqualTo("DRAFT");
-        ArgumentCaptor<Order> orderCaptor = ArgumentCaptor.forClass(Order.class);
+        ArgumentCaptor<PurchaseOrder> orderCaptor = ArgumentCaptor.forClass(PurchaseOrder.class);
         verify(repository).create(orderCaptor.capture());
         assertThat(orderCaptor.getValue().status()).isEqualTo("DRAFT");
     }
@@ -89,7 +90,7 @@ class PurchasingServiceTest {
     void allocatesFinancialYearNumberBeforeCreatingOrder() {
         stubValidReferences();
         when(repository.nextOrderNumber(eq(42L), eq(1L), anyString())).thenReturn("PO-2026-000001");
-        when(repository.create(any(Order.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(repository.create(any(PurchaseOrder.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         service.create(new PurchasingDto.CreateOrderRequest(
                 1L,
@@ -104,8 +105,8 @@ class PurchasingServiceTest {
 
     @Test
     void approvesDraftExactlyOnceAndAuditsTheTransition() {
-        Order draft = order("DRAFT", 0L);
-        Order approved = order("APPROVED", 1L);
+        PurchaseOrder draft = order("DRAFT", 0L);
+        PurchaseOrder approved = order("APPROVED", 1L);
         when(repository.find(42L, 10L)).thenReturn(Optional.of(draft), Optional.of(approved));
         when(repository.approve(42L, 10L)).thenReturn(true);
 
@@ -121,7 +122,7 @@ class PurchasingServiceTest {
         when(repository.find(42L, 10L)).thenReturn(Optional.of(order("APPROVED", 1L)));
 
         assertThatThrownBy(() -> service.approve(10L))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(PurchasingExceptions.InvalidOrderState.class)
                 .hasMessageContaining("Only draft");
     }
 
@@ -135,7 +136,7 @@ class PurchasingServiceTest {
                         new PurchasingDto.ReceiptLine(4L, 5L, null, BigDecimal.ONE, BigDecimal.TEN, null)));
 
         assertThatThrownBy(() -> service.receive(10L, request))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(PurchasingExceptions.DuplicateLines.class)
                 .hasMessageContaining("duplicate product and unit");
         verifyNoInteractions(inventory, payable);
     }
@@ -161,7 +162,7 @@ class PurchasingServiceTest {
                 List.of(line, line));
 
         assertThatThrownBy(() -> service.invoice(10L, 30L, request))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(PurchasingExceptions.DuplicateLines.class)
                 .hasMessageContaining("duplicate goods-receipt lines");
         verifyNoInteractions(inventory, payable);
     }
@@ -174,7 +175,7 @@ class PurchasingServiceTest {
                 30L, 2L, List.of(line, line));
 
         assertThatThrownBy(() -> service.returnGoods(request))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(PurchasingExceptions.DuplicateLines.class)
                 .hasMessageContaining("duplicate goods-receipt lines");
         verifyNoInteractions(inventory, payable);
     }
@@ -187,7 +188,7 @@ class PurchasingServiceTest {
                 List.of(new PurchasingDto.ReceiptLine(4L, 5L, null, BigDecimal.ONE, BigDecimal.TEN, null)));
 
         assertThatThrownBy(() -> service.receive(10L, request))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(PurchasingExceptions.InvalidOrderState.class)
                 .hasMessageContaining("must be approved");
         verifyNoInteractions(inventory, payable);
     }
@@ -210,8 +211,8 @@ class PurchasingServiceTest {
                 List.of(new PurchasingDto.OrderLine(4L, 5L, BigDecimal.ONE, BigDecimal.TEN)));
     }
 
-    private Order order(String status, long version) {
-        return new Order(
+    private PurchaseOrder order(String status, long version) {
+        return new PurchaseOrder(
                 10L,
                 42L,
                 1L,
@@ -222,6 +223,6 @@ class PurchasingServiceTest {
                 version,
                 LocalDate.of(2026, 4, 1),
                 null,
-                List.of(new Line(20L, 10L, 4L, 5L, BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.TEN)));
+                List.of(new PurchaseOrderLine(20L, 10L, 4L, 5L, BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.TEN)));
     }
 }

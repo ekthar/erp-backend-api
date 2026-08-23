@@ -1,7 +1,7 @@
 package com.jvjhs.erp.purchasing.infrastructure.persistence.jooq;
 
-import com.jvjhs.erp.purchasing.domain.model.PurchasingModels.Line;
-import com.jvjhs.erp.purchasing.domain.model.PurchasingModels.Order;
+import com.jvjhs.erp.purchasing.domain.model.PurchaseOrder;
+import com.jvjhs.erp.purchasing.domain.model.PurchaseOrderLine;
 import com.jvjhs.erp.purchasing.domain.repository.PurchasingRepository;
 import org.jooq.DSLContext;
 import org.jooq.Record;
@@ -114,7 +114,7 @@ public class JooqPurchasingRepository implements PurchasingRepository {
 
     @Override
     @Transactional
-    public Order create(Order order) {
+    public PurchaseOrder create(PurchaseOrder order) {
         Record inserted = dsl.insertInto(PURCHASE_ORDERS)
                 .set(field("organization_id", Long.class), order.organizationId())
                 .set(field("store_id", Long.class), order.storeId())
@@ -132,7 +132,7 @@ public class JooqPurchasingRepository implements PurchasingRepository {
         }
 
         Long orderId = inserted.get(field("id", Long.class));
-        for (Line line : order.lines()) {
+        for (PurchaseOrderLine line : order.lines()) {
             dsl.insertInto(PURCHASE_ORDER_LINES)
                     .set(field("purchase_order_id", Long.class), orderId)
                     .set(field("product_id", Long.class), line.productId())
@@ -159,17 +159,17 @@ public class JooqPurchasingRepository implements PurchasingRepository {
     }
 
     @Override
-    public Optional<Order> find(Long organizationId, Long orderId) {
+    public Optional<PurchaseOrder> find(Long organizationId, Long orderId) {
         return dsl.select()
                 .from(PURCHASE_ORDERS)
                 .where(field("purchase_orders.organization_id", Long.class).eq(organizationId))
                 .and(field("purchase_orders.id", Long.class).eq(orderId))
                 .fetchOptional(record -> {
                     Long id = record.get(field("purchase_orders.id", Long.class));
-                    List<Line> lines = dsl.select()
+                    List<PurchaseOrderLine> lines = dsl.select()
                             .from(PURCHASE_ORDER_LINES)
                             .where(field("purchase_order_id", Long.class).eq(id))
-                            .fetch(line -> new Line(
+                            .fetch(line -> new PurchaseOrderLine(
                                     line.get(field("id", Long.class)),
                                     id,
                                     line.get(field("product_id", Long.class)),
@@ -177,7 +177,7 @@ public class JooqPurchasingRepository implements PurchasingRepository {
                                     line.get(field("ordered_qty", BigDecimal.class)),
                                     line.get(field("received_qty", BigDecimal.class)),
                                     line.get(field("unit_cost", BigDecimal.class))));
-                    return new Order(
+                    return new PurchaseOrder(
                             id,
                             organizationId,
                             record.get(field("purchase_orders.store_id", Long.class)),

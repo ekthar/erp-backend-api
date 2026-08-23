@@ -1,0 +1,109 @@
+package com.jvjhs.erp.tax.infrastructure.persistence.jooq;
+
+import com.jvjhs.erp.tax.domain.model.TaxRate;
+import com.jvjhs.erp.tax.domain.repository.TaxRateRepository;
+import org.jooq.DSLContext;
+import org.jooq.Record;
+import org.springframework.stereotype.Repository;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Optional;
+
+import static org.jooq.impl.DSL.field;
+import static org.jooq.impl.DSL.table;
+
+@Repository
+public class JooqTaxRateRepository implements TaxRateRepository {
+
+    private final DSLContext dsl;
+
+    public JooqTaxRateRepository(DSLContext dsl) {
+        this.dsl = dsl;
+    }
+
+    @Override
+    public TaxRate create(Long categoryId, String component, BigDecimal rate, LocalDate validFrom, LocalDate validTo) {
+        Record record = dsl.insertInto(table("tax_rates"))
+                .set(field("tax_category_id", Long.class), categoryId)
+                .set(field("component", String.class), component)
+                .set(field("rate", BigDecimal.class), rate.setScale(4))
+                .set(field("valid_from", LocalDate.class), validFrom)
+                .set(field("valid_to", LocalDate.class), validTo)
+                .set(field("version", Long.class), 0L)
+                .returning(field("id", Long.class))
+                .fetchOne();
+        if (record == null) {
+            throw new IllegalStateException("Tax rate was not created");
+        }
+        return findById(record.get(field("id", Long.class))).orElseThrow();
+    }
+
+    @Override
+    public Optional<TaxRate> findById(Long id) {
+        return dsl.select()
+                .from(table("tax_rates"))
+                .where(field("id", Long.class).eq(id))
+                .fetchOptional(this::map);
+    }
+
+    @Override
+    public List<TaxRate> findByCategoryId(Long organizationId, Long categoryId) {
+        return dsl.select()
+                .from(table("tax_rates"))
+                .join(table("tax_categories"))
+                .on(field("tax_rates.tax_category_id", Long.class)
+                        .eq(field("tax_categories.id", Long.class)))
+                .where(field("tax_categories.organization_id", Long.class).eq(organizationId))
+                .and(field("tax_categories.id", Long.class).eq(categoryId))
+                .orderBy(field("tax_rates.id", Long.class).desc())
+                .fetch(this::mapJoined);
+    }
+
+    @Override
+    public List<TaxRate> findAll(Long organizationId) {
+        return dsl.select()
+                .from(table("tax_rates"))
+                .join(table("tax_categories"))
+                .on(field("tax_rates.tax_category_id", Long.class)
+                        .eq(field("tax_categories.id", Long.class)))
+                .where(field("tax_categories.organization_id", Long.class).eq(organizationId))
+                .orderBy(field("tax_rates.id", Long.class).desc())
+                .fetch(this::mapJoined);
+    }
+
+    @Override
+    public boolean overlaps(Long categoryId, String component, LocalDate validFrom, LocalDate validTo) {
+        LocalDate exclusiveEnd = validTo == null ? LocalDate.MAX : validTo;
+        return dsl.fetchExists(dsl.selectOne()
+                .from(table("tax_rates"))
+                .where(field("tax_category_id", Long.class).eq(categoryId))
+                .and(field("component", String.class).eq(component))
+                .and(field("valid_from", LocalDate.class).lt(exclusiveEnd))
+                .and(field("valid_to", LocalDate.class).isNull()
+                        .or(field("valid_to", LocalDate.class).gt(validFrom))));
+    }
+
+    private TaxRate map(Record record) {
+        return new TaxRate(
+                record.get(field("id", Long.class)),
+                record.get(field("tax_category_id", Long.class)),
+                record.get(field("component", String.class)),
+                record.get(field("rate", BigDecimal.class)),
+                record.get(field("valid_from", LocalDate.class)),
+                record.get(field("valid_to", LocalDate.class)),
+                record.get(field("version", Long.class)));
+    }
+
+    private TaxRate mapJoined(Record record) {
+        return new TaxRate(
+                record.get(field("tax_rates.id", Long.class)),
+                record.get(field("tax_rates.tax_category_id", Long.class)),
+                record.get(field("tax_rates.component", String.class)),
+                record.get(field("tax_rates.rate", BigDecimal.class)),
+                record.get(field("tax_rates.valid_from", LocalDate.class)),
+                record.get(field("tax_rates.valid_to", LocalDate.class)),
+                record.get(field("tax_rates.version", Long.class)));
+    }
+}
