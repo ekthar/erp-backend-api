@@ -1,10 +1,9 @@
 package com.jvjhs.erp.tax.application.service;
 
 import com.jvjhs.erp.tax.application.dto.TaxDto;
-import com.jvjhs.erp.shared.infrastructure.exception.MissingOrganizationContextException;
-import com.jvjhs.erp.shared.infrastructure.security.CurrentUserContext;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
@@ -12,19 +11,100 @@ import java.util.List;
 
 @Service
 public class TaxService {
+
+    private static final BigDecimal ONE_HUNDRED = new BigDecimal("100");
+    private static final BigDecimal TWO_HUNDRED = new BigDecimal("200");
+
     @Transactional(readOnly = true)
     public TaxDto.CalculateResponse calculate(TaxDto.CalculateRequest request) {
-        if (request.registrationState().isBlank() || request.placeOfSupplyState().isBlank()) throw new IllegalArgumentException("Registration and place-of-supply states are required");
-        List<TaxDto.LineResult> out = new ArrayList<>(); BigDecimal taxable = z(), cgst = z(), sgst = z(), igst = z(), cess = z();
-        boolean intra = request.registrationState().trim().equalsIgnoreCase(request.placeOfSupplyState().trim());
+        validateStates(request);
+
+        List<TaxDto.LineResult> lineResults = new ArrayList<>();
+        BigDecimal taxableAmount = zero();
+        BigDecimal cgst = zero();
+        BigDecimal sgst = zero();
+        BigDecimal igst = zero();
+        BigDecimal cess = zero();
+        boolean intraState = request.registrationState().trim()
+                .equalsIgnoreCase(request.placeOfSupplyState().trim());
+
         for (TaxDto.Line line : request.lines()) {
-            BigDecimal rate = line.gstRate().setScale(4, RoundingMode.UNNECESSARY), cRate = line.cessRate() == null ? z() : line.cessRate().setScale(4, RoundingMode.UNNECESSARY);
-            BigDecimal base = line.taxableAmount(); if (request.taxInclusive()) base = base.divide(BigDecimal.ONE.add(rate.divide(new BigDecimal("100"), 8, RoundingMode.HALF_UP)).add(cRate.divide(new BigDecimal("100"), 8, RoundingMode.HALF_UP)), 2, RoundingMode.HALF_UP);
-            BigDecimal c = intra ? money(base.multiply(rate).divide(new BigDecimal("200"), 8, RoundingMode.HALF_UP)) : z(); BigDecimal s = intra ? c : z(); BigDecimal i = intra ? z() : money(base.multiply(rate).divide(new BigDecimal("100"), 8, RoundingMode.HALF_UP)); BigDecimal ce = money(base.multiply(cRate).divide(new BigDecimal("100"), 8, RoundingMode.HALF_UP));
-            out.add(new TaxDto.LineResult(line.productId(), line.hsnSac(), line.categoryCode(), money(base), intra ? rate.divide(new BigDecimal("2"), 4, RoundingMode.HALF_UP) : z(), c, intra ? rate.divide(new BigDecimal("2"), 4, RoundingMode.HALF_UP) : z(), s, intra ? z() : rate, i, cRate, ce)); taxable = taxable.add(base); cgst = cgst.add(c); sgst = sgst.add(s); igst = igst.add(i); cess = cess.add(ce);
+            BigDecimal gstRate = line.gstRate().setScale(4, RoundingMode.UNNECESSARY);
+            BigDecimal cessRate = line.cessRate() == null
+                    ? zero()
+                    : line.cessRate().setScale(4, RoundingMode.UNNECESSARY);
+            BigDecimal lineTaxableAmount = taxableAmount(line, request.taxInclusive(), gstRate, cessRate);
+
+            BigDecimal lineCgst = intraState
+                    ? money(lineTaxableAmount.multiply(gstRate)
+                    .divide(TWO_HUNDRED, 8, RoundingMode.HALF_UP))
+                    : zero();
+            BigDecimal lineSgst = intraState ? lineCgst : zero();
+            BigDecimal lineIgst = intraState
+                    ? zero()
+                    : money(lineTaxableAmount.multiply(gstRate)
+                    .divide(ONE_HUNDRED, 8, RoundingMode.HALF_UP));
+            BigDecimal lineCess = money(lineTaxableAmount.multiply(cessRate)
+                    .divide(ONE_HUNDRED, 8, RoundingMode.HALF_UP));
+            BigDecimal halfRate = gstRate.divide(BigDecimal.valueOf(2), 4, RoundingMode.HALF_UP);
+
+            lineResults.add(new TaxDto.LineResult(
+                    line.productId(),
+                    line.hsnSac(),
+                    line.categoryCode(),
+                    money(lineTaxableAmount),
+                    intraState ? halfRate : zero(),
+                    lineCgst,
+                    intraState ? halfRate : zero(),
+                    lineSgst,
+                    intraState ? zero() : gstRate,
+                    lineIgst,
+                    cessRate,
+                    lineCess));
+
+            taxableAmount = taxableAmount.add(lineTaxableAmount);
+            cgst = cgst.add(lineCgst);
+            sgst = sgst.add(lineSgst);
+            igst = igst.add(lineIgst);
+            cess = cess.add(lineCess);
         }
-        return new TaxDto.CalculateResponse(money(taxable), money(cgst), money(sgst), money(igst), money(cess), money(cgst.add(sgst).add(igst).add(cess)), out);
+
+        BigDecimal totalTax = cgst.add(sgst).add(igst).add(cess);
+        return new TaxDto.CalculateResponse(
+                money(taxableAmount),
+                money(cgst),
+                money(sgst),
+                money(igst),
+                money(cess),
+                money(totalTax),
+                lineResults);
     }
-    private BigDecimal money(BigDecimal v) { return v.setScale(2, RoundingMode.HALF_UP); }
-    private BigDecimal z() { return BigDecimal.ZERO.setScale(2); }
+
+    private void validateStates(TaxDto.CalculateRequest request) {
+        if (request.registrationState().isBlank() || request.placeOfSupplyState().isBlank()) {
+            throw new IllegalArgumentException("Registration and place-of-supply states are required");
+        }
+    }
+
+    private BigDecimal taxableAmount(
+            TaxDto.Line line,
+            boolean taxInclusive,
+            BigDecimal gstRate,
+            BigDecimal cessRate) {
+        if (!taxInclusive) {
+            return line.taxableAmount();
+        }
+        BigDecimal gstFraction = gstRate.divide(ONE_HUNDRED, 8, RoundingMode.HALF_UP);
+        BigDecimal cessFraction = cessRate.divide(ONE_HUNDRED, 8, RoundingMode.HALF_UP);
+        return line.taxableAmount()
+                .divide(BigDecimal.ONE.add(gstFraction).add(cessFraction), 2, RoundingMode.HALF_UP);
+    }
+
+    private BigDecimal money(BigDecimal value) {
+        return value.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private BigDecimal zero() {
+        return BigDecimal.ZERO.setScale(2);
+    }
 }

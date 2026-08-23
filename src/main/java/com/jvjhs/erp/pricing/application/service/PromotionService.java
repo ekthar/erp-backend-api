@@ -21,27 +21,330 @@ import java.util.Locale;
 
 @Service
 public class PromotionService {
-    private final PromotionRepository repository; private final AuditLogWriter auditLogWriter;
-    public PromotionService(PromotionRepository repository, AuditLogWriter auditLogWriter) { this.repository = repository; this.auditLogWriter = auditLogWriter; }
-    @Transactional public PromotionDto.PromotionResponse create(PromotionDto.CreatePromotionRequest r) {
-        Long org = org(); validate(r.priority(), r.validFrom(), r.validTo(), r.stackingMode(), r.usageLimit(), r.rules(), r.rewards()); String code = upper(r.code());
-        if (repository.codeExists(org, code, null)) throw new PricingExceptions.Conflict("Promotion code already exists: " + code);
-        Promotion saved = repository.create(model(null, org, code, r.name().trim(), r.promotionType(), r.priority(), r.validFrom(), r.validTo(), r.exclusive(), r.stackingMode(), r.usageLimit(), true, 0L, r.rules(), r.rewards())); auditLogWriter.write(org, user(), "PROMOTION", saved.id(), "CREATE", null, saved.toString()); return response(saved);
+
+    private static final List<String> SUPPORTED_RULE_TYPES = List.of(
+            "PRODUCT", "QUANTITY", "MIN_CART", "CATEGORY", "BRAND");
+    private static final List<String> SUPPORTED_REWARD_TYPES = List.of(
+            "PERCENTAGE", "FIXED", "FIXED_AMOUNT", "BOGO");
+    private static final List<String> SUPPORTED_STACKING_MODES = List.of(
+            "BEST_ONLY", "STACK", "CONFIGURABLE");
+
+    private final PromotionRepository repository;
+    private final AuditLogWriter auditLogWriter;
+
+    public PromotionService(PromotionRepository repository, AuditLogWriter auditLogWriter) {
+        this.repository = repository;
+        this.auditLogWriter = auditLogWriter;
     }
-    @Transactional(readOnly = true) public PromotionDto.PromotionResponse get(Long id) { return response(load(id)); }
-    @Transactional(readOnly = true) public PageResponse<PromotionDto.PromotionResponse> list(int page, int size) { if (page < 0 || size < 1 || size > 100) throw new IllegalArgumentException("Page must be >= 0 and size must be between 1 and 100"); Long org = org(); return PageResponse.of(repository.findAll(org, size, page * size).stream().map(this::response).toList(), page, size, repository.count(org)); }
-    @Transactional public PromotionDto.PromotionResponse update(Long id, PromotionDto.UpdatePromotionRequest r) {
-        Long org = org(); Promotion old = load(id); validate(r.priority(), r.validFrom(), r.validTo(), r.stackingMode(), r.usageLimit(), r.rules(), r.rewards()); Promotion changed = model(id, org, old.code(), r.name().trim(), old.promotionType(), r.priority(), r.validFrom(), r.validTo(), r.exclusive(), r.stackingMode(), r.usageLimit(), r.active(), old.version(), r.rules(), r.rewards()); Promotion saved = repository.update(changed, r.expectedVersion()).orElseThrow(() -> new PricingExceptions.VersionConflict(id)); auditLogWriter.write(org, user(), "PROMOTION", id, "UPDATE", old.toString(), saved.toString()); return response(saved);
+
+    @Transactional
+    public PromotionDto.PromotionResponse create(PromotionDto.CreatePromotionRequest request) {
+        Long organizationId = organizationId();
+        validatePromotion(
+                request.priority(),
+                request.validFrom(),
+                request.validTo(),
+                request.stackingMode(),
+                request.usageLimit(),
+                request.rules(),
+                request.rewards());
+
+        String code = uppercase(request.code());
+        if (repository.codeExists(organizationId, code, null)) {
+            throw new PricingExceptions.Conflict("Promotion code already exists: " + code);
+        }
+
+        Promotion saved = repository.create(toModel(
+                null,
+                organizationId,
+                code,
+                request.name(),
+                request.promotionType(),
+                request.priority(),
+                request.validFrom(),
+                request.validTo(),
+                request.exclusive(),
+                request.stackingMode(),
+                request.usageLimit(),
+                true,
+                0L,
+                request.rules(),
+                request.rewards()));
+        auditLogWriter.write(
+                organizationId,
+                currentUserId(),
+                "PROMOTION",
+                saved.id(),
+                "CREATE",
+                null,
+                saved.toString());
+        return toResponse(saved);
     }
-    private Promotion model(Long id, Long org, String code, String name, String type, Integer priority, OffsetDateTime from, OffsetDateTime to, boolean exclusive, String stacking, Long limit, boolean active, Long version, List<PromotionDto.RuleRequest> rr, List<PromotionDto.RewardRequest> rs) { return new Promotion(id, org, code, name, upper(type), priority, from, to, exclusive, active, upper(stacking), limit, 0L, version, rr == null ? List.of() : rr.stream().map(r -> new Rule(null, id, upper(r.ruleType()), r.productId(), r.categoryId(), r.brandId(), qty(r.minQty()), moneyNullable(r.minAmount()), r.ruleJson())).toList(), rs == null ? List.of() : rs.stream().map(r -> new Reward(null, id, upper(r.rewardType()), r.productId(), percentNullable(r.discountPercent()), moneyNullable(r.discountAmount()), qtyNullable(r.freeQty()), r.rewardJson())).toList()); }
-    private void validate(Integer priority, OffsetDateTime from, OffsetDateTime to, String stacking, Long limit, List<PromotionDto.RuleRequest> rules, List<PromotionDto.RewardRequest> rewards) { if (priority < 0 || !to.isAfter(from)) throw new PricingExceptions.Conflict("Invalid promotion priority or validity window"); if (!List.of("BEST_ONLY", "STACK", "CONFIGURABLE").contains(upper(stacking))) throw new PricingExceptions.Conflict("Unsupported stacking mode"); if (limit != null && limit < 1) throw new PricingExceptions.Conflict("usageLimit must be positive"); if (rules != null) for (var rule : rules) { String type = upper(rule.ruleType()); if (!List.of("PRODUCT", "QUANTITY", "MIN_CART", "CATEGORY", "BRAND").contains(type)) throw new PricingExceptions.Conflict("Unsupported promotion rule type: " + type); if ("PRODUCT".equals(type) && rule.productId() == null) throw new PricingExceptions.Conflict("PRODUCT rule must specify a product"); if ("CATEGORY".equals(type) && rule.categoryId() == null) throw new PricingExceptions.Conflict("CATEGORY rule must specify a category"); if ("BRAND".equals(type) && rule.brandId() == null) throw new PricingExceptions.Conflict("BRAND rule must specify a brand"); if ("QUANTITY".equals(type) && rule.minQty() == null) throw new PricingExceptions.Conflict("QUANTITY rule must specify minQty"); if ("MIN_CART".equals(type) && rule.minAmount() == null) throw new PricingExceptions.Conflict("MIN_CART rule must specify minAmount"); if (rule.categoryId() == null && rule.brandId() == null && !"MIN_CART".equals(type) && !"QUANTITY".equals(type) && !"PRODUCT".equals(type)) throw new PricingExceptions.Conflict("Promotion rule target is required"); } if (rewards == null) rewards = List.of(); for (var reward : rewards) { String type = upper(reward.rewardType()); if (!List.of("PERCENTAGE", "FIXED", "FIXED_AMOUNT", "BOGO").contains(type)) throw new PricingExceptions.Conflict("Unsupported promotion reward type: " + type); if ("PERCENTAGE".equals(type) && (reward.discountPercent() == null || reward.discountPercent().signum() < 0 || reward.discountPercent().compareTo(new BigDecimal("100")) > 0)) throw new PricingExceptions.Conflict("Percentage reward must be between 0 and 100"); if (("FIXED".equals(type) || "FIXED_AMOUNT".equals(type)) && (reward.discountAmount() == null || reward.discountAmount().signum() < 0)) throw new PricingExceptions.Conflict("Fixed reward must specify a non-negative amount"); if ("BOGO".equals(type) && (reward.freeQty() == null || reward.freeQty().signum() <= 0)) throw new PricingExceptions.Conflict("BOGO reward must specify a positive free quantity"); } }
-    private Promotion load(Long id) { return repository.findById(org(), id).orElseThrow(() -> new PricingExceptions.NotFound("Promotion", id)); }
-    private Long org() { return CurrentUserContext.getCurrentOrganizationId().orElseThrow(MissingOrganizationContextException::new); }
-    private Long user() { return CurrentUserContext.getCurrentUserId().orElse(null); }
-    private String upper(String s) { return s.trim().toUpperCase(Locale.ROOT); }
-    private BigDecimal qty(BigDecimal v) { return v == null ? null : v.setScale(6, RoundingMode.UNNECESSARY); }
-    private BigDecimal qtyNullable(BigDecimal v) { return qty(v); }
-    private BigDecimal moneyNullable(BigDecimal v) { return v == null ? null : v.setScale(2, RoundingMode.UNNECESSARY); }
-    private BigDecimal percentNullable(BigDecimal v) { return v == null ? null : v.setScale(4, RoundingMode.UNNECESSARY); }
-    private PromotionDto.PromotionResponse response(Promotion p) { return new PromotionDto.PromotionResponse(p.id(), p.organizationId(), p.code(), p.name(), p.promotionType(), p.priority(), p.validFrom(), p.validTo(), p.exclusive(), p.active(), p.stackingMode(), p.usageLimit(), p.redemptionCount(), p.version(), p.rules().stream().map(r -> new PromotionDto.RuleResponse(r.id(), r.ruleType(), r.productId(), r.categoryId(), r.minQty(), r.minAmount(), r.ruleJson())).toList(), p.rewards().stream().map(r -> new PromotionDto.RewardResponse(r.id(), r.rewardType(), r.productId(), r.discountPercent(), r.discountAmount(), r.freeQty(), r.rewardJson())).toList()); }
+
+    @Transactional(readOnly = true)
+    public PromotionDto.PromotionResponse get(Long id) {
+        return toResponse(load(id));
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<PromotionDto.PromotionResponse> list(int page, int size) {
+        if (page < 0 || size < 1 || size > 100) {
+            throw new IllegalArgumentException("Page must be >= 0 and size must be between 1 and 100");
+        }
+        Long organizationId = organizationId();
+        return PageResponse.of(
+                repository.findAll(organizationId, size, page * size).stream()
+                        .map(this::toResponse)
+                        .toList(),
+                page,
+                size,
+                repository.count(organizationId));
+    }
+
+    @Transactional
+    public PromotionDto.PromotionResponse update(
+            Long id,
+            PromotionDto.UpdatePromotionRequest request) {
+        Long organizationId = organizationId();
+        Promotion existing = load(id);
+        validatePromotion(
+                request.priority(),
+                request.validFrom(),
+                request.validTo(),
+                request.stackingMode(),
+                request.usageLimit(),
+                request.rules(),
+                request.rewards());
+
+        Promotion changed = toModel(
+                id,
+                organizationId,
+                existing.code(),
+                request.name(),
+                existing.promotionType(),
+                request.priority(),
+                request.validFrom(),
+                request.validTo(),
+                request.exclusive(),
+                request.stackingMode(),
+                request.usageLimit(),
+                request.active(),
+                existing.version(),
+                request.rules(),
+                request.rewards());
+        Promotion saved = repository.update(changed, request.expectedVersion())
+                .orElseThrow(() -> new PricingExceptions.VersionConflict(id));
+        auditLogWriter.write(
+                organizationId,
+                currentUserId(),
+                "PROMOTION",
+                id,
+                "UPDATE",
+                existing.toString(),
+                saved.toString());
+        return toResponse(saved);
+    }
+
+    private Promotion toModel(
+            Long id,
+            Long organizationId,
+            String code,
+            String name,
+            String promotionType,
+            Integer priority,
+            OffsetDateTime validFrom,
+            OffsetDateTime validTo,
+            boolean exclusive,
+            String stackingMode,
+            Long usageLimit,
+            boolean active,
+            Long version,
+            List<PromotionDto.RuleRequest> ruleRequests,
+            List<PromotionDto.RewardRequest> rewardRequests) {
+        List<Rule> rules = ruleRequests == null
+                ? List.of()
+                : ruleRequests.stream()
+                        .map(rule -> new Rule(
+                                null,
+                                id,
+                                uppercase(rule.ruleType()),
+                                rule.productId(),
+                                rule.categoryId(),
+                                rule.brandId(),
+                                quantity(rule.minQty()),
+                                moneyNullable(rule.minAmount()),
+                                rule.ruleJson()))
+                        .toList();
+        List<Reward> rewards = rewardRequests == null
+                ? List.of()
+                : rewardRequests.stream()
+                        .map(reward -> new Reward(
+                                null,
+                                id,
+                                uppercase(reward.rewardType()),
+                                reward.productId(),
+                                percentageNullable(reward.discountPercent()),
+                                moneyNullable(reward.discountAmount()),
+                                quantity(reward.freeQty()),
+                                reward.rewardJson()))
+                        .toList();
+        return new Promotion(
+                id,
+                organizationId,
+                uppercase(code),
+                name.trim(),
+                uppercase(promotionType),
+                priority,
+                validFrom,
+                validTo,
+                exclusive,
+                active,
+                uppercase(stackingMode),
+                usageLimit,
+                0L,
+                version,
+                rules,
+                rewards);
+    }
+
+    private void validatePromotion(
+            Integer priority,
+            OffsetDateTime validFrom,
+            OffsetDateTime validTo,
+            String stackingMode,
+            Long usageLimit,
+            List<PromotionDto.RuleRequest> rules,
+            List<PromotionDto.RewardRequest> rewards) {
+        if (priority < 0 || !validTo.isAfter(validFrom)) {
+            throw new PricingExceptions.Conflict("Invalid promotion priority or validity window");
+        }
+        if (!SUPPORTED_STACKING_MODES.contains(uppercase(stackingMode))) {
+            throw new PricingExceptions.Conflict("Unsupported stacking mode");
+        }
+        if (usageLimit != null && usageLimit < 1) {
+            throw new PricingExceptions.Conflict("usageLimit must be positive");
+        }
+
+        if (rules != null) {
+            for (PromotionDto.RuleRequest rule : rules) {
+                validateRule(rule);
+            }
+        }
+        if (rewards != null) {
+            for (PromotionDto.RewardRequest reward : rewards) {
+                validateReward(reward);
+            }
+        }
+    }
+
+    private void validateRule(PromotionDto.RuleRequest rule) {
+        String type = uppercase(rule.ruleType());
+        if (!SUPPORTED_RULE_TYPES.contains(type)) {
+            throw new PricingExceptions.Conflict("Unsupported promotion rule type: " + type);
+        }
+        switch (type) {
+            case "PRODUCT" -> require(rule.productId(), "PRODUCT rule must specify a product");
+            case "CATEGORY" -> require(rule.categoryId(), "CATEGORY rule must specify a category");
+            case "BRAND" -> require(rule.brandId(), "BRAND rule must specify a brand");
+            case "QUANTITY" -> require(rule.minQty(), "QUANTITY rule must specify minQty");
+            case "MIN_CART" -> require(rule.minAmount(), "MIN_CART rule must specify minAmount");
+            default -> throw new IllegalStateException("Unhandled promotion rule type: " + type);
+        }
+    }
+
+    private void validateReward(PromotionDto.RewardRequest reward) {
+        String type = uppercase(reward.rewardType());
+        if (!SUPPORTED_REWARD_TYPES.contains(type)) {
+            throw new PricingExceptions.Conflict("Unsupported promotion reward type: " + type);
+        }
+        if ("PERCENTAGE".equals(type)
+                && (reward.discountPercent() == null
+                || reward.discountPercent().signum() < 0
+                || reward.discountPercent().compareTo(BigDecimal.valueOf(100)) > 0)) {
+            throw new PricingExceptions.Conflict("Percentage reward must be between 0 and 100");
+        }
+        if (("FIXED".equals(type) || "FIXED_AMOUNT".equals(type))
+                && (reward.discountAmount() == null || reward.discountAmount().signum() < 0)) {
+            throw new PricingExceptions.Conflict("Fixed reward must specify a non-negative amount");
+        }
+        if ("BOGO".equals(type)
+                && (reward.freeQty() == null || reward.freeQty().signum() <= 0)) {
+            throw new PricingExceptions.Conflict("BOGO reward must specify a positive free quantity");
+        }
+    }
+
+    private void require(Object value, String message) {
+        if (value == null) {
+            throw new PricingExceptions.Conflict(message);
+        }
+    }
+
+    private Promotion load(Long id) {
+        return repository.findById(organizationId(), id)
+                .orElseThrow(() -> new PricingExceptions.NotFound("Promotion", id));
+    }
+
+    private PromotionDto.PromotionResponse toResponse(Promotion promotion) {
+        return new PromotionDto.PromotionResponse(
+                promotion.id(),
+                promotion.organizationId(),
+                promotion.code(),
+                promotion.name(),
+                promotion.promotionType(),
+                promotion.priority(),
+                promotion.validFrom(),
+                promotion.validTo(),
+                promotion.exclusive(),
+                promotion.active(),
+                promotion.stackingMode(),
+                promotion.usageLimit(),
+                promotion.redemptionCount(),
+                promotion.version(),
+                promotion.rules().stream()
+                        .map(rule -> new PromotionDto.RuleResponse(
+                                rule.id(),
+                                rule.ruleType(),
+                                rule.productId(),
+                                rule.categoryId(),
+                                rule.brandId(),
+                                rule.minQty(),
+                                rule.minAmount(),
+                                rule.ruleJson()))
+                        .toList(),
+                promotion.rewards().stream()
+                        .map(reward -> new PromotionDto.RewardResponse(
+                                reward.id(),
+                                reward.rewardType(),
+                                reward.productId(),
+                                reward.discountPercent(),
+                                reward.discountAmount(),
+                                reward.freeQty(),
+                                reward.rewardJson()))
+                        .toList());
+    }
+
+    private BigDecimal quantity(BigDecimal value) {
+        return value == null ? null : value.setScale(6, RoundingMode.UNNECESSARY);
+    }
+
+    private BigDecimal moneyNullable(BigDecimal value) {
+        return value == null ? null : value.setScale(2, RoundingMode.UNNECESSARY);
+    }
+
+    private BigDecimal percentageNullable(BigDecimal value) {
+        return value == null ? null : value.setScale(4, RoundingMode.UNNECESSARY);
+    }
+
+    private String uppercase(String value) {
+        return value.trim().toUpperCase(Locale.ROOT);
+    }
+
+    private Long organizationId() {
+        return CurrentUserContext.getCurrentOrganizationId()
+                .orElseThrow(MissingOrganizationContextException::new);
+    }
+
+    private Long currentUserId() {
+        return CurrentUserContext.getCurrentUserId().orElse(null);
+    }
 }
