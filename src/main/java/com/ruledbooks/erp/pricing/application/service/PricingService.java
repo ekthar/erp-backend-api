@@ -5,6 +5,8 @@ import com.ruledbooks.erp.pricing.domain.exception.PricingExceptions;
 import com.ruledbooks.erp.pricing.domain.model.PricingModels.PriceItem;
 import com.ruledbooks.erp.pricing.domain.model.PricingModels.PriceList;
 import com.ruledbooks.erp.pricing.domain.repository.PricingRepository;
+import com.ruledbooks.erp.pricing.domain.repository.PromotionRepository;
+import com.ruledbooks.erp.pricing.domain.model.PromotionModels.Promotion;
 import com.ruledbooks.erp.shared.application.dto.PageResponse;
 import com.ruledbooks.erp.shared.infrastructure.audit.AuditLogWriter;
 import com.ruledbooks.erp.shared.infrastructure.exception.MissingOrganizationContextException;
@@ -23,9 +25,12 @@ import java.util.Locale;
 public class PricingService {
     private static final int MAX_PAGE_SIZE = 100;
     private final PricingRepository repository;
+    private final PromotionRepository promotionRepository;
     private final AuditLogWriter auditLogWriter;
 
-    public PricingService(PricingRepository repository, AuditLogWriter auditLogWriter) { this.repository = repository; this.auditLogWriter = auditLogWriter; }
+    public PricingService(PricingRepository repository, AuditLogWriter auditLogWriter) { this(repository, null, auditLogWriter); }
+    @org.springframework.beans.factory.annotation.Autowired
+    public PricingService(PricingRepository repository, PromotionRepository promotionRepository, AuditLogWriter auditLogWriter) { this.repository = repository; this.promotionRepository = promotionRepository; this.auditLogWriter = auditLogWriter; }
 
     @Transactional
     public PricingDto.PriceListResponse createPriceList(PricingDto.CreatePriceListRequest request) {
@@ -59,13 +64,30 @@ public class PricingService {
         Long org = org(); if (!repository.storeBelongsToOrganization(org, request.storeId())) throw new PricingExceptions.NotFound("Store", request.storeId()); OffsetDateTime at = request.at() == null ? OffsetDateTime.now() : request.at();
         Long groupPriceListId = request.customerGroupId() == null ? null : repository.findCustomerGroupPriceList(org, request.customerGroupId()).orElseThrow(() -> new PricingExceptions.NotFound("Customer group", request.customerGroupId()));
         BigDecimal groupDiscount = request.customerGroupId() == null ? BigDecimal.ZERO : repository.findCustomerGroupDiscount(org, request.customerGroupId()).orElse(BigDecimal.ZERO);
+        List<Promotion> promotions = promotionRepository == null ? List.of() : promotionRepository.findActive(org, at);
         List<PricingDto.CalculatedLine> lines = new ArrayList<>(); List<String> trace = new ArrayList<>(); BigDecimal subtotal = BigDecimal.ZERO.setScale(2), discount = BigDecimal.ZERO.setScale(2);
         for (PricingDto.CalculateLine line : request.lines()) {
             PriceItem item = repository.findApplicableItem(org, request.storeId(), line.productId(), line.productVariantId(), line.productUnitId(), line.quantity(), at, groupPriceListId).orElseThrow(() -> new PricingExceptions.Conflict("No applicable price for product " + line.productId()));
-            BigDecimal qty = scaleQty(line.quantity()); BigDecimal gross = money(item.price().multiply(qty)); BigDecimal lineDiscount = money(gross.multiply(groupDiscount).divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP)); BigDecimal net = gross.subtract(lineDiscount).setScale(2, RoundingMode.HALF_UP);
-            List<String> lineTrace = List.of("priceList=" + item.priceListId(), "tierMinQty=" + item.minQty(), "quantity=" + qty, "customerGroupDiscountPercent=" + groupDiscount, "promotion=not-applied"); lines.add(new PricingDto.CalculatedLine(line.productId(), line.productVariantId(), line.productUnitId(), qty, money(item.price()), gross, lineDiscount, net, item.priceListId(), lineTrace)); subtotal = subtotal.add(gross); discount = discount.add(lineDiscount); trace.addAll(lineTrace);
+            BigDecimal qty = scaleQty(line.quantity()); BigDecimal gross = money(item.price().multiply(qty)); BigDecimal lineDiscount = money(gross.multiply(groupDiscount).divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP));
+            BigDecimal promotionDiscount = bestPromotionDiscount(promotions, line.productId(), qty, gross);
+            lineDiscount = money(lineDiscount.add(promotionDiscount).min(gross)); BigDecimal net = gross.subtract(lineDiscount).setScale(2, RoundingMode.HALF_UP);
+            List<String> lineTrace = List.of("priceList=" + item.priceListId(), "tierMinQty=" + item.minQty(), "quantity=" + qty, "customerGroupDiscountPercent=" + groupDiscount, "promotionDiscount=" + promotionDiscount); lines.add(new PricingDto.CalculatedLine(line.productId(), line.productVariantId(), line.productUnitId(), qty, money(item.price()), gross, lineDiscount, net, item.priceListId(), lineTrace)); subtotal = subtotal.add(gross); discount = discount.add(lineDiscount); trace.addAll(lineTrace);
         }
         return new PricingDto.CalculateResponse(request.storeId(), request.customerId(), money(subtotal), money(discount), money(subtotal.subtract(discount)), lines, trace);
+    }
+
+    private BigDecimal bestPromotionDiscount(List<Promotion> promotions, Long productId, BigDecimal quantity, BigDecimal gross) {
+        BigDecimal best = BigDecimal.ZERO;
+        for (Promotion promotion : promotions) {
+            boolean matches = promotion.rules().isEmpty() || promotion.rules().stream().anyMatch(rule -> (rule.productId() == null || rule.productId().equals(productId)) && (rule.minQty() == null || quantity.compareTo(rule.minQty()) >= 0));
+            if (!matches || promotion.rewards().isEmpty()) continue;
+            for (var reward : promotion.rewards()) {
+                BigDecimal candidate = switch (reward.rewardType()) { case "PERCENTAGE" -> gross.multiply(reward.discountPercent() == null ? BigDecimal.ZERO : reward.discountPercent()).divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP); case "FIXED", "FIXED_AMOUNT" -> reward.discountAmount() == null ? BigDecimal.ZERO : reward.discountAmount(); default -> BigDecimal.ZERO; };
+                if (candidate.compareTo(best) > 0) best = candidate;
+            }
+            if (promotion.exclusive()) break;
+        }
+        return money(best);
     }
 
     private PriceList load(Long id) { return repository.findPriceList(org(), id).orElseThrow(() -> new PricingExceptions.NotFound("Price list", id)); }
