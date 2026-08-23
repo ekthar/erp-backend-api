@@ -3,7 +3,11 @@ package com.jvjhs.erp.employee.application.service;
 import com.jvjhs.erp.employee.application.dto.EmployeeDto.*;
 import com.jvjhs.erp.employee.domain.model.Employee;
 import com.jvjhs.erp.employee.domain.repository.EmployeeRepository;
+import com.jvjhs.erp.payment.application.dto.PaymentDto;
+import com.jvjhs.erp.payment.application.dto.PaymentRefundDto;
+import com.jvjhs.erp.payment.domain.model.Refund;
 import com.jvjhs.erp.shared.application.dto.PageResponse;
+import com.jvjhs.erp.shared.application.dto.ResponseDto;
 import com.jvjhs.erp.shared.infrastructure.security.CurrentUserContext;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,8 +25,8 @@ public class EmployeeService {
     }
 
     @Transactional
-    public EmployeeResponse createEmployee(CreateEmployeeRequest request) {
-        Long organizationId = CurrentUserContext.getCurrentOrganizationId().orElse(null);
+    public EmployeeResponse createEmployee(Long targetOrganizationId, CreateEmployeeRequest request) {
+        Long organizationId = CurrentUserContext.resolveWriteOrganizationId(targetOrganizationId);
         String upperCode = request.employeeCode().toUpperCase();
 
         if (employeeRepository.existsByEmployeeCodeAndOrganizationId(upperCode, organizationId)) {
@@ -48,29 +52,26 @@ public class EmployeeService {
 
     @Transactional(readOnly = true)
     public EmployeeResponse getEmployeeById(Long id) {
-        Long organizationId = CurrentUserContext.getCurrentOrganizationId().orElse(null);
+        Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
         return employeeRepository.findByIdAndOrganizationId(id, organizationId)
                 .map(this::mapToResponse)
                 .orElseThrow(() -> new IllegalArgumentException("Employee not found with ID: " + id));
     }
 
     @Transactional(readOnly = true)
-    public PageResponse<EmployeeResponse> getAllEmployees(int page, int size) {
-        Long organizationId = CurrentUserContext.getCurrentOrganizationId().orElse(null);
+    public PageResponse<EmployeeResponse> getAllEmployees(String search, int page, int size) {
+        Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
         int offset = page * size;
-        long totalElements = employeeRepository.countByOrganizationId(organizationId);
-        List<Employee> employees = employeeRepository.findAllByOrganizationId(organizationId, size, offset);
-
-        List<EmployeeResponse> content = employees.stream()
+        ResponseDto.PageResult<Employee> pageResult = employeeRepository.findAllByOrganizationId(organizationId, search, size, offset);
+        List<EmployeeResponse> list = pageResult.content().stream()
                 .map(this::mapToResponse)
                 .toList();
-
-        return PageResponse.of(content, page, size, totalElements);
+        return PageResponse.of(list, page, size, pageResult.totalElements());
     }
 
     @Transactional
     public EmployeeResponse updateEmployee(Long id, UpdateEmployeeRequest request) {
-        Long organizationId = CurrentUserContext.getCurrentOrganizationId().orElse(null);
+        Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
         Employee existing = employeeRepository.findByIdAndOrganizationId(id, organizationId)
                 .orElseThrow(() -> new IllegalArgumentException("Employee not found with ID: " + id));
 
@@ -94,7 +95,7 @@ public class EmployeeService {
 
     @Transactional
     public void deleteEmployee(Long id) {
-        Long organizationId = CurrentUserContext.getCurrentOrganizationId().orElse(null);
+        Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
         boolean deleted = employeeRepository.deleteByIdAndOrganizationId(id, organizationId);
         if (!deleted) {
             throw new IllegalArgumentException("Employee not found with ID: " + id);

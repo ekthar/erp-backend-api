@@ -24,20 +24,22 @@ public class RegisterService {
     }
 
     @Transactional
-    public RegisterResponse createRegister(Long storeId, CreateRegisterRequest request) {
-        Long organizationId =  CurrentUserContext.getCurrentOrganizationId().orElse(null);
-        storeRepository.findByIdAndOrganizationId(storeId, organizationId)
+    public RegisterResponse createRegister(Long targetOrganizationId, CreateRegisterRequest request) {
+        Long organizationId = CurrentUserContext.resolveWriteOrganizationId(targetOrganizationId);
+        storeRepository.findByIdAndOrganizationId(request.storeId(), organizationId)
                 .orElseThrow(() -> new IllegalArgumentException("Invalid store or access denied."));
 
         String upperCode = request.code().toUpperCase();
-        if (registerRepository.existsByCodeAndStoreId(upperCode, storeId)) {
+        if (registerRepository.existsByCodeAndStoreId(upperCode, request.storeId())) {
             throw new IllegalArgumentException("Register code already exists for this store: " + upperCode);
         }
+        Long userId = CurrentUserContext.getCurrentUserId().orElseThrow(() -> new IllegalArgumentException("Invalid User information."));
         try {
             OffsetDateTime now = OffsetDateTime.now();
             Register register = new Register(
                     null,
-                    storeId,
+                    organizationId,
+                    request.storeId(),
                     null,
                     upperCode,
                     request.name(),
@@ -46,6 +48,8 @@ public class RegisterService {
                     request.defaultPriceListId(),
                     request.deviceId(),
                     true,
+                    userId,
+                    null,
                     now,
                     now
             );
@@ -58,7 +62,8 @@ public class RegisterService {
 
     @Transactional(readOnly = true)
     public RegisterResponse getRegisterById(Long id, Long storeId) {
-        Long organizationId =  CurrentUserContext.getCurrentOrganizationId().orElse(null);
+        // 1. Verify store belongs to organization
+        Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
         storeRepository.findByIdAndOrganizationId(storeId, organizationId)
                 .orElseThrow(() -> new IllegalArgumentException("Invalid store or access denied."));
 
@@ -86,13 +91,15 @@ public class RegisterService {
 
     @Transactional
     public RegisterResponse updateRegister(Long id, Long storeId, UpdateRegisterRequest request) {
+        Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
         Register existing = registerRepository.findByIdAndStoreId(id, storeId)
                 .orElseThrow(() -> new IllegalArgumentException("Register not found with ID: " + id));
 
         Boolean isActive = request.isActive() != null ? request.isActive() : existing.isActive();
-
+        Long userId = CurrentUserContext.getCurrentUserId().orElseThrow(() -> new IllegalArgumentException("Invalid User information."));
         Register updated = new Register(
                 existing.getId(),
+                existing.getOrganizationIdId(),
                 existing.getStoreId(),
                 null,
                 existing.getCode(),
@@ -102,6 +109,8 @@ public class RegisterService {
                 request.defaultPriceListId(),
                 request.deviceId(),
                 isActive,
+                existing.getCreatedBy(),
+                userId,
                 existing.getCreatedAt(),
                 OffsetDateTime.now()
         );

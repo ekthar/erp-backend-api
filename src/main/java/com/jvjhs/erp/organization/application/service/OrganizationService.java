@@ -1,5 +1,7 @@
 package com.jvjhs.erp.organization.application.service;
 
+import com.jvjhs.erp.address.application.dto.AddressDto;
+import com.jvjhs.erp.address.domain.model.Address;
 import com.jvjhs.erp.organization.application.dto.OrganizationDto;
 import com.jvjhs.erp.organization.application.dto.OrganizationDto.*;
 import com.jvjhs.erp.organization.domain.exception.OrganizationAlreadyExistsException;
@@ -7,6 +9,8 @@ import com.jvjhs.erp.organization.domain.exception.OrganizationNotFoundException
 import com.jvjhs.erp.organization.domain.model.Organization;
 import com.jvjhs.erp.organization.domain.repository.OrganizationRepository;
 import com.jvjhs.erp.shared.application.dto.PageResponse;
+import com.jvjhs.erp.shared.application.dto.ResponseDto;
+import com.jvjhs.erp.shared.infrastructure.security.CurrentUserContext;
 import com.jvjhs.erp.user.application.dto.UserDto;
 import com.jvjhs.erp.user.domain.model.User;
 import org.springframework.stereotype.Service;
@@ -56,16 +60,14 @@ public class OrganizationService {
     }
 
     @Transactional(readOnly = true)
-    public PageResponse<OrganizationResponse> getAllOrganizations(int page, int size) {
+    public PageResponse<OrganizationResponse> getAllOrganizations(String search, int page, int size) {
+        Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
         int offset = page * size;
-        long totalElements = organizationRepository.count();
-        List<Organization> organizations = organizationRepository.findAll(size, offset);
-
-        List<OrganizationDto.OrganizationResponse> content = organizations.stream()
+        ResponseDto.PageResult<Organization> pageResult = organizationRepository.findAll(organizationId, search, size, offset);
+        List<OrganizationDto.OrganizationResponse> content  = pageResult.content().stream()
                 .map(this::mapToResponse)
                 .toList();
-
-        return PageResponse.of(content, page, size, totalElements);
+        return PageResponse.of(content, page, size, pageResult.totalElements());
     }
 
     @Transactional

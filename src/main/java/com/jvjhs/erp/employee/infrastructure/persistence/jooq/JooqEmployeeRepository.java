@@ -2,8 +2,13 @@ package com.jvjhs.erp.employee.infrastructure.persistence.jooq;
 
 import com.jvjhs.erp.employee.domain.model.Employee;
 import com.jvjhs.erp.employee.domain.repository.EmployeeRepository;
+import com.jvjhs.erp.payment.application.dto.PaymentDto;
+import com.jvjhs.erp.payment.domain.model.Refund;
+import com.jvjhs.erp.shared.application.dto.ResponseDto;
+import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record;
+import org.jooq.impl.DSL;
 import org.springframework.stereotype.Repository;
 
 import java.time.OffsetDateTime;
@@ -24,9 +29,12 @@ public class JooqEmployeeRepository implements EmployeeRepository {
 
     @Override
     public Optional<Employee> findByIdAndOrganizationId(Long id, Long organizationId) {
+        Condition condition = field("id").eq(id);
+        if (organizationId != null) {
+            condition = condition.and(field("organization_id").eq(organizationId));
+        }
         return dsl.selectFrom(table("employees"))
-                .where(field("id", Long.class).eq(id))
-                .and(field("organization_id", Long.class).eq(organizationId))
+                .where(condition)
                 .fetchOptional()
                 .map(this::mapRecordToEmployee);
     }
@@ -41,14 +49,32 @@ public class JooqEmployeeRepository implements EmployeeRepository {
     }
 
     @Override
-    public List<Employee> findAllByOrganizationId(Long organizationId, int limit, int offset) {
-        return dsl.selectFrom(table("employees"))
-                .where(field("organization_id", Long.class).eq(organizationId))
+    public ResponseDto.PageResult<Employee> findAllByOrganizationId(Long organizationId, String search, int limit, int offset) {
+        Condition condition = DSL.noCondition();
+
+        if (organizationId != null) {
+            condition = condition.and(field("organization_id").eq(organizationId));
+        }
+
+        if (search != null && !search.trim().isEmpty()) {
+            String searchPattern = "%" + search.trim() + "%";
+            condition = condition.and(
+                    field("employee_code", String.class).likeIgnoreCase(searchPattern)
+                            .or(field("name", String.class).likeIgnoreCase(searchPattern))
+                            .or(field("phone", String.class).likeIgnoreCase(searchPattern))
+                            .or(field("designation", String.class).likeIgnoreCase(searchPattern))
+            );
+        }
+        List<Employee> content = dsl.selectFrom(table("employees"))
+                .where(condition)
                 .orderBy(field("id", Long.class).desc())
                 .limit(limit)
                 .offset(offset)
-                .fetch()
-                .map(this::mapRecordToEmployee);
+                .fetch(this::mapRecordToEmployee);
+        long totalElements = dsl.fetchCount(
+                dsl.select(field("id")).from(table("employees")).where(condition)
+        );
+        return new ResponseDto.PageResult<>(content, totalElements);
     }
 
     @Override
@@ -122,9 +148,12 @@ public class JooqEmployeeRepository implements EmployeeRepository {
 
     @Override
     public boolean deleteByIdAndOrganizationId(Long id, Long organizationId) {
+        Condition condition = field("id").eq(id);
+        if (organizationId != null) {
+            condition = condition.and(field("organization_id").eq(organizationId));
+        }
         return dsl.deleteFrom(table("employees"))
-                .where(field("id", Long.class).eq(id))
-                .and(field("organization_id", Long.class).eq(organizationId))
+                .where(condition)
                 .execute() > 0;
     }
 
