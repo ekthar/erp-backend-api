@@ -1,4 +1,6 @@
 -- F-03.1 Product Catalog hardening.
+-- Applied as a forward migration during integration because V20 is already
+-- reserved by the payment-method permission seed on main.
 -- SKU uniqueness remains global because V1__init_schema.sql defines uk_products_sku
 -- as a global constraint. Change only after the product owner confirms tenant scope.
 
