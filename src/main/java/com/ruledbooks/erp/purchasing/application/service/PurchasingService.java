@@ -57,7 +57,11 @@ public class PurchasingService {
 
     @Transactional
     public Long receive(Long orderId, PurchasingDto.ReceiveRequest request) {
-        Long org = organizationId(); Order order = repository.find(org, orderId).orElseThrow(() -> new IllegalArgumentException("Purchase order not found: " + orderId));
+        Long org = organizationId(); Order order = workflowRepository.lockOrder(org, orderId).orElseThrow(() -> new IllegalArgumentException("Purchase order not found: " + orderId));
+        for (var received : request.lines()) {
+            var ordered = order.lines().stream().filter(x -> x.productId().equals(received.productId()) && x.productUnitId().equals(received.productUnitId())).findFirst().orElseThrow(() -> new IllegalArgumentException("Receipt line is not present on the purchase order: " + received.productId()));
+            if (received.quantity().compareTo(ordered.orderedQty().subtract(ordered.receivedQty())) > 0) throw new IllegalArgumentException("Receipt quantity exceeds the outstanding purchase-order quantity for product " + received.productId());
+        }
         Long receiptId = workflowRepository.createReceipt(org, order, request);
         auditLogWriter.write(org, CurrentUserContext.getCurrentUserId().orElse(null), "GOODS_RECEIPT", receiptId, "CREATE", null, request.toString());
         return receiptId;
