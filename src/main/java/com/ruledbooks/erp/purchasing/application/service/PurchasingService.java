@@ -43,6 +43,17 @@ public class PurchasingService {
         if (!repository.supplierBelongsToOrganization(organizationId, request.supplierId())) {
             throw new IllegalArgumentException("Supplier is outside the organization");
         }
+        if (!repository.warehouseBelongsToStore(organizationId, request.storeId(), request.warehouseId())) {
+            throw new IllegalArgumentException("Warehouse is outside the selected store or organization");
+        }
+        for (var line : request.lines()) {
+            if (!repository.productBelongsToOrganization(organizationId, line.productId())) {
+                throw new IllegalArgumentException("Product is outside the organization: " + line.productId());
+            }
+            if (!repository.productUnitBelongsToProduct(organizationId, line.productId(), line.productUnitId())) {
+                throw new IllegalArgumentException("Product unit does not belong to the product and organization: " + line.productUnitId());
+            }
+        }
         var lines = request.lines().stream()
                 .map(line -> new Line(null, null, line.productId(), line.productUnitId(),
                         line.quantity().setScale(6), BigDecimal.ZERO.setScale(6), line.unitCost().setScale(6)))
@@ -70,7 +81,9 @@ public class PurchasingService {
     @Transactional
     public Long invoice(Long orderId, Long receiptId, PurchasingDto.InvoiceRequest request) {
         Long org = organizationId(); Order order = repository.find(org, orderId).orElseThrow(() -> new IllegalArgumentException("Purchase order not found: " + orderId));
-        if (workflowRepository.findReceipt(org, receiptId).isEmpty()) throw new IllegalArgumentException("Goods receipt not found: " + receiptId);
+        if (!order.supplierId().equals(request.supplierId())) throw new IllegalArgumentException("Invoice supplier does not match the purchase order supplier");
+        if (!workflowRepository.receiptBelongsToOrder(org, receiptId, orderId, request.supplierId())) throw new IllegalArgumentException("Goods receipt does not belong to this purchase order and supplier");
+        if (!workflowRepository.receiptCoversInvoiceLines(org, receiptId, request)) throw new IllegalArgumentException("Purchase invoice lines do not match the actual goods receipt quantities or costs");
         BigDecimal subtotal = request.lines().stream().map(x -> x.quantity().multiply(x.unitCost())).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, java.math.RoundingMode.HALF_UP);
         BigDecimal tax = request.lines().stream().map(PurchasingDto.InvoiceLine::taxAmount).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, java.math.RoundingMode.HALF_UP);
         Long invoiceId = workflowRepository.createInvoice(org, order, receiptId, request, subtotal, tax, subtotal.add(tax).setScale(2, java.math.RoundingMode.HALF_UP));
@@ -78,7 +91,7 @@ public class PurchasingService {
         BigDecimal sgst = request.lines().stream().map(x -> x.sgstAmount() == null ? BigDecimal.ZERO : x.sgstAmount()).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, java.math.RoundingMode.HALF_UP);
         BigDecimal igst = request.lines().stream().map(x -> x.igstAmount() == null ? BigDecimal.ZERO : x.igstAmount()).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, java.math.RoundingMode.HALF_UP);
         BigDecimal cess = request.lines().stream().map(x -> x.cessAmount() == null ? BigDecimal.ZERO : x.cessAmount()).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, java.math.RoundingMode.HALF_UP);
-        payablePostingService.post(org, request.supplierId(), invoiceId, subtotal, cgst, sgst, igst, cess, subtotal.add(tax).setScale(2, java.math.RoundingMode.HALF_UP), request.invoiceDate());
+        payablePostingService.post(org, order.storeId(), request.supplierId(), invoiceId, subtotal, cgst, sgst, igst, cess, subtotal.add(tax).setScale(2, java.math.RoundingMode.HALF_UP), request.invoiceDate());
         for (var line : request.lines()) {
             inventoryMovementService.post(new InventoryDto.CreateMovementRequest(order.warehouseId(), line.productId(), null, line.productUnitId(), "RECEIVED", line.quantity(), line.unitCost(), "PURCHASE_INVOICE", invoiceId, OffsetDateTime.now(), "purchase-invoice:" + invoiceId + ":product:" + line.productId()));
         }
@@ -90,8 +103,13 @@ public class PurchasingService {
     public Long returnGoods(PurchasingDto.ReturnRequest request) {
         Long org = organizationId();
         if (workflowRepository.findReceipt(org, request.goodsReceiptId()).isEmpty()) throw new IllegalArgumentException("Goods receipt not found: " + request.goodsReceiptId());
+        if (!workflowRepository.receiptCoversReturnLines(org, request.goodsReceiptId(), request)) throw new IllegalArgumentException("Purchase return lines do not match the recorded goods receipt");
         Long storeId = workflowRepository.findReceiptStore(org, request.goodsReceiptId()).orElseThrow(() -> new IllegalArgumentException("Goods receipt store not found: " + request.goodsReceiptId()));
+        Long warehouseId = workflowRepository.findReceiptWarehouse(org, request.goodsReceiptId()).orElseThrow(() -> new IllegalArgumentException("Goods receipt warehouse not found: " + request.goodsReceiptId()));
         Long returnId = workflowRepository.createReturn(org, storeId, request);
+        BigDecimal returnSubtotal = request.lines().stream().map(x -> x.quantity().multiply(x.unitCost())).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, java.math.RoundingMode.HALF_UP);
+        payablePostingService.postReturnReversal(org, storeId, request.supplierId(), returnId, returnSubtotal, LocalDate.now());
+        for (var line : request.lines()) inventoryMovementService.post(new InventoryDto.CreateMovementRequest(warehouseId, line.productId(), line.productBatchId(), line.productUnitId(), "OUT", line.quantity().negate(), line.unitCost(), "PURCHASE_RETURN", returnId, OffsetDateTime.now(), "purchase-return:" + returnId + ":receipt-line:" + line.goodsReceiptLineId()));
         auditLogWriter.write(org, CurrentUserContext.getCurrentUserId().orElse(null), "PURCHASE_RETURN", returnId, "CREATE", null, request.toString());
         return returnId;
     }
