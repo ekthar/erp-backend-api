@@ -126,6 +126,60 @@ class PurchasingServiceTest {
     }
 
     @Test
+    void rejectsDuplicateReceiptProductLines() {
+        when(workflow.lockOrder(42L, 10L)).thenReturn(Optional.of(order("APPROVED", 1L)));
+        PurchasingDto.ReceiveRequest request = new PurchasingDto.ReceiveRequest(
+                3L,
+                List.of(
+                        new PurchasingDto.ReceiptLine(4L, 5L, null, BigDecimal.ONE, BigDecimal.TEN, null),
+                        new PurchasingDto.ReceiptLine(4L, 5L, null, BigDecimal.ONE, BigDecimal.TEN, null)));
+
+        assertThatThrownBy(() -> service.receive(10L, request))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("duplicate product and unit");
+        verifyNoInteractions(inventory, payable);
+    }
+
+    @Test
+    void rejectsDuplicateGoodsReceiptLinesOnAnInvoice() {
+        when(workflow.lockOrder(42L, 10L)).thenReturn(Optional.of(order("APPROVED", 1L)));
+        PurchasingDto.InvoiceLine line = new PurchasingDto.InvoiceLine(
+                4L,
+                5L,
+                BigDecimal.ONE,
+                BigDecimal.TEN,
+                BigDecimal.ZERO,
+                BigDecimal.ZERO,
+                BigDecimal.ZERO,
+                BigDecimal.ZERO,
+                BigDecimal.ZERO,
+                20L);
+        PurchasingDto.InvoiceRequest request = new PurchasingDto.InvoiceRequest(
+                2L,
+                "INV-1",
+                LocalDate.of(2026, 4, 2),
+                List.of(line, line));
+
+        assertThatThrownBy(() -> service.invoice(10L, 30L, request))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("duplicate goods-receipt lines");
+        verifyNoInteractions(inventory, payable);
+    }
+
+    @Test
+    void rejectsDuplicateGoodsReceiptLinesOnAReturn() {
+        PurchasingDto.ReturnLine line = new PurchasingDto.ReturnLine(
+                20L, 4L, 5L, null, BigDecimal.ONE, BigDecimal.TEN);
+        PurchasingDto.ReturnRequest request = new PurchasingDto.ReturnRequest(
+                30L, 2L, List.of(line, line));
+
+        assertThatThrownBy(() -> service.returnGoods(request))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("duplicate goods-receipt lines");
+        verifyNoInteractions(inventory, payable);
+    }
+
+    @Test
     void refusesGoodsReceiptUntilPurchaseOrderIsApproved() {
         when(workflow.lockOrder(42L, 10L)).thenReturn(Optional.of(order("DRAFT", 0L)));
         PurchasingDto.ReceiveRequest request = new PurchasingDto.ReceiveRequest(

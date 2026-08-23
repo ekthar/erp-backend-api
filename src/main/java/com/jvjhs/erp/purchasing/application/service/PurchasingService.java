@@ -125,6 +125,7 @@ public class PurchasingService {
                 .orElseThrow(() -> new IllegalArgumentException("Purchase order not found: " + orderId));
         requireApproved(order);
 
+        ensureUniqueReceiptLines(request);
         boolean overage = false;
         for (var received : request.lines()) {
             var ordered = order.lines().stream()
@@ -174,6 +175,10 @@ public class PurchasingService {
         }
         if (request.lines().stream().anyMatch(line -> line.goodsReceiptLineId() == null)) {
             throw new IllegalArgumentException("Every purchase invoice line must reference a goods-receipt line");
+        }
+        ensureUniqueInvoiceLines(request);
+        if (workflowRepository.invoiceNumberExists(organizationId, request.supplierId(), request.invoiceNo().trim())) {
+            throw new IllegalArgumentException("Supplier invoice number already exists for this organization and supplier");
         }
         if (!workflowRepository.receiptBelongsToOrder(
                 organizationId,
@@ -253,6 +258,7 @@ public class PurchasingService {
     @Transactional
     public Long returnGoods(PurchasingDto.ReturnRequest request) {
         Long organizationId = organizationId();
+        ensureUniqueReturnLines(request);
         if (workflowRepository.findReceipt(organizationId, request.goodsReceiptId()).isEmpty()) {
             throw new IllegalArgumentException("Goods receipt not found: " + request.goodsReceiptId());
         }
@@ -308,6 +314,36 @@ public class PurchasingService {
         return repository.find(organizationId(), id)
                 .map(this::map)
                 .orElseThrow(() -> new IllegalArgumentException("Purchase order not found: " + id));
+    }
+
+    private void ensureUniqueReceiptLines(PurchasingDto.ReceiveRequest request) {
+        long distinctLines = request.lines().stream()
+                .map(line -> line.productId() + ":" + line.productUnitId())
+                .distinct()
+                .count();
+        if (distinctLines != request.lines().size()) {
+            throw new IllegalArgumentException("Receipt cannot contain duplicate product and unit lines");
+        }
+    }
+
+    private void ensureUniqueInvoiceLines(PurchasingDto.InvoiceRequest request) {
+        long distinctLines = request.lines().stream()
+                .map(PurchasingDto.InvoiceLine::goodsReceiptLineId)
+                .distinct()
+                .count();
+        if (distinctLines != request.lines().size()) {
+            throw new IllegalArgumentException("Purchase invoice cannot contain duplicate goods-receipt lines");
+        }
+    }
+
+    private void ensureUniqueReturnLines(PurchasingDto.ReturnRequest request) {
+        long distinctLines = request.lines().stream()
+                .map(PurchasingDto.ReturnLine::goodsReceiptLineId)
+                .distinct()
+                .count();
+        if (distinctLines != request.lines().size()) {
+            throw new IllegalArgumentException("Purchase return cannot contain duplicate goods-receipt lines");
+        }
     }
 
     private void validateOrderReferences(Long organizationId, PurchasingDto.CreateOrderRequest request) {

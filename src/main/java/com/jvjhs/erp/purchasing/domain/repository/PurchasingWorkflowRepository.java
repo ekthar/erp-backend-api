@@ -14,6 +14,7 @@ public interface PurchasingWorkflowRepository {
     Optional<Long> findReceiptWarehouse(Long organizationId, Long receiptId);
     Optional<BigDecimal> findReceiptInventoryUnitCost(Long organizationId, Long receiptId, Long goodsReceiptLineId);
     boolean receiptBelongsToOrder(Long organizationId, Long receiptId, Long orderId, Long supplierId);
+    boolean invoiceNumberExists(Long organizationId, Long supplierId, String invoiceNo);
     boolean receiptCoversInvoiceLines(Long organizationId, Long receiptId, PurchasingDto.InvoiceRequest request);
     boolean receiptCoversReturnLines(Long organizationId, Long receiptId, PurchasingDto.ReturnRequest request);
     Long createInvoice(Long organizationId, Order order, Long receiptId, PurchasingDto.InvoiceRequest request,

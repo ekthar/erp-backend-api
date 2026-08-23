@@ -39,11 +39,75 @@ public class JooqPurchasingWorkflowRepository implements PurchasingWorkflowRepos
     @Override public Optional<Long> findReceiptStore(Long org, Long id) { return dsl.select(field("store_id",Long.class)).from(RECEIPTS).where(field("organization_id",Long.class).eq(org)).and(field("id",Long.class).eq(id)).fetchOptional(field("store_id",Long.class)); }
     @Override public Optional<Long> findReceiptWarehouse(Long org, Long id) { return dsl.select(field("warehouse_id",Long.class)).from(RECEIPTS).where(field("organization_id",Long.class).eq(org)).and(field("id",Long.class).eq(id)).fetchOptional(field("warehouse_id",Long.class)); }
     @Override public Optional<BigDecimal> findReceiptInventoryUnitCost(Long org, Long receiptId, Long goodsReceiptLineId) { var unitCost = field("unit_cost", BigDecimal.class); var landedCost = field("landed_cost", BigDecimal.class); var qty = field("received_qty", BigDecimal.class); return dsl.select(unitCost.add(landedCost.div(qty)).as("inventory_unit_cost")).from(RECEIPT_LINES).join(RECEIPTS).on(field("goods_receipt_lines.goods_receipt_id",Long.class).eq(field("goods_receipts.id",Long.class))).where(field("goods_receipts.organization_id",Long.class).eq(org)).and(field("goods_receipts.id",Long.class).eq(receiptId)).and(field("goods_receipt_lines.id",Long.class).eq(goodsReceiptLineId)).fetchOptional(field("inventory_unit_cost",BigDecimal.class)); }
-    @Override public boolean receiptBelongsToOrder(Long org, Long receiptId, Long orderId, Long supplierId) { return dsl.fetchExists(dsl.selectOne().from(RECEIPTS).where(field("organization_id",Long.class).eq(org)).and(field("id",Long.class).eq(receiptId)).and(field("purchase_order_id",Long.class).eq(orderId)).and(field("supplier_id",Long.class).eq(supplierId))); }
-    @Override public boolean receiptCoversInvoiceLines(Long org, Long receiptId, PurchasingDto.InvoiceRequest request) { if (!dsl.fetchExists(dsl.selectOne().from(RECEIPTS).where(field("organization_id",Long.class).eq(org)).and(field("id",Long.class).eq(receiptId)))) return false; for (var line : request.lines()) { var receivedField = field("coalesce(sum(received_qty), 0)", BigDecimal.class); var minCostField = field("min(unit_cost)", BigDecimal.class); var maxCostField = field("max(unit_cost)", BigDecimal.class); Record receipt = dsl.select(receivedField, minCostField, maxCostField).from(RECEIPT_LINES).where(field("goods_receipt_id",Long.class).eq(receiptId)).and(field("id",Long.class).eq(line.goodsReceiptLineId())).and(field("product_id",Long.class).eq(line.productId())).and(field("product_unit_id",Long.class).eq(line.productUnitId())).fetchOne(); if (receipt == null) return false; BigDecimal received = receipt.get(receivedField); BigDecimal minCost = receipt.get(minCostField); BigDecimal maxCost = receipt.get(maxCostField); if (received == null || line.quantity().compareTo(received) > 0 || minCost == null || maxCost == null || line.unitCost().compareTo(minCost) != 0 || line.unitCost().compareTo(maxCost) != 0) return false; } return true; }
+    @Override
+    public boolean receiptBelongsToOrder(Long org, Long receiptId, Long orderId, Long supplierId) {
+        return dsl.fetchExists(dsl.selectOne()
+                .from(RECEIPTS)
+                .where(field("organization_id", Long.class).eq(org))
+                .and(field("id", Long.class).eq(receiptId))
+                .and(field("purchase_order_id", Long.class).eq(orderId))
+                .and(field("supplier_id", Long.class).eq(supplierId)));
+    }
+
+    @Override
+    public boolean invoiceNumberExists(Long org, Long supplierId, String invoiceNo) {
+        return dsl.fetchExists(dsl.selectOne()
+                .from(INVOICES)
+                .where(field("organization_id", Long.class).eq(org))
+                .and(field("supplier_id", Long.class).eq(supplierId))
+                .and(field("invoice_no", String.class).eq(invoiceNo)));
+    }
+
+    @Override
+    public boolean receiptCoversInvoiceLines(
+            Long org,
+            Long receiptId,
+            PurchasingDto.InvoiceRequest request) {
+        if (!dsl.fetchExists(dsl.selectOne()
+                .from(RECEIPTS)
+                .where(field("organization_id", Long.class).eq(org))
+                .and(field("id", Long.class).eq(receiptId)))) {
+            return false;
+        }
+
+        for (var line : request.lines()) {
+            var receivedField = field("coalesce(sum(received_qty), 0)", BigDecimal.class);
+            var minCostField = field("min(unit_cost)", BigDecimal.class);
+            var maxCostField = field("max(unit_cost)", BigDecimal.class);
+            Record receipt = dsl.select(receivedField, minCostField, maxCostField)
+                    .from(RECEIPT_LINES)
+                    .where(field("goods_receipt_id", Long.class).eq(receiptId))
+                    .and(field("id", Long.class).eq(line.goodsReceiptLineId()))
+                    .and(field("product_id", Long.class).eq(line.productId()))
+                    .and(field("product_unit_id", Long.class).eq(line.productUnitId()))
+                    .fetchOne();
+            if (receipt == null) {
+                return false;
+            }
+
+            BigDecimal received = receipt.get(receivedField);
+            BigDecimal alreadyInvoiced = dsl.select(
+                            field("coalesce(sum(quantity), 0)", BigDecimal.class))
+                    .from(INVOICE_LINES)
+                    .where(field("goods_receipt_line_id", Long.class).eq(line.goodsReceiptLineId()))
+                    .fetchOne(field("coalesce(sum(quantity), 0)", BigDecimal.class));
+            BigDecimal minCost = receipt.get(minCostField);
+            BigDecimal maxCost = receipt.get(maxCostField);
+            BigDecimal invoiced = alreadyInvoiced == null ? BigDecimal.ZERO : alreadyInvoiced;
+            if (received == null
+                    || line.quantity().add(invoiced).compareTo(received) > 0
+                    || minCost == null
+                    || maxCost == null
+                    || line.unitCost().compareTo(minCost) != 0
+                    || line.unitCost().compareTo(maxCost) != 0) {
+                return false;
+            }
+        }
+        return true;
+    }
     @Override public boolean receiptCoversReturnLines(Long org, Long receiptId, PurchasingDto.ReturnRequest request) { if (!dsl.fetchExists(dsl.selectOne().from(RECEIPTS).where(field("organization_id",Long.class).eq(org)).and(field("id",Long.class).eq(receiptId)).and(field("supplier_id",Long.class).eq(request.supplierId())))) return false; for (var line : request.lines()) { Record receiptLine = dsl.select(field("received_qty",BigDecimal.class), field("unit_cost",BigDecimal.class)).from(RECEIPT_LINES).where(field("goods_receipt_id",Long.class).eq(receiptId)).and(field("id",Long.class).eq(line.goodsReceiptLineId())).and(field("product_id",Long.class).eq(line.productId())).and(field("product_unit_id",Long.class).eq(line.productUnitId())).fetchOne(); if (receiptLine == null || line.unitCost().compareTo(receiptLine.get(field("unit_cost",BigDecimal.class))) != 0) return false; BigDecimal alreadyReturned = dsl.select(field("coalesce(sum(quantity), 0)", BigDecimal.class)).from(table("purchase_return_lines")).where(field("goods_receipt_line_id",Long.class).eq(line.goodsReceiptLineId())).fetchOne(field("coalesce(sum(quantity), 0)", BigDecimal.class)); BigDecimal available = receiptLine.get(field("received_qty",BigDecimal.class)).subtract(alreadyReturned == null ? BigDecimal.ZERO : alreadyReturned); if (line.quantity().compareTo(available) > 0) return false; } return true; }
     @Override @Transactional public Long createInvoice(Long org, Order order, Long receiptId, PurchasingDto.InvoiceRequest request, BigDecimal subtotal, BigDecimal tax, BigDecimal total) {
-        Record r=dsl.insertInto(INVOICES).set(field("organization_id",Long.class),org).set(field("store_id",Long.class),order.storeId()).set(field("supplier_id",Long.class),request.supplierId()).set(field("purchase_order_id",Long.class),order.id()).set(field("goods_receipt_id",Long.class),receiptId).set(field("invoice_no",String.class),request.invoiceNo()).set(field("invoice_date",java.time.LocalDate.class),request.invoiceDate()).set(field("subtotal",BigDecimal.class),subtotal).set(field("tax_amount",BigDecimal.class),tax).set(field("grand_total",BigDecimal.class),total).set(field("status",String.class),"UNPAID").set(field("version",Long.class),0L).returning(field("id",Long.class)).fetchOne(); if(r==null)throw new IllegalStateException("Purchase invoice was not created"); Long id=r.get(field("id",Long.class)); for(var x:request.lines()) dsl.insertInto(INVOICE_LINES).set(field("purchase_invoice_id",Long.class),id).set(field("product_id",Long.class),x.productId()).set(field("product_unit_id",Long.class),x.productUnitId()).set(field("goods_receipt_line_id",Long.class),x.goodsReceiptLineId()).set(field("quantity",BigDecimal.class),x.quantity()).set(field("unit_cost",BigDecimal.class),x.unitCost()).set(field("tax_amount",BigDecimal.class),x.taxAmount()).set(field("cgst_amount",BigDecimal.class),x.cgstAmount()).set(field("sgst_amount",BigDecimal.class),x.sgstAmount()).set(field("igst_amount",BigDecimal.class),x.igstAmount()).set(field("cess_amount",BigDecimal.class),x.cessAmount()).set(field("net_amount",BigDecimal.class),x.quantity().multiply(x.unitCost()).add(x.taxAmount())).execute(); return id;
+        Record r=dsl.insertInto(INVOICES).set(field("organization_id",Long.class),org).set(field("store_id",Long.class),order.storeId()).set(field("supplier_id",Long.class),request.supplierId()).set(field("purchase_order_id",Long.class),order.id()).set(field("goods_receipt_id",Long.class),receiptId).set(field("invoice_no", String.class), request.invoiceNo().trim()).set(field("invoice_date",java.time.LocalDate.class),request.invoiceDate()).set(field("subtotal",BigDecimal.class),subtotal).set(field("tax_amount",BigDecimal.class),tax).set(field("grand_total",BigDecimal.class),total).set(field("status",String.class),"UNPAID").set(field("version",Long.class),0L).returning(field("id",Long.class)).fetchOne(); if(r==null)throw new IllegalStateException("Purchase invoice was not created"); Long id=r.get(field("id",Long.class)); for(var x:request.lines()) dsl.insertInto(INVOICE_LINES).set(field("purchase_invoice_id",Long.class),id).set(field("product_id",Long.class),x.productId()).set(field("product_unit_id",Long.class),x.productUnitId()).set(field("goods_receipt_line_id",Long.class),x.goodsReceiptLineId()).set(field("quantity",BigDecimal.class),x.quantity()).set(field("unit_cost",BigDecimal.class),x.unitCost()).set(field("tax_amount",BigDecimal.class),x.taxAmount()).set(field("cgst_amount",BigDecimal.class),x.cgstAmount()).set(field("sgst_amount",BigDecimal.class),x.sgstAmount()).set(field("igst_amount",BigDecimal.class),x.igstAmount()).set(field("cess_amount",BigDecimal.class),x.cessAmount()).set(field("net_amount",BigDecimal.class),x.quantity().multiply(x.unitCost()).add(x.taxAmount())).execute(); return id;
     }
     @Override public Optional<ReturnAmounts> findReturnAmounts(Long org, Long returnId) { var subtotal = field("subtotal", BigDecimal.class); var tax = field("tax_amount", BigDecimal.class); var total = field("grand_total", BigDecimal.class); var cgst = field("coalesce((select sum(cgst_amount) from purchase_return_lines where purchase_return_id = purchase_returns.id), 0)", BigDecimal.class); var sgst = field("coalesce((select sum(sgst_amount) from purchase_return_lines where purchase_return_id = purchase_returns.id), 0)", BigDecimal.class); var igst = field("coalesce((select sum(igst_amount) from purchase_return_lines where purchase_return_id = purchase_returns.id), 0)", BigDecimal.class); var cess = field("coalesce((select sum(cess_amount) from purchase_return_lines where purchase_return_id = purchase_returns.id), 0)", BigDecimal.class); return dsl.select(subtotal, tax, cgst, sgst, igst, cess, total).from(table("purchase_returns")).where(field("organization_id",Long.class).eq(org)).and(field("id",Long.class).eq(returnId)).fetchOptional(r -> new ReturnAmounts(r.get(subtotal), r.get(tax), r.get(cgst), r.get(sgst), r.get(igst), r.get(cess), r.get(total))); }
     @Override @Transactional public Long createReturn(Long org, Long storeId, PurchasingDto.ReturnRequest request) {
