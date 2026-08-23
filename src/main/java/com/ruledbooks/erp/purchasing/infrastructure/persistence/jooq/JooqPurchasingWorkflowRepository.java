@@ -1,0 +1,36 @@
+package com.ruledbooks.erp.purchasing.infrastructure.persistence.jooq;
+
+import com.ruledbooks.erp.purchasing.application.dto.PurchasingDto;
+import com.ruledbooks.erp.purchasing.domain.model.PurchasingModels.Order;
+import com.ruledbooks.erp.purchasing.domain.repository.PurchasingWorkflowRepository;
+import org.jooq.DSLContext;
+import org.jooq.Record;
+import org.jooq.Table;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.jooq.impl.DSL.*;
+
+@Repository
+public class JooqPurchasingWorkflowRepository implements PurchasingWorkflowRepository {
+    private static final Table<Record> ORDERS = table("purchase_orders");
+    private static final Table<Record> RECEIPTS = table("goods_receipts");
+    private static final Table<Record> RECEIPT_LINES = table("goods_receipt_lines");
+    private static final Table<Record> INVOICES = table("purchase_invoices");
+    private static final Table<Record> INVOICE_LINES = table("purchase_invoice_lines");
+    private final DSLContext dsl;
+    public JooqPurchasingWorkflowRepository(DSLContext dsl) { this.dsl = dsl; }
+    @Override public Optional<Order> lockOrder(Long org, Long id) { return dsl.select().from(ORDERS).where(field("organization_id",Long.class).eq(org)).and(field("id",Long.class).eq(id)).forUpdate().fetchOptional(r -> null); }
+    @Override @Transactional public Long createReceipt(Long org, Order order, PurchasingDto.ReceiveRequest request) {
+        Record r = dsl.insertInto(RECEIPTS).set(field("organization_id",Long.class),org).set(field("store_id",Long.class),order.storeId()).set(field("warehouse_id",Long.class),request.warehouseId()).set(field("supplier_id",Long.class),order.supplierId()).set(field("purchase_order_id",Long.class),order.id()).set(field("receipt_no",String.class),"GR-"+UUID.randomUUID()).set(field("received_at",OffsetDateTime.class),OffsetDateTime.now()).set(field("status",String.class),"RECEIVED").set(field("version",Long.class),0L).returning(field("id",Long.class)).fetchOne(); if(r==null)throw new IllegalStateException("Goods receipt was not created"); Long id=r.get(field("id",Long.class)); for(var x:request.lines()) dsl.insertInto(RECEIPT_LINES).set(field("goods_receipt_id",Long.class),id).set(field("product_id",Long.class),x.productId()).set(field("product_batch_id",Long.class),x.batchId()).set(field("product_unit_id",Long.class),x.productUnitId()).set(field("received_qty",BigDecimal.class),x.quantity()).set(field("unit_cost",BigDecimal.class),x.unitCost()).set(field("expiry_date",java.time.LocalDate.class),x.expiryDate()).set(field("landed_cost",BigDecimal.class),BigDecimal.ZERO).execute(); return id;
+    }
+    @Override public Optional<Long> findReceipt(Long org, Long id) { return dsl.select(field("id",Long.class)).from(RECEIPTS).where(field("organization_id",Long.class).eq(org)).and(field("id",Long.class).eq(id)).fetchOptional(field("id",Long.class)); }
+    @Override @Transactional public Long createInvoice(Long org, Order order, Long receiptId, PurchasingDto.InvoiceRequest request, BigDecimal subtotal, BigDecimal tax, BigDecimal total) {
+        Record r=dsl.insertInto(INVOICES).set(field("organization_id",Long.class),org).set(field("store_id",Long.class),order.storeId()).set(field("supplier_id",Long.class),request.supplierId()).set(field("purchase_order_id",Long.class),order.id()).set(field("goods_receipt_id",Long.class),receiptId).set(field("invoice_no",String.class),request.invoiceNo()).set(field("invoice_date",java.time.LocalDate.class),request.invoiceDate()).set(field("subtotal",BigDecimal.class),subtotal).set(field("tax_amount",BigDecimal.class),tax).set(field("grand_total",BigDecimal.class),total).set(field("status",String.class),"UNPAID").set(field("version",Long.class),0L).returning(field("id",Long.class)).fetchOne(); if(r==null)throw new IllegalStateException("Purchase invoice was not created"); Long id=r.get(field("id",Long.class)); for(var x:request.lines()) dsl.insertInto(INVOICE_LINES).set(field("purchase_invoice_id",Long.class),id).set(field("product_id",Long.class),x.productId()).set(field("product_unit_id",Long.class),x.productUnitId()).set(field("quantity",BigDecimal.class),x.quantity()).set(field("unit_cost",BigDecimal.class),x.unitCost()).set(field("tax_amount",BigDecimal.class),x.taxAmount()).set(field("net_amount",BigDecimal.class),x.quantity().multiply(x.unitCost()).add(x.taxAmount())).execute(); return id;
+    }
+}
