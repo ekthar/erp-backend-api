@@ -85,38 +85,40 @@ public class PayablePostingService {
 
     @Transactional
     public void postReturnReversal(Long organizationId, Long storeId, Long supplierId, Long returnId,
-                                   BigDecimal amount, LocalDate returnDate) {
-        BigDecimal reversal = amount.setScale(2, RoundingMode.HALF_UP);
-        if (reversal.signum() <= 0) throw new IllegalArgumentException("Purchase return amount must be positive");
+                                   BigDecimal subtotal, BigDecimal cgst, BigDecimal sgst, BigDecimal igst,
+                                   BigDecimal cess, BigDecimal total, LocalDate returnDate) {
+        BigDecimal inventoryValue = subtotal.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal payableValue = total.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal debits = payableValue;
+        BigDecimal credits = inventoryValue.add(cgst).add(sgst).add(igst).add(cess).setScale(2, RoundingMode.HALF_UP);
+        if (payableValue.signum() <= 0 || debits.compareTo(credits) != 0) throw new IllegalArgumentException("Purchase return amounts do not reconcile");
         Record mapping = dsl.select().from(M).where(field("organization_id", Long.class).eq(organizationId)).fetchOptional()
                 .orElseThrow(() -> new IllegalStateException("Purchase ledger mapping is not configured for organization " + organizationId));
         Long inventoryAccount = validateMappedAccount(mapping, organizationId, "inventory_account_id", "Inventory");
+        Long cgstAccount = validateMappedAccount(mapping, organizationId, "input_cgst_account_id", "Input CGST");
+        Long sgstAccount = validateMappedAccount(mapping, organizationId, "input_sgst_account_id", "Input SGST");
+        Long igstAccount = validateMappedAccount(mapping, organizationId, "input_igst_account_id", "Input IGST");
         Long payableAccount = validateMappedAccount(mapping, organizationId, "payable_account_id", "Supplier payable");
+        Long cessAccount = cess.signum() > 0 ? validateMappedAccount(mapping, organizationId, "input_cess_account_id", "Input cess") : nullableMappedAccount(mapping, organizationId, "input_cess_account_id", "Input cess");
         Record entry = dsl.insertInto(table("journal_entries"))
-                .set(field("organization_id", Long.class), organizationId)
-                .set(field("store_id", Long.class), storeId)
+                .set(field("organization_id", Long.class), organizationId).set(field("store_id", Long.class), storeId)
                 .set(field("entry_no", String.class), "PURCHASE-RETURN-" + returnId + "-" + UUID.randomUUID())
-                .set(field("entry_date", LocalDate.class), returnDate)
-                .set(field("source_type", String.class), "PURCHASE_RETURN")
-                .set(field("source_id", Long.class), returnId)
-                .set(field("narration", String.class), "Purchase return " + returnId)
-                .set(field("status", String.class), "POSTED")
-                .set(field("posted_at", OffsetDateTime.class), OffsetDateTime.now())
+                .set(field("entry_date", LocalDate.class), returnDate).set(field("source_type", String.class), "PURCHASE_RETURN")
+                .set(field("source_id", Long.class), returnId).set(field("narration", String.class), "Purchase return " + returnId)
+                .set(field("status", String.class), "POSTED").set(field("posted_at", OffsetDateTime.class), OffsetDateTime.now())
                 .returning(field("id", Long.class)).fetchOne();
         if (entry == null) throw new IllegalStateException("Purchase return journal entry was not created");
         Long entryId = entry.get(field("id", Long.class));
-        Long payableLine = insertLine(entryId, payableAccount, reversal, BigDecimal.ZERO, returnId, supplierId);
-        insertLine(entryId, inventoryAccount, BigDecimal.ZERO, reversal, returnId, null);
-        dsl.insertInto(table("accounts_payable"))
-                .set(field("supplier_id", Long.class), supplierId)
-                .set(field("journal_entry_line_id", Long.class), payableLine)
-                .set(field("document_type", String.class), "PURCHASE_RETURN")
-                .set(field("document_id", Long.class), returnId)
-                .set(field("debit", BigDecimal.class), reversal)
-                .set(field("credit", BigDecimal.class), BigDecimal.ZERO)
-                .set(field("balance", BigDecimal.class), reversal.negate())
-                .set(field("due_date", LocalDate.class), returnDate)
-                .execute();
+        Long payableLine = insertLine(entryId, payableAccount, payableValue, BigDecimal.ZERO, returnId, supplierId);
+        insertLine(entryId, inventoryAccount, BigDecimal.ZERO, inventoryValue, returnId, null);
+        insertLine(entryId, cgstAccount, BigDecimal.ZERO, cgst, returnId, null);
+        insertLine(entryId, sgstAccount, BigDecimal.ZERO, sgst, returnId, null);
+        insertLine(entryId, igstAccount, BigDecimal.ZERO, igst, returnId, null);
+        insertLine(entryId, cessAccount, BigDecimal.ZERO, cess, returnId, null);
+        dsl.insertInto(table("accounts_payable")).set(field("supplier_id", Long.class), supplierId).set(field("journal_entry_line_id", Long.class), payableLine)
+                .set(field("document_type", String.class), "PURCHASE_RETURN").set(field("document_id", Long.class), returnId)
+                .set(field("debit", BigDecimal.class), payableValue).set(field("credit", BigDecimal.class), BigDecimal.ZERO)
+                .set(field("balance", BigDecimal.class), payableValue.negate()).set(field("due_date", LocalDate.class), returnDate).execute();
     }
 
     private Long validateMappedAccount(Record mapping, Long organizationId, String column, String label) {

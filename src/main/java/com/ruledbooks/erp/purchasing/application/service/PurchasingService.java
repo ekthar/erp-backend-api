@@ -68,12 +68,24 @@ public class PurchasingService {
 
     @Transactional
     public Long receive(Long orderId, PurchasingDto.ReceiveRequest request) {
-        Long org = organizationId(); Order order = workflowRepository.lockOrder(org, orderId).orElseThrow(() -> new IllegalArgumentException("Purchase order not found: " + orderId));
+        return receive(orderId, request, false);
+    }
+
+    @Transactional
+    public Long receiveApprovedOverage(Long orderId, PurchasingDto.ReceiveRequest request) {
+        return receive(orderId, request, true);
+    }
+
+    private Long receive(Long orderId, PurchasingDto.ReceiveRequest request, boolean authorizedOverage) {
+        Long org = organizationId(); Long orderUserId = CurrentUserContext.getCurrentUserId().orElse(null); Order order = workflowRepository.lockOrder(org, orderId).orElseThrow(() -> new IllegalArgumentException("Purchase order not found: " + orderId));
+        boolean overage = false;
         for (var received : request.lines()) {
             var ordered = order.lines().stream().filter(x -> x.productId().equals(received.productId()) && x.productUnitId().equals(received.productUnitId())).findFirst().orElseThrow(() -> new IllegalArgumentException("Receipt line is not present on the purchase order: " + received.productId()));
-            if (received.quantity().compareTo(ordered.orderedQty().subtract(ordered.receivedQty())) > 0) throw new IllegalArgumentException("Receipt quantity exceeds the outstanding purchase-order quantity for product " + received.productId());
+            if (received.quantity().compareTo(ordered.orderedQty().subtract(ordered.receivedQty())) > 0) overage = true;
         }
-        Long receiptId = workflowRepository.createReceipt(org, order, request);
+        if (overage && !authorizedOverage) throw new IllegalStateException("Receipt quantity exceeds the outstanding purchase-order quantity and requires purchasing:over-receipt approval");
+        if (overage && (request.overReceiptReason() == null || request.overReceiptReason().isBlank())) throw new IllegalArgumentException("An over-receipt reason is required");
+        Long receiptId = workflowRepository.createReceipt(org, order, request, overage, orderUserId, request.overReceiptReason());
         auditLogWriter.write(org, CurrentUserContext.getCurrentUserId().orElse(null), "GOODS_RECEIPT", receiptId, "CREATE", null, request.toString());
         return receiptId;
     }
@@ -81,7 +93,8 @@ public class PurchasingService {
     @Transactional
     public Long invoice(Long orderId, Long receiptId, PurchasingDto.InvoiceRequest request) {
         Long org = organizationId(); Order order = repository.find(org, orderId).orElseThrow(() -> new IllegalArgumentException("Purchase order not found: " + orderId));
-        if (!order.supplierId().equals(request.supplierId())) throw new IllegalArgumentException("Invoice supplier does not match the purchase order supplier");
+                if (!order.supplierId().equals(request.supplierId())) throw new IllegalArgumentException("Invoice supplier does not match the purchase order supplier");
+        if (request.lines().stream().anyMatch(line -> line.goodsReceiptLineId() == null)) throw new IllegalArgumentException("Every purchase invoice line must reference a goods-receipt line");
         if (!workflowRepository.receiptBelongsToOrder(org, receiptId, orderId, request.supplierId())) throw new IllegalArgumentException("Goods receipt does not belong to this purchase order and supplier");
         if (!workflowRepository.receiptCoversInvoiceLines(org, receiptId, request)) throw new IllegalArgumentException("Purchase invoice lines do not match the actual goods receipt quantities or costs");
         BigDecimal subtotal = request.lines().stream().map(x -> x.quantity().multiply(x.unitCost())).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, java.math.RoundingMode.HALF_UP);
@@ -93,7 +106,8 @@ public class PurchasingService {
         BigDecimal cess = request.lines().stream().map(x -> x.cessAmount() == null ? BigDecimal.ZERO : x.cessAmount()).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, java.math.RoundingMode.HALF_UP);
         payablePostingService.post(org, order.storeId(), request.supplierId(), invoiceId, subtotal, cgst, sgst, igst, cess, subtotal.add(tax).setScale(2, java.math.RoundingMode.HALF_UP), request.invoiceDate());
         for (var line : request.lines()) {
-            inventoryMovementService.post(new InventoryDto.CreateMovementRequest(order.warehouseId(), line.productId(), null, line.productUnitId(), "RECEIVED", line.quantity(), line.unitCost(), "PURCHASE_INVOICE", invoiceId, OffsetDateTime.now(), "purchase-invoice:" + invoiceId + ":product:" + line.productId()));
+            BigDecimal inventoryUnitCost = workflowRepository.findReceiptInventoryUnitCost(org, receiptId, line.goodsReceiptLineId()).orElseThrow(() -> new IllegalStateException("Receipt inventory cost was not found for line " + line.goodsReceiptLineId()));
+            inventoryMovementService.post(new InventoryDto.CreateMovementRequest(order.warehouseId(), line.productId(), null, line.productUnitId(), "RECEIVED", line.quantity(), inventoryUnitCost, "PURCHASE_INVOICE", invoiceId, OffsetDateTime.now(), "purchase-invoice:" + invoiceId + ":product:" + line.productId()));
         }
         auditLogWriter.write(org, CurrentUserContext.getCurrentUserId().orElse(null), "PURCHASE_INVOICE", invoiceId, "CREATE", null, request.toString());
         return invoiceId;
@@ -107,8 +121,8 @@ public class PurchasingService {
         Long storeId = workflowRepository.findReceiptStore(org, request.goodsReceiptId()).orElseThrow(() -> new IllegalArgumentException("Goods receipt store not found: " + request.goodsReceiptId()));
         Long warehouseId = workflowRepository.findReceiptWarehouse(org, request.goodsReceiptId()).orElseThrow(() -> new IllegalArgumentException("Goods receipt warehouse not found: " + request.goodsReceiptId()));
         Long returnId = workflowRepository.createReturn(org, storeId, request);
-        BigDecimal returnSubtotal = request.lines().stream().map(x -> x.quantity().multiply(x.unitCost())).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, java.math.RoundingMode.HALF_UP);
-        payablePostingService.postReturnReversal(org, storeId, request.supplierId(), returnId, returnSubtotal, LocalDate.now());
+        var returnAmounts = workflowRepository.findReturnAmounts(org, returnId).orElseThrow(() -> new IllegalStateException("Purchase return totals were not created"));
+        payablePostingService.postReturnReversal(org, storeId, request.supplierId(), returnId, returnAmounts.subtotal(), returnAmounts.cgst(), returnAmounts.sgst(), returnAmounts.igst(), returnAmounts.cess(), returnAmounts.total(), LocalDate.now());
         for (var line : request.lines()) inventoryMovementService.post(new InventoryDto.CreateMovementRequest(warehouseId, line.productId(), line.productBatchId(), line.productUnitId(), "OUT", line.quantity().negate(), line.unitCost(), "PURCHASE_RETURN", returnId, OffsetDateTime.now(), "purchase-return:" + returnId + ":receipt-line:" + line.goodsReceiptLineId()));
         auditLogWriter.write(org, CurrentUserContext.getCurrentUserId().orElse(null), "PURCHASE_RETURN", returnId, "CREATE", null, request.toString());
         return returnId;
