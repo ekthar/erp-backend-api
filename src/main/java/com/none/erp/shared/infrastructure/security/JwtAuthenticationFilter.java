@@ -20,6 +20,7 @@ import org.springframework.web.servlet.HandlerExceptionResolver;
 import java.io.IOException;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
@@ -79,7 +80,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         Long userId = claimAsLong(claims, "userId");
         Long organizationId = claimAsLong(claims, "organizationId");
         List<String> roleCodes = claimAsStrings(claims.get("roles"));
-        CurrentUserContext.set(userId, organizationId, roleCodes);
+        Long storeId = claimAsLong(claims, "storeId");
+        CurrentUserContext.set(userId, organizationId, roleCodes, storeId);
 
         if (username == null || SecurityContextHolder.getContext().getAuthentication() != null) {
             return;

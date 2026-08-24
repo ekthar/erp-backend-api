@@ -5,6 +5,7 @@ import com.none.erp.auth.application.dto.LoginRequest;
 import com.none.erp.auth.domain.model.User;
 import com.none.erp.auth.domain.repository.UserRepository;
 import com.none.erp.shared.infrastructure.security.JwtTokenService;
+import com.none.erp.user.domain.repository.UserStoreRepository;
 import org.jooq.DSLContext;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -14,6 +15,7 @@ import com.none.erp.auth.domain.repository.PermissionRepository;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.jooq.impl.DSL.field;
@@ -27,18 +29,20 @@ public class AuthenticationApplicationService {
     private final JwtTokenService jwtTokenService;
     private final DSLContext dsl;
     private final PermissionRepository permissionRepository;
+    private final UserStoreRepository userStoreRepository;
 
     public AuthenticationApplicationService(UserRepository userRepository,
                                             PasswordEncoder passwordEncoder,
                                             JwtTokenService jwtTokenService,
                                             PermissionRepository permissionRepository,
+                                            UserStoreRepository userStoreRepository,
                                             DSLContext dsl) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtTokenService = jwtTokenService;
         this.dsl = dsl;
         this.permissionRepository = permissionRepository;
-
+        this.userStoreRepository = userStoreRepository;
     }
 
     @Transactional
@@ -56,13 +60,15 @@ public class AuthenticationApplicationService {
 
         List<String> roles = userRepository.findRoleCodesByUserId(user.getId());
         List<String> permissions = permissionRepository.findPermissionCodesByUserId(user.getId());
+        Optional<Long> userStoreId = this.userStoreRepository.findPrimaryStoreByUserId(user.getId());
 
         String accessToken = jwtTokenService.generateAccessToken(
                 user.getId(),
                 user.getOrganizationId(),
                 user.getUsername(),
                 roles,
-                permissions
+                permissions,
+                userStoreId
         );
 
         String refreshToken = UUID.randomUUID().toString();
@@ -117,13 +123,14 @@ public class AuthenticationApplicationService {
 
         List<String> roles = userRepository.findRoleCodesByUserId(user.getId());
         List<String> permissions = permissionRepository.findPermissionCodesByUserId(user.getId());
-
+        Optional<Long> userStoreId = this.userStoreRepository.findPrimaryStoreByUserId(user.getId());
         String newAccessToken = jwtTokenService.generateAccessToken(
                 user.getId(),
                 user.getOrganizationId(),
                 user.getUsername(),
                 roles,
-                permissions
+                permissions,
+                userStoreId
         );
 
         return AuthTokenResponse.of(newAccessToken, refreshToken, jwtTokenService.getExpirationInSeconds());

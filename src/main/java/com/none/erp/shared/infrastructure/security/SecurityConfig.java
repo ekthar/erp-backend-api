@@ -37,6 +37,7 @@ public class SecurityConfig {
                         .requestMatchers(
                                 "/api/v1/auth/login",
                                 "/api/v1/auth/refresh",
+                                "/api/v1/health",
                                 "/actuator/health",
                                 "/error",
                                 "/v3/api-docs/**",
