@@ -104,7 +104,7 @@ public class RegisterService {
         Long userId = CurrentUserContext.getCurrentUserId().orElseThrow(() -> new IllegalArgumentException("Invalid User information."));
         Register updated = new Register(
                 existing.getId(),
-                existing.getOrganizationIdId(),
+                existing.getOrganizationId(),
                 existing.getStoreId(),
                 null,
                 existing.getCode(),

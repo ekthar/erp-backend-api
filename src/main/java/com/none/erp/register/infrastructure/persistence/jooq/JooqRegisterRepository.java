@@ -104,7 +104,7 @@ public class JooqRegisterRepository implements RegisterRepository {
             Record resultRecord =null;
             try {
                 resultRecord = dsl.insertInto(table("registers"))
-                        .set(field("organization_id"), register.getOrganizationIdId())
+                        .set(field("organization_id"), register.getOrganizationId())
                         .set(field("store_id"), register.getStoreId())
                         .set(field("code"), register.getCode())
                         .set(field("name"), register.getName())
@@ -131,7 +131,7 @@ public class JooqRegisterRepository implements RegisterRepository {
 
             return new Register(
                     generatedId,
-                    register.getOrganizationIdId(),
+                    register.getOrganizationId(),
                     register.getStoreId(),
                     null,
                     register.getCode(),
