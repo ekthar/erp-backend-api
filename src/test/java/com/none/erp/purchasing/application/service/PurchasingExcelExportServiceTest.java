@@ -36,6 +36,22 @@ class PurchasingExcelExportServiceTest {
     }
 
     @Test
+    void exportsAllPurchasingDatasetsInOneWorkbook() {
+        when(repository.findPurchaseOrders(42L, null, null, null)).thenReturn(List.of());
+        when(repository.findGoodsReceipts(42L, null, null, null)).thenReturn(List.of());
+        when(repository.findPurchaseInvoices(42L, null, null, null)).thenReturn(List.of());
+        when(repository.findPurchaseReturns(42L, null, null, null)).thenReturn(List.of());
+
+        byte[] workbook = service.exportAll(null, null, null);
+
+        assertThat(workbook).isNotEmpty();
+        verify(repository).findPurchaseOrders(eq(42L), eq(null), eq(null), eq(null));
+        verify(repository).findGoodsReceipts(eq(42L), eq(null), eq(null), eq(null));
+        verify(repository).findPurchaseInvoices(eq(42L), eq(null), eq(null), eq(null));
+        verify(repository).findPurchaseReturns(eq(42L), eq(null), eq(null), eq(null));
+    }
+
+    @Test
     void exportsTenantScopedPurchaseOrders() {
         when(repository.findPurchaseOrders(42L, 5L, 8L, "APPROVED")).thenReturn(List.of(
                 new PurchasingExportRepository.PurchaseOrderExportRow(

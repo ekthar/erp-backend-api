@@ -17,7 +17,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 @Service
 public class ProductExcelExportService {
@@ -39,6 +41,12 @@ public class ProductExcelExportService {
         Long organizationId = CurrentUserContext.getCurrentOrganizationId()
                 .orElseThrow(MissingOrganizationContextException::new);
         List<Product> products = productRepository.findAllForExport(organizationId, search, active);
+        Map<Long, String> autoBarcodes = new HashMap<>();
+        Map<Long, String> manualBarcodes = new HashMap<>();
+        barcodeRepository.findAllByOrganizationId(organizationId).forEach(barcode -> {
+            if ("AUTO".equalsIgnoreCase(barcode.getKind())) autoBarcodes.put(barcode.getProductId(), barcode.getBarcode());
+            if ("MANUAL".equalsIgnoreCase(barcode.getKind())) manualBarcodes.put(barcode.getProductId(), barcode.getBarcode());
+        });
         try (SXSSFWorkbook workbook = new SXSSFWorkbook(200);
              ByteArrayOutputStream output = new ByteArrayOutputStream()) {
             workbook.setCompressTempFiles(true);
@@ -49,12 +57,8 @@ public class ProductExcelExportService {
             }
             for (int index = 0; index < products.size(); index++) {
                 Product product = products.get(index);
-                String auto = null;
-                String manual = null;
-                for (Barcode barcode : barcodeRepository.findByProductId(product.getId(), organizationId)) {
-                    if ("AUTO".equalsIgnoreCase(barcode.getKind())) auto = barcode.getBarcode();
-                    if ("MANUAL".equalsIgnoreCase(barcode.getKind())) manual = barcode.getBarcode();
-                }
+                String auto = autoBarcodes.get(product.getId());
+                String manual = manualBarcodes.get(product.getId());
                 Row row = sheet.createRow(index + 1);
                 text(row.createCell(0), product.getId());
                 text(row.createCell(1), product.getOrganizationId());

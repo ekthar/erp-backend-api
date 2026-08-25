@@ -14,6 +14,8 @@ public interface BarcodeRepository {
 
     List<Barcode> findByProductId(Long productId, Long organizationId);
 
+    List<Barcode> findAllByOrganizationId(Long organizationId);
+
     Optional<Barcode> findByProductIdAndKind(
             Long productId,
             Long organizationId,

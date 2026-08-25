@@ -56,8 +56,8 @@ class ProductExcelServiceTest {
         when(productRepository.findAllByOrganizationId(anyLong(), anyInt(), anyInt(), anyString(), any()))
                 .thenReturn(List.of());
         when(barcodeRepository.existsByValue(anyString())).thenReturn(false);
-        when(importRepository.createPreview(anyLong(), any(), anyString(), anyString(), anyString(),
-                anyInt(), anyInt(), anyInt(), anyInt(), any()))
+        when(importRepository.createPreview(anyLong(), any(), anyString(), anyString(), anyString(), anyString(),
+                anyInt(), anyInt(), anyInt(), anyInt(), any(), any()))
                 .thenReturn(9L);
 
         var response = service.preview(workbook(
@@ -75,8 +75,8 @@ class ProductExcelServiceTest {
         when(productRepository.existsBySku(anyString())).thenReturn(false);
         when(productRepository.findAllByOrganizationId(anyLong(), anyInt(), anyInt(), anyString(), any()))
                 .thenReturn(List.of());
-        when(importRepository.createPreview(anyLong(), any(), anyString(), anyString(), anyString(),
-                anyInt(), anyInt(), anyInt(), anyInt(), any()))
+        when(importRepository.createPreview(anyLong(), any(), anyString(), anyString(), anyString(), anyString(),
+                anyInt(), anyInt(), anyInt(), anyInt(), any(), any()))
                 .thenReturn(9L);
 
         var response = service.preview(workbook(
@@ -91,7 +91,7 @@ class ProductExcelServiceTest {
 
     @Test
     void commitRequiresExplicitConfirmation() {
-        assertThatThrownBy(() -> service.commit(9L, false))
+        assertThatThrownBy(() -> service.commit(9L, false, "token"))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("confirmation");
     }

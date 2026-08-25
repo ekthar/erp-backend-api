@@ -28,6 +28,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.OffsetDateTime;
+import java.time.Duration;
+import java.util.UUID;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -74,16 +76,20 @@ public class ProductExcelService {
         int importable = (int) rows.stream().filter(ProductExcelDto.RowResult::importable).count();
         int warnings = (int) rows.stream().filter(row -> !row.warnings().isEmpty()).count();
         int rejected = rows.size() - importable;
+        String commitToken = UUID.randomUUID().toString();
+        OffsetDateTime now = OffsetDateTime.now();
         ProductExcelDto.PreviewResponse response = new ProductExcelDto.PreviewResponse(
-                null, "PREVIEWED", hash, rows.size(), importable, warnings, rejected, rows, groups);
+                null, "PREVIEWED", hash, commitToken, rows.size(), importable, warnings, rejected, rows, groups);
         try {
             Long id = importRepository.createPreview(
                     organizationId,
                     CurrentUserContext.getCurrentUserId().orElse(null),
                     safeFilename(file.getOriginalFilename()),
                     hash,
+                    commitToken,
                     objectMapper.writeValueAsString(response),
-                    rows.size(), importable, warnings, rejected, OffsetDateTime.now());
+                    rows.size(), importable, warnings, rejected, now, now.plus(Duration.ofMinutes(30)));
+            importRepository.saveRows(id, rows.stream().map(this::toImportRow).toList());
             return response.withImportBatchId(id);
         } catch (JsonProcessingException exception) {
             throw new IllegalStateException("Unable to store product import preview", exception);
@@ -104,7 +110,7 @@ public class ProductExcelService {
     }
 
     @Transactional
-    public ProductExcelDto.CommitResponse commit(Long id, boolean confirm) {
+    public ProductExcelDto.CommitResponse commit(Long id, boolean confirm, String commitToken) {
         if (!confirm) {
             throw new IllegalArgumentException("Import confirmation is required");
         }
@@ -117,6 +123,12 @@ public class ProductExcelService {
         }
         if (!"PREVIEWED".equals(batch.status())) {
             throw new ProductExcelImportExceptions.ImportNotCommitable(id, batch.status());
+        }
+        if (commitToken == null || !commitToken.equals(batch.commitToken())) {
+            throw new ProductExcelImportExceptions.ImportHashMismatch();
+        }
+        if (batch.expiresAt() == null || batch.expiresAt().isBefore(OffsetDateTime.now())) {
+            throw new ProductExcelImportExceptions.ImportNotCommitable(id, "EXPIRED");
         }
 
         ProductExcelDto.PreviewResponse preview = readPreview(batch);
@@ -144,6 +156,42 @@ public class ProductExcelService {
         }
         return new ProductExcelDto.CommitResponse(id, "COMMITTED", committed, skipped,
                 "Valid product rows were imported; existing and invalid rows were left unchanged");
+    }
+
+    @Transactional(readOnly = true)
+    public byte[] errorWorkbook(Long id) {
+        ProductExcelDto.PreviewResponse preview = getPreview(id);
+        try (Workbook workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook();
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            Sheet sheet = workbook.createSheet("Validation Results");
+            String[] headers = {"Row", "Status", "SKU", "Name", "Product Type", "Manual Barcode", "Errors", "Warnings"};
+            Row header = sheet.createRow(0);
+            for (int i = 0; i < headers.length; i++) header.createCell(i, CellType.STRING).setCellValue(headers[i]);
+            int outputRow = 1;
+            for (ProductExcelDto.RowResult row : preview.rows()) {
+                if (row.errors().isEmpty() && row.warnings().isEmpty()) continue;
+                Row result = sheet.createRow(outputRow++);
+                text(result.createCell(0), row.rowNumber());
+                text(result.createCell(1), row.status());
+                text(result.createCell(2), row.sku());
+                text(result.createCell(3), row.name());
+                text(result.createCell(4), row.productType());
+                text(result.createCell(5), row.manualBarcode());
+                text(result.createCell(6), row.errors().stream().map(ProductExcelDto.RowIssue::message).collect(Collectors.joining(" | ")));
+                text(result.createCell(7), row.warnings().stream().map(ProductExcelDto.RowIssue::message).collect(Collectors.joining(" | ")));
+            }
+            sheet.createFreezePane(0, 1);
+            sheet.setAutoFilter(new org.apache.poi.ss.util.CellRangeAddress(0, Math.max(outputRow - 1, 1), 0, headers.length - 1));
+            workbook.write(output);
+            return output.toByteArray();
+        } catch (IOException exception) {
+            throw new IllegalStateException("Unable to generate product import validation workbook", exception);
+        }
+    }
+
+    private void text(Cell cell, Object value) {
+        cell.setCellType(CellType.STRING);
+        cell.setCellValue(value == null ? "" : String.valueOf(value));
     }
 
     public byte[] template() {
@@ -188,19 +236,19 @@ public class ProductExcelService {
                 throw new ProductExcelImportExceptions.InvalidWorkbook("Workbook does not contain a sheet");
             }
             Sheet sheet = workbook.getSheetAt(0);
-            validateHeaders(sheet.getRow(0));
+            Map<String, Integer> columns = validateHeaders(sheet.getRow(0));
             List<ProductExcelDto.RowResult> rows = new ArrayList<>();
             int nonEmptyRows = 0;
             for (int i = 1; i <= sheet.getLastRowNum(); i++) {
                 Row row = sheet.getRow(i);
-                if (isEmpty(row)) {
+                if (isEmpty(row, columns)) {
                     continue;
                 }
                 nonEmptyRows++;
                 if (nonEmptyRows > MAX_ROWS) {
                     throw new ProductExcelImportExceptions.InvalidWorkbook("Workbook exceeds the maximum of " + MAX_ROWS + " product rows");
                 }
-                rows.add(validateRow(row, organizationId));
+                rows.add(validateRow(row, organizationId, columns));
             }
             return applyDuplicateRules(rows);
         } catch (ProductExcelImportExceptions.InvalidWorkbook exception) {
@@ -210,18 +258,18 @@ public class ProductExcelService {
         }
     }
 
-    private ProductExcelDto.RowResult validateRow(Row row, Long organizationId) {
+    private ProductExcelDto.RowResult validateRow(Row row, Long organizationId, Map<String, Integer> columns) {
         int rowNumber = row.getRowNum() + 1;
         List<ProductExcelDto.RowIssue> errors = new ArrayList<>();
         List<ProductExcelDto.RowIssue> warnings = new ArrayList<>();
-        String sku = text(row.getCell(0), rowNumber, "SKU", errors);
-        String name = text(row.getCell(1), rowNumber, "Name", errors);
-        String description = nullableText(row.getCell(2), rowNumber, "Description", errors);
-        String productType = text(row.getCell(3), rowNumber, "Product Type", errors);
-        Boolean trackBatch = bool(row.getCell(4), rowNumber, "Track Batch", errors);
-        Boolean trackSerial = bool(row.getCell(5), rowNumber, "Track Serial", errors);
-        Boolean trackExpiry = bool(row.getCell(6), rowNumber, "Track Expiry", errors);
-        String manualBarcode = nullableText(row.getCell(7), rowNumber, "Manual Barcode", errors);
+        String sku = text(cell(row, columns, "SKU"), rowNumber, "SKU", errors);
+        String name = text(cell(row, columns, "Name"), rowNumber, "Name", errors);
+        String description = nullableText(cell(row, columns, "Description"), rowNumber, "Description", errors);
+        String productType = text(cell(row, columns, "Product Type"), rowNumber, "Product Type", errors);
+        Boolean trackBatch = bool(cell(row, columns, "Track Batch"), rowNumber, "Track Batch", errors);
+        Boolean trackSerial = bool(cell(row, columns, "Track Serial"), rowNumber, "Track Serial", errors);
+        Boolean trackExpiry = bool(cell(row, columns, "Track Expiry"), rowNumber, "Track Expiry", errors);
+        String manualBarcode = nullableText(cell(row, columns, "Manual Barcode"), rowNumber, "Manual Barcode", errors);
 
         length(sku, 50, rowNumber, "SKU", errors);
         length(name, 200, rowNumber, "Name", errors);
@@ -249,6 +297,18 @@ public class ProductExcelService {
                 Boolean.FALSE.equals(trackSerial) ? false : trackSerial,
                 Boolean.FALSE.equals(trackExpiry) ? false : trackExpiry,
                 manualBarcode, List.copyOf(errors), List.copyOf(warnings));
+    }
+
+    private ProductImportRepository.ImportRow toImportRow(ProductExcelDto.RowResult row) {
+        try {
+            return new ProductImportRepository.ImportRow(
+                    row.rowNumber(), row.status(), row.sku(), row.name(), row.description(), row.productType(),
+                    Boolean.TRUE.equals(row.trackBatch()), Boolean.TRUE.equals(row.trackSerial()),
+                    Boolean.TRUE.equals(row.trackExpiry()), row.manualBarcode(),
+                    objectMapper.writeValueAsString(row.errors()), objectMapper.writeValueAsString(row.warnings()));
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("Unable to serialize product import issues", exception);
+        }
     }
 
     private List<ProductExcelDto.RowResult> applyDuplicateRules(List<ProductExcelDto.RowResult> rows) {
@@ -343,22 +403,51 @@ public class ProductExcelService {
         return new ProductExcelDto.RowIssue(row, column, code, message);
     }
 
-    private void validateHeaders(Row header) {
-        if (header == null || header.getLastCellNum() < EXPECTED_COLUMNS) {
-            throw new ProductExcelImportExceptions.InvalidWorkbook("The workbook is missing required product headers");
+    private Map<String, Integer> validateHeaders(Row header) {
+        if (header == null || header.getLastCellNum() <= 0) {
+            throw new ProductExcelImportExceptions.InvalidWorkbook("The workbook is missing product headers");
         }
-        for (int i = 0; i < HEADERS.size(); i++) {
+        Map<String, Integer> columns = new LinkedHashMap<>();
+        for (int i = 0; i < header.getLastCellNum(); i++) {
             String actual = formatter.formatCellValue(header.getCell(i)).trim();
-            if (!HEADERS.get(i).equalsIgnoreCase(actual)) {
-                throw new ProductExcelImportExceptions.InvalidWorkbook("Expected column " + HEADERS.get(i) + " at position " + (i + 1));
+            String canonical = canonicalHeader(actual);
+            if (canonical == null) continue;
+            if (columns.put(canonical, i) != null) {
+                throw new ProductExcelImportExceptions.InvalidWorkbook("Duplicate product header: " + actual);
             }
         }
+        for (String required : List.of("SKU", "Name", "Product Type")) {
+            if (!columns.containsKey(required)) {
+                throw new ProductExcelImportExceptions.InvalidWorkbook("Missing required product header: " + required);
+            }
+        }
+        return columns;
     }
 
-    private boolean isEmpty(Row row) {
+    private String canonicalHeader(String actual) {
+        String normalized = actual.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
+        return switch (normalized) {
+            case "sku", "productcode", "itemcode", "itemcodesku" -> "SKU";
+            case "name", "productname", "itemname" -> "Name";
+            case "description", "details" -> "Description";
+            case "producttype", "type", "itemtype" -> "Product Type";
+            case "trackbatch" -> "Track Batch";
+            case "trackserial" -> "Track Serial";
+            case "trackexpiry", "trackexpiration" -> "Track Expiry";
+            case "manualbarcode", "barcode", "barcodevalue", "barcodenumber" -> "Manual Barcode";
+            default -> null;
+        };
+    }
+
+    private Cell cell(Row row, Map<String, Integer> columns, String header) {
+        Integer index = columns.get(header);
+        return index == null ? null : row.getCell(index);
+    }
+
+    private boolean isEmpty(Row row, Map<String, Integer> columns) {
         if (row == null) return true;
-        for (int i = 0; i < HEADERS.size(); i++) {
-            Cell cell = row.getCell(i);
+        for (Integer index : columns.values()) {
+            Cell cell = row.getCell(index);
             if (cell != null && cell.getCellType() != CellType.BLANK && !formatter.formatCellValue(cell).isBlank()) return false;
         }
         return true;

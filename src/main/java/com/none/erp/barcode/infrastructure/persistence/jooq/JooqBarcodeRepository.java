@@ -56,6 +56,15 @@ public class JooqBarcodeRepository implements BarcodeRepository {
     }
 
     @Override
+    public List<Barcode> findAllByOrganizationId(Long organizationId) {
+        return dsl.selectFrom(table("product_barcodes"))
+                .where(organizationProductCondition(field("product_id", Long.class), organizationId))
+                .orderBy(field("product_id", Long.class).asc(), field("id", Long.class).asc())
+                .fetch()
+                .map(this::mapRecordToBarcode);
+    }
+
+    @Override
     public Optional<Barcode> findByProductIdAndKind(
             Long productId,
             Long organizationId,

@@ -20,14 +20,15 @@ public class JooqProductImportRepository implements ProductImportRepository {
     }
 
     @Override
-    public Long createPreview(Long organizationId, Long createdBy, String filename, String fileHash,
+    public Long createPreview(Long organizationId, Long createdBy, String filename, String fileHash, String commitToken,
                               String previewJson, int totalRows, int importableRows, int warningRows,
-                              int rejectedRows, OffsetDateTime createdAt) {
+                              int rejectedRows, OffsetDateTime createdAt, OffsetDateTime expiresAt) {
         Record record = dsl.insertInto(table("product_import_batches"))
                 .set(field("organization_id", Long.class), organizationId)
                 .set(field("created_by", Long.class), createdBy)
                 .set(field("original_filename", String.class), filename)
                 .set(field("file_sha256", String.class), fileHash)
+                .set(field("commit_token", String.class), commitToken)
                 .set(field("status", String.class), "PREVIEWED")
                 .set(field("preview_json", String.class), previewJson)
                 .set(field("total_rows", Integer.class), totalRows)
@@ -37,12 +38,57 @@ public class JooqProductImportRepository implements ProductImportRepository {
                 .set(field("committed_rows", Integer.class), 0)
                 .set(field("skipped_rows", Integer.class), 0)
                 .set(field("created_at", OffsetDateTime.class), createdAt)
+                .set(field("expires_at", OffsetDateTime.class), expiresAt)
                 .returning(field("id", Long.class))
                 .fetchOne();
         if (record == null) {
             throw new IllegalStateException("Product import preview was not created");
         }
         return record.get(field("id", Long.class));
+    }
+
+    @Override
+    public void saveRows(Long importBatchId, java.util.List<ImportRow> rows) {
+        for (ImportRow row : rows) {
+            Record inserted = dsl.insertInto(table("product_import_rows"))
+                    .set(field("import_batch_id", Long.class), importBatchId)
+                    .set(field("row_number", Integer.class), row.rowNumber())
+                    .set(field("status", String.class), row.status())
+                    .set(field("sku", String.class), row.sku())
+                    .set(field("name", String.class), row.name())
+                    .set(field("description", String.class), row.description())
+                    .set(field("product_type", String.class), row.productType())
+                    .set(field("track_batch", Boolean.class), row.trackBatch())
+                    .set(field("track_serial", Boolean.class), row.trackSerial())
+                    .set(field("track_expiry", Boolean.class), row.trackExpiry())
+                    .set(field("manual_barcode", String.class), row.manualBarcode())
+                    .returning(field("id", Long.class))
+                    .fetchOne();
+            if (inserted == null) {
+                throw new IllegalStateException("Product import row was not created");
+            }
+            Long rowId = inserted.get(field("id", Long.class));
+            insertIssues(rowId, "ERROR", row.errorsJson());
+            insertIssues(rowId, "WARNING", row.warningsJson());
+        }
+    }
+
+    private void insertIssues(Long rowId, String severity, String json) {
+        if (json == null || json.equals("[]")) return;
+        try {
+            com.fasterxml.jackson.databind.JsonNode issues = new com.fasterxml.jackson.databind.ObjectMapper().readTree(json);
+            for (com.fasterxml.jackson.databind.JsonNode issue : issues) {
+                dsl.insertInto(table("product_import_issues"))
+                        .set(field("import_row_id", Long.class), rowId)
+                        .set(field("severity", String.class), severity)
+                        .set(field("column_name", String.class), issue.path("column").asText(null))
+                        .set(field("code", String.class), issue.path("code").asText())
+                        .set(field("message", String.class), issue.path("message").asText())
+                        .execute();
+            }
+        } catch (com.fasterxml.jackson.core.JsonProcessingException exception) {
+            throw new IllegalStateException("Unable to persist product import issues", exception);
+        }
     }
 
     @Override
@@ -56,6 +102,7 @@ public class JooqProductImportRepository implements ProductImportRepository {
                         record.get(field("organization_id", Long.class)),
                         record.get(field("original_filename", String.class)),
                         record.get(field("file_sha256", String.class)),
+                        record.get(field("commit_token", String.class)),
                         record.get(field("status", String.class)),
                         record.get(field("preview_json", String.class)),
                         value(record, "total_rows"),
@@ -63,7 +110,8 @@ public class JooqProductImportRepository implements ProductImportRepository {
                         value(record, "warning_rows"),
                         value(record, "rejected_rows"),
                         value(record, "committed_rows"),
-                        value(record, "skipped_rows")));
+                        value(record, "skipped_rows"),
+                        record.get(field("expires_at", OffsetDateTime.class))));
     }
 
     @Override

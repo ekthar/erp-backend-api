@@ -48,12 +48,19 @@ public class ProductExcelController {
         return ResponseEntity.ok(excelService.getPreview(id));
     }
 
+    @GetMapping("/import/{id}/errors")
+    @PreAuthorize("hasAuthority('products:import')")
+    public ResponseEntity<byte[]> errors(@PathVariable Long id) {
+        return attachment("product-import-validation-results.xlsx", excelService.errorWorkbook(id));
+    }
+
     @PostMapping("/import/{id}/commit")
     @PreAuthorize("hasAuthority('products:import')")
     public ResponseEntity<ProductExcelDto.CommitResponse> commit(
             @PathVariable Long id,
-            @RequestParam(defaultValue = "false") boolean confirm) {
-        return ResponseEntity.ok(excelService.commit(id, confirm));
+            @RequestParam boolean confirm,
+            @RequestParam String commitToken) {
+        return ResponseEntity.ok(excelService.commit(id, confirm, commitToken));
     }
 
     @GetMapping("/export")

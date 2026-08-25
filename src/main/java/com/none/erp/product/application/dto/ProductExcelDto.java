@@ -44,6 +44,7 @@ public final class ProductExcelDto {
             Long importBatchId,
             String status,
             String fileHash,
+            String commitToken,
             int totalRows,
             int importableRows,
             int warningRows,
@@ -52,8 +53,8 @@ public final class ProductExcelDto {
             List<DuplicateGroup> duplicateGroups
     ) {
         public PreviewResponse withImportBatchId(Long id) {
-            return new PreviewResponse(id, status, fileHash, totalRows, importableRows,
-                    warningRows, rejectedRows, rows, duplicateGroups);
+                        return new PreviewResponse(id, status, fileHash, commitToken, totalRows, importableRows, warningRows, rejectedRows, rows, duplicateGroups);
+
         }
     }
 

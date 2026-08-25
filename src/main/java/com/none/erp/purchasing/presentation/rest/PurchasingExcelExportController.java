@@ -23,6 +23,15 @@ public class PurchasingExcelExportController {
         this.service = service;
     }
 
+    @GetMapping("/export")
+    @PreAuthorize("hasAuthority('purchase-orders:export')")
+    public ResponseEntity<byte[]> exportAll(
+            @RequestParam(required = false) Long storeId,
+            @RequestParam(required = false) Long supplierId,
+            @RequestParam(required = false) String status) {
+        return attachment("purchasing.xlsx", service.exportAll(storeId, supplierId, status));
+    }
+
     @GetMapping("/purchase-orders/export")
     @PreAuthorize("hasAuthority('purchase-orders:export')")
     public ResponseEntity<byte[]> export(
@@ -33,6 +42,14 @@ public class PurchasingExcelExportController {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.parseMediaType(ProductExcelService.XLSX_CONTENT_TYPE));
         headers.setContentDisposition(ContentDisposition.attachment().filename("purchase-orders.xlsx").build());
+        headers.setCacheControl("no-store");
+        return ResponseEntity.ok().headers(headers).body(workbook);
+    }
+
+    private ResponseEntity<byte[]> attachment(String filename, byte[] workbook) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.parseMediaType(ProductExcelService.XLSX_CONTENT_TYPE));
+        headers.setContentDisposition(ContentDisposition.attachment().filename(filename).build());
         headers.setCacheControl("no-store");
         return ResponseEntity.ok().headers(headers).body(workbook);
     }
