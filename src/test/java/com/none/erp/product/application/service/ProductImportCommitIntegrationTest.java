@@ -111,7 +111,7 @@ class ProductImportCommitIntegrationTest {
 
         assertThat(storedJson).doesNotContain(response.commitToken());
         assertThat(jdbcTemplate.queryForObject(
-                "SELECT (preview_json::jsonb ->> 'commitToken') IS NULL",
+                "SELECT (preview_json::jsonb ->> 'commitToken') IS NULL FROM product_import_batches WHERE id = ?",
                 Boolean.class, response.importBatchId())).isTrue();
     }
 
