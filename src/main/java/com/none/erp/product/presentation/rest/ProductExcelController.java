@@ -1,0 +1,74 @@
+package com.none.erp.product.presentation.rest;
+
+import com.none.erp.product.application.dto.ProductExcelDto;
+import com.none.erp.product.application.service.ProductExcelExportService;
+import com.none.erp.product.application.service.ProductExcelService;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+
+@RestController
+@RequestMapping("/api/v1/products")
+@Tag(name = "Product Excel", description = "Product Excel import and export")
+public class ProductExcelController {
+    private final ProductExcelService excelService;
+    private final ProductExcelExportService exportService;
+
+    public ProductExcelController(ProductExcelService excelService, ProductExcelExportService exportService) {
+        this.excelService = excelService;
+        this.exportService = exportService;
+    }
+
+    @GetMapping("/import/template")
+    @PreAuthorize("hasAuthority('products:import')")
+    public ResponseEntity<byte[]> template() {
+        return attachment("product-import-template.xlsx", excelService.template());
+    }
+
+    @PostMapping(value = "/import/preview", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasAuthority('products:import')")
+    public ResponseEntity<ProductExcelDto.PreviewResponse> preview(@RequestPart("file") MultipartFile file) {
+        return ResponseEntity.ok(excelService.preview(file));
+    }
+
+    @GetMapping("/import/{id}")
+    @PreAuthorize("hasAuthority('products:import')")
+    public ResponseEntity<ProductExcelDto.PreviewResponse> getPreview(@PathVariable Long id) {
+        return ResponseEntity.ok(excelService.getPreview(id));
+    }
+
+    @PostMapping("/import/{id}/commit")
+    @PreAuthorize("hasAuthority('products:import')")
+    public ResponseEntity<ProductExcelDto.CommitResponse> commit(
+            @PathVariable Long id,
+            @RequestParam(defaultValue = "false") boolean confirm) {
+        return ResponseEntity.ok(excelService.commit(id, confirm));
+    }
+
+    @GetMapping("/export")
+    @PreAuthorize("hasAuthority('products:export')")
+    public ResponseEntity<byte[]> export(
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) Boolean active) {
+        return attachment("products.xlsx", exportService.export(search, active));
+    }
+
+    private ResponseEntity<byte[]> attachment(String filename, byte[] content) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.parseMediaType(ProductExcelService.XLSX_CONTENT_TYPE));
+        headers.setContentDisposition(ContentDisposition.attachment().filename(filename).build());
+        headers.setCacheControl("no-store");
+        return ResponseEntity.ok().headers(headers).body(content);
+    }
+}

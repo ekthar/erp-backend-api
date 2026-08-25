@@ -11,6 +11,8 @@ public interface ProductRepository {
 
     List<Product> findAllByOrganizationId(Long organizationId, int limit, int offset, String search, Boolean active);
 
+    List<Product> findAllForExport(Long organizationId, String search, Boolean active);
+
     long countByOrganizationId(Long organizationId, String search, Boolean active);
 
     boolean existsBySku(String sku);

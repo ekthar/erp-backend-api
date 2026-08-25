@@ -25,6 +25,8 @@ public interface BarcodeRepository {
             Long organizationId
     );
 
+    boolean existsByValue(String barcode);
+
     String nextAutoBarcode();
 
     Barcode create(

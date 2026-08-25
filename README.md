@@ -168,3 +168,11 @@ Epic 6 payment/refund integration is intentionally not changed by the integratio
 ## Further documentation
 
 Start with [`docs/epics/README.md`](docs/epics/README.md), then open the Epic document that matches the feature being changed. The Epic files contain file maps, route inventories, execution flows, database notes, test coverage, edge cases, security considerations, and explicit unresolved items.
+
+## Excel product import and purchasing export
+
+The product Excel workflow is preview-first and non-destructive. Upload an `.xlsx` workbook to `POST /api/v1/products/import/preview`; the service validates headers, required fields, length limits, strict boolean values, duplicate SKUs, duplicate barcodes, existing SKU/barcode conflicts, and possible duplicate names. The response groups duplicate rows and identifies which rows are importable, warning-only, or rejected without modifying product data.
+
+After review, commit a preview with `POST /api/v1/products/import/{id}/commit?confirm=true`. Existing products are never updated or deleted. Each imported product receives an automatic barcode; a supplied manual barcode is retained only when it is unique. Barcode and product creation occur through the existing transactional product workflow. Duplicate product names are warnings, while duplicate or already-used barcodes are blocking conflicts. An uploaded workbook is recorded as an auditable import batch; it is not converted into an inventory product batch.
+
+Download the official template from `GET /api/v1/products/import/template`. Product exports are available from `GET /api/v1/products/export`, and tenant-scoped purchase-order exports are available from `GET /api/v1/purchasing/purchase-orders/export` with optional `storeId`, `supplierId`, and `status` filters. New Excel-related permissions and import metadata use forward Flyway migrations beginning at `V500`.

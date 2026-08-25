@@ -82,6 +82,13 @@ public class JooqBarcodeRepository implements BarcodeRepository {
     }
 
     @Override
+    public boolean existsByValue(String barcode) {
+        return dsl.fetchExists(
+                dsl.selectFrom(table("product_barcodes"))
+                        .where(field("barcode", String.class).eq(barcode)));
+    }
+
+    @Override
     public String nextAutoBarcode() {
         Long value = dsl.select(field("nextval('product_auto_barcode_seq')", Long.class))
                 .fetchOne(0, Long.class);

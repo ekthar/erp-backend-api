@@ -51,6 +51,15 @@ public class JooqProductRepository implements ProductRepository {
     }
 
     @Override
+    public List<Product> findAllForExport(Long organizationId, String search, Boolean active) {
+        return dsl.selectFrom(table("products"))
+                .where(buildFilter(organizationId, search, active))
+                .orderBy(field("id", Long.class).asc())
+                .fetch()
+                .map(this::mapRecordToProduct);
+    }
+
+    @Override
     public long countByOrganizationId(Long organizationId, String search, Boolean active) {
         Long count = dsl.selectCount()
                 .from(table("products"))
