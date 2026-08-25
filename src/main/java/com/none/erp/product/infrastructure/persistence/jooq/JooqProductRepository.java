@@ -85,6 +85,8 @@ public class JooqProductRepository implements ProductRepository {
                     .set(field("sku"), product.getSku())
                     .set(field("name"), product.getName())
                     .set(field("description"), product.getDescription())
+                    .set(field("category_id"), product.getCategoryId())
+                    .set(field("brand_id"), product.getBrandId())
                     .set(field("product_type"), product.getProductType())
                     .set(field("track_batch"), product.isTrackBatch())
                     .set(field("track_serial"), product.isTrackSerial())
@@ -126,9 +128,12 @@ public class JooqProductRepository implements ProductRepository {
     public Optional<Product> update(Product product, Long expectedVersion) {
         int updated = dsl.update(table("products"))
                 .set(field("name"), product.getName())
-                .set(field("description"), product.getDescription())
-                .set(field("product_type"), product.getProductType())
-                .set(field("track_batch"), product.isTrackBatch())
+                                    .set(field("description"), product.getDescription())
+                    .set(field("category_id"), product.getCategoryId())
+                    .set(field("brand_id"), product.getBrandId())
+                    .set(field("product_type"), product.getProductType())
+                    .set(field("track_batch"), product.isTrackBatch())
+
                 .set(field("track_serial"), product.isTrackSerial())
                 .set(field("track_expiry"), product.isTrackExpiry())
                 .set(field("is_active"), product.isActive())
@@ -187,6 +192,8 @@ public class JooqProductRepository implements ProductRepository {
                 record.get("sku", String.class),
                 record.get("name", String.class),
                 record.get("description", String.class),
+                record.get("category_id", Long.class),
+                record.get("brand_id", Long.class),
                 record.get("product_type", String.class),
                 record.get("track_batch", Boolean.class),
                 record.get("track_serial", Boolean.class),

@@ -12,6 +12,7 @@ import org.springframework.stereotype.Repository;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 import static org.jooq.impl.DSL.*;
@@ -35,6 +36,21 @@ public class JooqCategoryRepository implements CategoryRepository {
                 .fetchOne(0, Long.class);
         return count == null ? 0L : count;
     }
+    public Optional<Category> findByCodeAndOrganizationId(String code, Long organizationId) {
+        return dsl.selectFrom(table("product_categories"))
+                .where(field("organization_id", Long.class).eq(organizationId))
+                .and(lower(field("code", String.class)).eq(code.toLowerCase(Locale.ROOT)))
+                .fetchOptional().map(this::map);
+    }
+
+    public List<Category> findByNameAndOrganizationId(String name, Long organizationId) {
+        return dsl.selectFrom(table("product_categories"))
+                .where(field("organization_id", Long.class).eq(organizationId))
+                .and(lower(field("name", String.class)).eq(name.toLowerCase(Locale.ROOT)))
+                .orderBy(field("id", Long.class).asc())
+                .fetch().map(this::map);
+    }
+
     public boolean existsByCodeAndOrganizationId(String code, Long organizationId) {
         return dsl.fetchExists(dsl.selectFrom(table("product_categories"))
                 .where(field("organization_id", Long.class).eq(organizationId)).and(field("code", String.class).eq(code)));

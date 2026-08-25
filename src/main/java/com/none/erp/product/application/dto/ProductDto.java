@@ -20,7 +20,9 @@ public final class ProductDto {
             Boolean trackBatch,
             Boolean trackSerial,
             Boolean trackExpiry,
-            @Size(max = 100) String manualBarcode
+            @Size(max = 100) String manualBarcode,
+            Long categoryId,
+            Long brandId
     ) {
 
         public CreateProductRequest(
@@ -32,7 +34,20 @@ public final class ProductDto {
                 Boolean trackSerial,
                 Boolean trackExpiry
         ) {
-            this(sku, name, description, productType, trackBatch, trackSerial, trackExpiry, null);
+            this(sku, name, description, productType, trackBatch, trackSerial, trackExpiry, null, null, null);
+        }
+
+        public CreateProductRequest(
+                String sku,
+                String name,
+                String description,
+                String productType,
+                Boolean trackBatch,
+                Boolean trackSerial,
+                Boolean trackExpiry,
+                String manualBarcode
+        ) {
+            this(sku, name, description, productType, trackBatch, trackSerial, trackExpiry, manualBarcode, null, null);
         }
     }
 
@@ -44,8 +59,23 @@ public final class ProductDto {
             Boolean trackSerial,
             Boolean trackExpiry,
             Boolean isActive,
-            @NotNull @PositiveOrZero Long expectedVersion
+            @NotNull @PositiveOrZero Long expectedVersion,
+            Long categoryId,
+            Long brandId
     ) {
+        public UpdateProductRequest(
+                String name,
+                String description,
+                String productType,
+                Boolean trackBatch,
+                Boolean trackSerial,
+                Boolean trackExpiry,
+                Boolean isActive,
+                Long expectedVersion
+        ) {
+            this(name, description, productType, trackBatch, trackSerial, trackExpiry, isActive,
+                    expectedVersion, null, null);
+        }
     }
 
     public record ChangeProductStatusRequest(
@@ -59,6 +89,8 @@ public final class ProductDto {
             String sku,
             String name,
             String description,
+            Long categoryId,
+            Long brandId,
             String productType,
             Boolean trackBatch,
             Boolean trackSerial,

@@ -6,6 +6,8 @@ import com.none.erp.barcode.application.dto.BarcodeDto;
 import com.none.erp.product.application.dto.ProductDto.CreateProductRequest;
 import com.none.erp.product.application.dto.ProductDto.ProductResponse;
 import com.none.erp.barcode.application.service.BarcodeService;
+import com.none.erp.brand.domain.repository.BrandRepository;
+import com.none.erp.category.domain.repository.CategoryRepository;
 import com.none.erp.product.application.dto.ProductDto.UpdateProductRequest;
 import com.none.erp.product.domain.exception.ProductAlreadyExistsException;
 import com.none.erp.product.domain.exception.ProductNotFoundException;
@@ -31,15 +33,21 @@ public class ProductService {
 
     private final ProductRepository productRepository;
     private final BarcodeService barcodeService;
+    private final CategoryRepository categoryRepository;
+    private final BrandRepository brandRepository;
     private final AuditLogWriter auditLogWriter;
     private final ObjectMapper objectMapper;
 
     public ProductService(ProductRepository productRepository,
                           BarcodeService barcodeService,
+                          CategoryRepository categoryRepository,
+                          BrandRepository brandRepository,
                           AuditLogWriter auditLogWriter,
                           ObjectMapper objectMapper) {
         this.productRepository = productRepository;
         this.barcodeService = barcodeService;
+        this.categoryRepository = categoryRepository;
+        this.brandRepository = brandRepository;
         this.auditLogWriter = auditLogWriter;
         this.objectMapper = objectMapper;
     }
@@ -55,6 +63,7 @@ public class ProductService {
         if (productRepository.existsBySku(sku)) {
             throw new ProductAlreadyExistsException(sku);
         }
+        validateClassifications(request.categoryId(), request.brandId(), organizationId);
 
         OffsetDateTime now = OffsetDateTime.now();
         Product product = new Product(
@@ -63,6 +72,8 @@ public class ProductService {
                 sku,
                 normalize(request.name()),
                 normalizeNullable(request.description()),
+                request.categoryId(),
+                request.brandId(),
                 productType,
                 Boolean.TRUE.equals(request.trackBatch()),
                 Boolean.TRUE.equals(request.trackSerial()),
@@ -126,12 +137,15 @@ public class ProductService {
         Long organizationId = requiredOrganizationId();
         Product existing = findProduct(id, organizationId);
 
+        validateClassifications(request.categoryId(), request.brandId(), organizationId);
         Product updated = new Product(
                 existing.getId(),
                 existing.getOrganizationId(),
                 existing.getSku(),
                 normalize(request.name()),
                 normalizeNullable(request.description()),
+                request.categoryId() != null ? request.categoryId() : existing.getCategoryId(),
+                request.brandId() != null ? request.brandId() : existing.getBrandId(),
                 normalize(request.productType()).toUpperCase(),
                 request.trackBatch() != null ? request.trackBatch() : existing.isTrackBatch(),
                 request.trackSerial() != null ? request.trackSerial() : existing.isTrackSerial(),
@@ -168,6 +182,8 @@ public class ProductService {
                 existing.getSku(),
                 existing.getName(),
                 existing.getDescription(),
+                existing.getCategoryId(),
+                existing.getBrandId(),
                 existing.getProductType(),
                 existing.isTrackBatch(),
                 existing.isTrackSerial(),
@@ -191,6 +207,23 @@ public class ProductService {
                 toAuditJson(saved)
         );
         return mapToResponse(saved);
+    }
+
+    private void validateClassifications(Long categoryId, Long brandId, Long organizationId) {
+        if (categoryId != null) {
+            var category = categoryRepository.findByIdAndOrganizationId(categoryId, organizationId)
+                    .orElseThrow(() -> new IllegalArgumentException("Category does not exist in the current organization: " + categoryId));
+            if (!category.isActive()) {
+                throw new IllegalArgumentException("Category is inactive: " + categoryId);
+            }
+        }
+        if (brandId != null) {
+            var brand = brandRepository.findByIdAndOrganizationId(brandId, organizationId)
+                    .orElseThrow(() -> new IllegalArgumentException("Brand does not exist in the current organization: " + brandId));
+            if (!brand.isActive()) {
+                throw new IllegalArgumentException("Brand is inactive: " + brandId);
+            }
+        }
     }
 
     private Product findProduct(Long id, Long organizationId) {
@@ -235,6 +268,8 @@ public class ProductService {
                 product.getSku(),
                 product.getName(),
                 product.getDescription(),
+                product.getCategoryId(),
+                product.getBrandId(),
                 product.getProductType(),
                 product.isTrackBatch(),
                 product.isTrackSerial(),
@@ -253,6 +288,8 @@ public class ProductService {
         snapshot.put("sku", product.getSku());
         snapshot.put("name", product.getName());
         snapshot.put("description", product.getDescription());
+        snapshot.put("categoryId", product.getCategoryId());
+        snapshot.put("brandId", product.getBrandId());
         snapshot.put("productType", product.getProductType());
         snapshot.put("trackBatch", product.isTrackBatch());
         snapshot.put("trackSerial", product.isTrackSerial());

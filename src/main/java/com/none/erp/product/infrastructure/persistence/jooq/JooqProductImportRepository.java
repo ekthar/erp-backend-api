@@ -62,6 +62,14 @@ public class JooqProductImportRepository implements ProductImportRepository {
                     .set(field("track_serial", Boolean.class), row.trackSerial())
                     .set(field("track_expiry", Boolean.class), row.trackExpiry())
                     .set(field("manual_barcode", String.class), row.manualBarcode())
+                    .set(field("classification_category_id", Long.class), row.classificationCategoryId())
+                    .set(field("category_id", Long.class), row.categoryId())
+                    .set(field("category_code", String.class), row.categoryCode())
+                    .set(field("category_name", String.class), row.categoryName())
+                    .set(field("subcategory_id", Long.class), row.subcategoryId())
+                    .set(field("subcategory_code", String.class), row.subcategoryCode())
+                    .set(field("subcategory_name", String.class), row.subcategoryName())
+                    .set(field("category_status", String.class), row.categoryStatus())
                     .returning(field("id", Long.class))
                     .fetchOne();
             if (inserted == null) {
@@ -111,7 +119,8 @@ public class JooqProductImportRepository implements ProductImportRepository {
                         value(record, "rejected_rows"),
                         value(record, "committed_rows"),
                         value(record, "skipped_rows"),
-                        record.get(field("expires_at", OffsetDateTime.class))));
+                        record.get(field("expires_at", OffsetDateTime.class)),
+                        valueLong(record, "preview_version")));
     }
 
     @Override
@@ -129,6 +138,40 @@ public class JooqProductImportRepository implements ProductImportRepository {
     }
 
     @Override
+    public boolean updateCategoryAssignment(Long id, Long organizationId, java.util.List<Integer> rowNumbers,
+                                            Long categoryId, String categoryCode, String categoryName,
+                                            Long subcategoryId, String subcategoryCode, String subcategoryName,
+                                            long expectedPreviewVersion, String previewJson,
+                                            int importableRows, int warningRows, int rejectedRows,
+                                            long newPreviewVersion) {
+        if (rowNumbers == null || rowNumbers.isEmpty()) return false;
+        int updatedRows = dsl.update(table("product_import_rows"))
+                .set(field("category_id", Long.class), categoryId)
+                .set(field("category_code", String.class), categoryCode)
+                .set(field("category_name", String.class), categoryName)
+                .set(field("subcategory_id", Long.class), subcategoryId)
+                .set(field("subcategory_code", String.class), subcategoryCode)
+                .set(field("subcategory_name", String.class), subcategoryName)
+                .set(field("classification_category_id", Long.class), subcategoryId != null ? subcategoryId : categoryId)
+                .set(field("category_status", String.class), subcategoryId != null ? "ASSIGNED" : (categoryId != null ? "ASSIGNED" : "MISSING"))
+                .where(field("import_batch_id", Long.class).eq(id))
+                .and(field("row_number", Integer.class).in(rowNumbers))
+                .execute();
+        if (updatedRows != rowNumbers.size()) return false;
+        return dsl.update(table("product_import_batches"))
+                .set(field("preview_json", String.class), previewJson)
+                .set(field("importable_rows", Integer.class), importableRows)
+                .set(field("warning_rows", Integer.class), warningRows)
+                .set(field("rejected_rows", Integer.class), rejectedRows)
+                .set(field("preview_version", Long.class), newPreviewVersion)
+                .where(field("id", Long.class).eq(id))
+                .and(field("organization_id", Long.class).eq(organizationId))
+                .and(field("status", String.class).eq("PREVIEWED"))
+                .and(field("preview_version", Long.class).eq(expectedPreviewVersion))
+                .execute() == 1;
+    }
+
+    @Override
     public boolean markFailed(Long id, Long organizationId, String status, OffsetDateTime completedAt) {
         return dsl.update(table("product_import_batches"))
                 .set(field("status", String.class), status)
@@ -136,6 +179,11 @@ public class JooqProductImportRepository implements ProductImportRepository {
                 .where(field("id", Long.class).eq(id))
                 .and(field("organization_id", Long.class).eq(organizationId))
                 .execute() == 1;
+    }
+
+    private long valueLong(Record record, String name) {
+        Long value = record.get(field(name, Long.class));
+        return value == null ? 0L : value;
     }
 
     private int value(Record record, String name) {

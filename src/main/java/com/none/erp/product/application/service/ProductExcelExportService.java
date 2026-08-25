@@ -24,7 +24,7 @@ import java.util.Map;
 @Service
 public class ProductExcelExportService {
     private static final List<String> HEADERS = List.of(
-            "ID", "Organization ID", "SKU", "Name", "Description", "Product Type",
+            "ID", "Organization ID", "SKU", "Name", "Description", "Category ID", "Brand ID", "Product Type",
             "Track Batch", "Track Serial", "Track Expiry", "Active", "Auto Barcode", "Manual Barcode",
             "Created At", "Updated At");
 
@@ -65,15 +65,17 @@ public class ProductExcelExportService {
                 text(row.createCell(2), product.getSku());
                 text(row.createCell(3), product.getName());
                 text(row.createCell(4), product.getDescription());
-                text(row.createCell(5), product.getProductType());
-                text(row.createCell(6), product.isTrackBatch());
-                text(row.createCell(7), product.isTrackSerial());
-                text(row.createCell(8), product.isTrackExpiry());
-                text(row.createCell(9), product.isActive());
-                text(row.createCell(10), auto);
-                text(row.createCell(11), manual);
-                text(row.createCell(12), product.getCreatedAt());
-                text(row.createCell(13), product.getUpdatedAt());
+                text(row.createCell(5), product.getCategoryId());
+                text(row.createCell(6), product.getBrandId());
+                text(row.createCell(7), product.getProductType());
+                text(row.createCell(8), product.isTrackBatch());
+                text(row.createCell(9), product.isTrackSerial());
+                text(row.createCell(10), product.isTrackExpiry());
+                text(row.createCell(11), product.isActive());
+                text(row.createCell(12), auto);
+                text(row.createCell(13), manual);
+                text(row.createCell(14), product.getCreatedAt());
+                text(row.createCell(15), product.getUpdatedAt());
             }
             sheet.createFreezePane(0, 1);
             sheet.setAutoFilter(new org.apache.poi.ss.util.CellRangeAddress(0, Math.max(products.size(), 1), 0, HEADERS.size() - 1));
