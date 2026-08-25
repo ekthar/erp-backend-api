@@ -10,6 +10,7 @@ public interface CategoryRepository {
     long countByOrganizationId(Long organizationId, String search);
     Optional<Category> findByCodeAndOrganizationId(String code, Long organizationId);
     List<Category> findByNameAndOrganizationId(String name, Long organizationId);
+    List<Category> findAllForLookup(Long organizationId);
     boolean existsByCodeAndOrganizationId(String code, Long organizationId);
     boolean existsByIdAndOrganizationId(Long id, Long organizationId);
     Category create(Category category);

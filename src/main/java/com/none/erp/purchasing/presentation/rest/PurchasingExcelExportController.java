@@ -1,7 +1,7 @@
 package com.none.erp.purchasing.presentation.rest;
 
-import com.none.erp.product.application.service.ProductExcelService;
 import com.none.erp.purchasing.application.service.PurchasingExcelExportService;
+import com.none.erp.shared.infrastructure.constant.ExcelMediaType;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -40,7 +40,7 @@ public class PurchasingExcelExportController {
             @RequestParam(required = false) String status) {
         byte[] workbook = service.export(storeId, supplierId, status);
         HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.parseMediaType(ProductExcelService.XLSX_CONTENT_TYPE));
+        headers.setContentType(MediaType.parseMediaType(ExcelMediaType.XLSX));
         headers.setContentDisposition(ContentDisposition.attachment().filename("purchase-orders.xlsx").build());
         headers.setCacheControl("no-store");
         return ResponseEntity.ok().headers(headers).body(workbook);
@@ -48,7 +48,7 @@ public class PurchasingExcelExportController {
 
     private ResponseEntity<byte[]> attachment(String filename, byte[] workbook) {
         HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.parseMediaType(ProductExcelService.XLSX_CONTENT_TYPE));
+        headers.setContentType(MediaType.parseMediaType(ExcelMediaType.XLSX));
         headers.setContentDisposition(ContentDisposition.attachment().filename(filename).build());
         headers.setCacheControl("no-store");
         return ResponseEntity.ok().headers(headers).body(workbook);

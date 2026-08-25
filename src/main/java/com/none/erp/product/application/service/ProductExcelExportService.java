@@ -7,7 +7,6 @@ import com.none.erp.product.domain.repository.ProductRepository;
 import com.none.erp.shared.infrastructure.exception.MissingOrganizationContextException;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import org.apache.poi.ss.usermodel.Cell;
-import org.apache.poi.ss.usermodel.CellType;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
@@ -88,7 +87,6 @@ public class ProductExcelExportService {
     }
 
     private void text(Cell cell, Object value) {
-        cell.setCellType(CellType.STRING);
         cell.setCellValue(value == null ? "" : String.valueOf(value));
     }
 }

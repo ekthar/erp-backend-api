@@ -11,7 +11,7 @@ import org.testcontainers.utility.DockerImageName;
 import java.util.TimeZone;
 
 @TestConfiguration(proxyBeanMethods = false)
-class TestcontainersConfiguration {
+public class TestcontainersConfiguration {
 
     static {
         TimeZone.setDefault(TimeZone.getTimeZone("UTC"));

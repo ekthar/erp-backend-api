@@ -82,6 +82,10 @@ public final class ProductExcelDto {
         public PreviewResponse withPreviewVersion(long version) {
             return new PreviewResponse(importBatchId, status, fileHash, commitToken, totalRows, importableRows, warningRows, rejectedRows, rows, duplicateGroups, version);
         }
+
+        public PreviewResponse withoutCommitToken() {
+            return new PreviewResponse(importBatchId, status, fileHash, null, totalRows, importableRows, warningRows, rejectedRows, rows, duplicateGroups, previewVersion);
+        }
     }
 
     public record BulkCategoryAssignmentRequest(

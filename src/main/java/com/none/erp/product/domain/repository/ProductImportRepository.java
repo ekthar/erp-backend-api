@@ -24,6 +24,15 @@ public interface ProductImportRepository {
 
     boolean markFailed(Long id, Long organizationId, String status, OffsetDateTime completedAt);
 
+    void saveOutcomes(Long importBatchId, Long organizationId, List<RowOutcome> outcomes);
+
+    record RowOutcome(int rowNumber,
+                      String outcomeStatus,
+                      String outcomeCode,
+                      Long createdProductId,
+                      OffsetDateTime outcomeAt) {
+    }
+
     record ImportRow(int rowNumber, String status, String sku, String name, String description, String productType,
                      boolean trackBatch, boolean trackSerial, boolean trackExpiry, String manualBarcode,
                      Long classificationCategoryId, Long categoryId, String categoryCode, String categoryName,

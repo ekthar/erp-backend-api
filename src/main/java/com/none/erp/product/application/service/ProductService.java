@@ -19,6 +19,7 @@ import com.none.erp.shared.infrastructure.audit.AuditLogWriter;
 import com.none.erp.shared.infrastructure.exception.MissingOrganizationContextException;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
@@ -64,7 +65,6 @@ public class ProductService {
             throw new ProductAlreadyExistsException(sku);
         }
         validateClassifications(request.categoryId(), request.brandId(), organizationId);
-
         OffsetDateTime now = OffsetDateTime.now();
         Product product = new Product(
                 null,
@@ -104,6 +104,17 @@ public class ProductService {
                 toAuditJson(saved)
         );
         return mapToResponse(saved);
+    }
+
+    /**
+     * Import-only entry point: runs the creation in its own transaction so a
+     * PostgreSQL constraint failure aborts only this row, never the caller's
+     * surrounding work. The independent commit is what lets a bulk import skip
+     * conflicting rows instead of losing the whole batch to rollback-only.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public ProductResponse createProductInNewTransaction(CreateProductRequest request) {
+        return createProduct(request);
     }
 
     @Transactional(readOnly = true)

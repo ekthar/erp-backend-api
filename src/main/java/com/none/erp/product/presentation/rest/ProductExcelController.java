@@ -3,6 +3,7 @@ package com.none.erp.product.presentation.rest;
 import com.none.erp.product.application.dto.ProductExcelDto;
 import com.none.erp.product.application.service.ProductExcelExportService;
 import com.none.erp.product.application.service.ProductExcelService;
+import com.none.erp.shared.infrastructure.constant.ExcelMediaType;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -99,7 +100,7 @@ public class ProductExcelController {
 
     private ResponseEntity<byte[]> attachment(String filename, byte[] content) {
         HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.parseMediaType(ProductExcelService.XLSX_CONTENT_TYPE));
+        headers.setContentType(MediaType.parseMediaType(ExcelMediaType.XLSX));
         headers.setContentDisposition(ContentDisposition.attachment().filename(filename).build());
         headers.setCacheControl("no-store");
         return ResponseEntity.ok().headers(headers).body(content);

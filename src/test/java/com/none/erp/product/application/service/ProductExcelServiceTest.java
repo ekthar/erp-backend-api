@@ -6,8 +6,10 @@ import com.none.erp.category.domain.model.Category;
 import com.none.erp.category.domain.repository.CategoryRepository;
 import com.none.erp.product.application.dto.ProductDto;
 import com.none.erp.product.application.dto.ProductExcelDto;
+import com.none.erp.product.domain.exception.ProductExcelImportExceptions;
 import com.none.erp.product.domain.repository.ProductImportRepository;
 import com.none.erp.product.domain.repository.ProductRepository;
+import com.none.erp.shared.infrastructure.constant.ExcelMediaType;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
@@ -15,6 +17,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockMultipartFile;
@@ -28,9 +31,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -59,12 +64,13 @@ class ProductExcelServiceTest {
 
     @Test
     void previewsValidRowsAndNormalizesProductType() throws Exception {
-        when(productRepository.existsBySku(anyString())).thenReturn(false);
-        when(productRepository.findAllByOrganizationId(anyLong(), anyInt(), anyInt(), anyString(), any()))
-                .thenReturn(List.of());
-        when(barcodeRepository.existsByValue(anyString())).thenReturn(false);
-        when(importRepository.createPreview(anyLong(), any(), anyString(), anyString(), anyString(), anyString(),
-                anyInt(), anyInt(), anyInt(), anyInt(), any(), any()))
+        when(productRepository.findExistingSkuValues(anyList())).thenReturn(List.of());
+        when(productRepository.findExistingNameValues(anyLong(), anyList())).thenReturn(List.of());
+        when(barcodeRepository.findExistingValues(anyList())).thenReturn(List.of());
+        var jsonCaptor = ArgumentCaptor.forClass(String.class);
+        var tokenCaptor = ArgumentCaptor.forClass(String.class);
+        when(importRepository.createPreview(anyLong(), any(), anyString(), anyString(), tokenCaptor.capture(),
+                jsonCaptor.capture(), anyInt(), anyInt(), anyInt(), anyInt(), any(), any()))
                 .thenReturn(9L);
 
         var response = service.preview(workbook(
@@ -73,15 +79,22 @@ class ProductExcelServiceTest {
         assertThat(response.importBatchId()).isEqualTo(9L);
         assertThat(response.importableRows()).isEqualTo(1);
         assertThat(response.rejectedRows()).isZero();
+        assertThat(response.commitToken()).isNotBlank();
         assertThat(response.rows().getFirst().productType()).isEqualTo("GROCERY");
         assertThat(response.rows().getFirst().manualBarcode()).isEqualTo("0123");
+        verify(importRepository).createPreview(eq(42L), eq(7L), anyString(), anyString(),
+                eq(ProductExcelService.sha256Hex(response.commitToken())), eq(jsonCaptor.getValue()),
+                anyInt(), anyInt(), anyInt(), anyInt(), any(), any());
+        assertThat(tokenCaptor.getValue()).isEqualTo(ProductExcelService.sha256Hex(response.commitToken()));
+        var storedPreview = new ObjectMapper().readTree(jsonCaptor.getValue());
+        assertThat(storedPreview.hasNonNull("commitToken")).isFalse();
+        assertThat(jsonCaptor.getValue()).doesNotContain(response.commitToken());
     }
 
     @Test
     void rejectsDuplicateSkuRowsWithoutWritingProducts() throws Exception {
-        when(productRepository.existsBySku(anyString())).thenReturn(false);
-        when(productRepository.findAllByOrganizationId(anyLong(), anyInt(), anyInt(), anyString(), any()))
-                .thenReturn(List.of());
+        when(productRepository.findExistingSkuValues(anyList())).thenReturn(List.of());
+        when(productRepository.findExistingNameValues(anyLong(), anyList())).thenReturn(List.of());
         when(importRepository.createPreview(anyLong(), any(), anyString(), anyString(), anyString(), anyString(),
                 anyInt(), anyInt(), anyInt(), anyInt(), any(), any()))
                 .thenReturn(9L);
@@ -98,15 +111,13 @@ class ProductExcelServiceTest {
 
     @Test
     void resolvesCategoryAndSubcategoryFromTenantScopedCodes() throws Exception {
-        when(productRepository.existsBySku(anyString())).thenReturn(false);
-        when(productRepository.findAllByOrganizationId(anyLong(), anyInt(), anyInt(), anyString(), any()))
-                .thenReturn(List.of());
+        when(productRepository.findExistingSkuValues(anyList())).thenReturn(List.of());
+        when(productRepository.findExistingNameValues(anyLong(), anyList())).thenReturn(List.of());
         Category category = new Category(10L, 42L, null, "GROC", "Grocery", true, 0L,
                 OffsetDateTime.now(), OffsetDateTime.now());
         Category subcategory = new Category(11L, 42L, 10L, "RICE", "Rice", true, 0L,
                 OffsetDateTime.now(), OffsetDateTime.now());
-        when(categoryRepository.findByCodeAndOrganizationId("GROC", 42L)).thenReturn(Optional.of(category));
-        when(categoryRepository.findByCodeAndOrganizationId("RICE", 42L)).thenReturn(Optional.of(subcategory));
+        when(categoryRepository.findAllForLookup(42L)).thenReturn(List.of(category, subcategory));
         when(importRepository.createPreview(anyLong(), any(), anyString(), anyString(), anyString(), anyString(),
                 anyInt(), anyInt(), anyInt(), anyInt(), any(), any())).thenReturn(10L);
 
@@ -130,10 +141,11 @@ class ProductExcelServiceTest {
         when(categoryRepository.findByIdAndOrganizationId(11L, 42L)).thenReturn(Optional.of(subcategory));
         var row = new ProductExcelDto.RowResult(2, "IMPORTABLE", "SKU-2", "Rice", null, "FOOD",
                 false, false, false, null, List.of(), List.of());
-        var preview = new ProductExcelDto.PreviewResponse(9L, "PREVIEWED", "hash", "token", 1, 1, 0, 0,
+        var preview = new ProductExcelDto.PreviewResponse(9L, "PREVIEWED", "hash", null, 1, 1, 0, 0,
                 List.of(row), List.of(), 0L);
         var mapper = new ObjectMapper();
-        var batch = new ProductImportRepository.ImportBatch(9L, 42L, "products.xlsx", "hash", "token",
+        var batch = new ProductImportRepository.ImportBatch(9L, 42L, "products.xlsx", "hash",
+                ProductExcelService.sha256Hex("token"),
                 "PREVIEWED", mapper.writeValueAsString(preview), 1, 1, 0, 0, 0, 0,
                 OffsetDateTime.now().plusMinutes(10), 0L);
         when(importRepository.findByIdAndOrganizationId(9L, 42L)).thenReturn(Optional.of(batch));
@@ -144,6 +156,7 @@ class ProductExcelServiceTest {
                 List.of(2), 10L, 11L, 0L));
 
         assertThat(updated.previewVersion()).isEqualTo(1L);
+        assertThat(updated.commitToken()).isNull();
         assertThat(updated.rows().getFirst().classificationCategoryId()).isEqualTo(11L);
         assertThat(updated.rows().getFirst().categoryStatus()).isEqualTo("ASSIGNED");
         verify(importRepository).updateCategoryAssignment(anyLong(), anyLong(), anyList(), anyLong(), anyString(), anyString(),
@@ -151,10 +164,126 @@ class ProductExcelServiceTest {
     }
 
     @Test
+    void getPreviewDoesNotExposeCommitToken() throws Exception {
+        var row = importableRow(2, "SKU-2");
+        var preview = new ProductExcelDto.PreviewResponse(9L, "PREVIEWED", "hash", "raw-token",
+                1, 1, 0, 0, List.of(row), List.of(), 3L);
+        var batch = new ProductImportRepository.ImportBatch(9L, 42L, "products.xlsx", "hash",
+                ProductExcelService.sha256Hex("raw-token"), "PREVIEWED",
+                new ObjectMapper().writeValueAsString(preview), 1, 1, 0, 0, 0, 0,
+                OffsetDateTime.now().plusMinutes(5), 3L);
+        when(importRepository.findByIdAndOrganizationId(9L, 42L)).thenReturn(Optional.of(batch));
+
+        var response = service.getPreview(9L);
+
+        assertThat(response.commitToken()).isNull();
+        assertThat(response.importBatchId()).isEqualTo(9L);
+        assertThat(response.previewVersion()).isEqualTo(3L);
+    }
+
+    @Test
     void commitRequiresExplicitConfirmation() {
         assertThatThrownBy(() -> service.commit(9L, false, "token"))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("confirmation");
+    }
+
+    @Test
+    void commitImportsValidRowsAndSkipsConflictingOnes() throws Exception {
+        var rows = List.of(
+                importableRow(2, "SKU-NEW"),
+                importableRow(3, "SKU-OLD"));
+        when(importRepository.findByIdAndOrganizationId(9L, 42L))
+                .thenReturn(Optional.of(batch("PREVIEWED", rows, OffsetDateTime.now().plusMinutes(5))));
+        when(productRepository.existsBySku("SKU-NEW")).thenReturn(false);
+        when(productRepository.existsBySku("SKU-OLD")).thenReturn(true);
+        when(productService.createProductInNewTransaction(argThat(request -> "SKU-NEW".equals(request.sku()))))
+                .thenReturn(productResponse(101L, "SKU-NEW"));
+        when(importRepository.markCommitted(eq(9L), eq(42L), eq(1), eq(1), any())).thenReturn(true);
+
+        var result = service.commit(9L, true, "token");
+
+        assertThat(result.status()).isEqualTo("COMMITTED");
+        assertThat(result.committedRows()).isEqualTo(1);
+        assertThat(result.skippedRows()).isEqualTo(1);
+        verify(productService).createProductInNewTransaction(argThat(request -> "SKU-NEW".equals(request.sku())));
+        verify(productService, never()).createProductInNewTransaction(argThat(request -> "SKU-OLD".equals(request.sku())));
+        @SuppressWarnings("unchecked")
+        var outcomesCaptor = ArgumentCaptor.forClass((Class<List<ProductImportRepository.RowOutcome>>) (Class<?>) List.class);
+        verify(importRepository).saveOutcomes(eq(9L), eq(42L), outcomesCaptor.capture());
+        var outcomes = outcomesCaptor.getValue();
+        assertThat(outcomes).extracting(ProductImportRepository.RowOutcome::rowNumber)
+                .containsExactlyInAnyOrder(2, 3);
+        assertThat(outcomes).filteredOn(o -> o.rowNumber() == 2)
+                .allSatisfy(o -> {
+                    assertThat(o.outcomeStatus()).isEqualTo("IMPORTED");
+                    assertThat(o.createdProductId()).isEqualTo(101L);
+                    assertThat(o.outcomeCode()).isNull();
+                });
+        assertThat(outcomes).filteredOn(o -> o.rowNumber() == 3)
+                .allSatisfy(o -> {
+                    assertThat(o.outcomeStatus()).isEqualTo("SKIPPED");
+                    assertThat(o.createdProductId()).isNull();
+                    assertThat(o.outcomeCode()).isEqualTo("SKU_ALREADY_EXISTS");
+                });
+    }
+
+    @Test
+    void commitRejectsWrongCommitToken() throws Exception {
+        var rows = List.of(importableRow(2, "SKU-NEW"));
+        when(importRepository.findByIdAndOrganizationId(9L, 42L))
+                .thenReturn(Optional.of(batch("PREVIEWED", rows, OffsetDateTime.now().plusMinutes(5))));
+
+        assertThatThrownBy(() -> service.commit(9L, true, "wrong-token"))
+                .isInstanceOf(ProductExcelImportExceptions.ImportTokenMismatch.class);
+        verify(productService, never()).createProductInNewTransaction(any(ProductDto.CreateProductRequest.class));
+    }
+
+    @Test
+    void commitRejectsExpiredPreview() throws Exception {
+        var rows = List.of(importableRow(2, "SKU-NEW"));
+        when(importRepository.findByIdAndOrganizationId(9L, 42L))
+                .thenReturn(Optional.of(batch("PREVIEWED", rows, OffsetDateTime.now().minusMinutes(1))));
+
+        assertThatThrownBy(() -> service.commit(9L, true, "token"))
+                .isInstanceOf(ProductExcelImportExceptions.ImportNotCommitable.class)
+                .hasMessageContaining("EXPIRED");
+        verify(productService, never()).createProductInNewTransaction(any(ProductDto.CreateProductRequest.class));
+    }
+
+    @Test
+    void commitFailsWhenAnotherCommitWinsTheRace() throws Exception {
+        var rows = List.of(importableRow(2, "SKU-NEW"));
+        when(importRepository.findByIdAndOrganizationId(9L, 42L))
+                .thenReturn(Optional.of(batch("PREVIEWED", rows, OffsetDateTime.now().plusMinutes(5))));
+        when(productRepository.existsBySku("SKU-NEW")).thenReturn(false);
+        when(productService.createProductInNewTransaction(any(ProductDto.CreateProductRequest.class)))
+                .thenReturn(productResponse(101L, "SKU-NEW"));
+        when(importRepository.markCommitted(anyLong(), anyLong(), anyInt(), anyInt(), any())).thenReturn(false);
+
+        assertThatThrownBy(() -> service.commit(9L, true, "token"))
+                .isInstanceOf(ProductExcelImportExceptions.ImportNotCommitable.class)
+                .hasMessageContaining("CONCURRENT_UPDATE");
+    }
+
+    private ProductExcelDto.RowResult importableRow(int rowNumber, String sku) {
+        return new ProductExcelDto.RowResult(rowNumber, "IMPORTABLE", sku, "Rice", null, "FOOD",
+                false, false, false, null, List.of(), List.of());
+    }
+
+    private ProductDto.ProductResponse productResponse(long id, String sku) {
+        return new ProductDto.ProductResponse(id, 42L, sku, "Rice", null, null, null, "FOOD",
+                false, false, false, true, 0L, OffsetDateTime.now(), OffsetDateTime.now());
+    }
+
+    private ProductImportRepository.ImportBatch batch(String status, List<ProductExcelDto.RowResult> rows,
+                                                      OffsetDateTime expiresAt) throws Exception {
+        var preview = new ProductExcelDto.PreviewResponse(null, status, "hash", null,
+                rows.size(), rows.size(), 0, 0, rows, List.of(), 0L);
+        return new ProductImportRepository.ImportBatch(9L, 42L, "products.xlsx", "hash",
+                ProductExcelService.sha256Hex("token"), status,
+                new ObjectMapper().writeValueAsString(preview), rows.size(), rows.size(), 0, 0, 0, 0,
+                expiresAt, 0L);
     }
 
     private MockMultipartFile workbook(String[]... rows) throws Exception {
@@ -169,7 +298,7 @@ class ProductExcelServiceTest {
                 for (int c = 0; c < rows[r].length; c++) row.createCell(c).setCellValue(rows[r][c]);
             }
             workbook.write(output);
-            return new MockMultipartFile("file", "products.xlsx", ProductExcelService.XLSX_CONTENT_TYPE, output.toByteArray());
+            return new MockMultipartFile("file", "products.xlsx", ExcelMediaType.XLSX, output.toByteArray());
         }
     }
 }

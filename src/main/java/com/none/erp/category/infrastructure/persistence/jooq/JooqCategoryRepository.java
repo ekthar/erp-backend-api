@@ -51,6 +51,13 @@ public class JooqCategoryRepository implements CategoryRepository {
                 .fetch().map(this::map);
     }
 
+    public List<Category> findAllForLookup(Long organizationId) {
+        return dsl.selectFrom(table("product_categories"))
+                .where(field("organization_id", Long.class).eq(organizationId))
+                .orderBy(field("id", Long.class).asc())
+                .fetch().map(this::map);
+    }
+
     public boolean existsByCodeAndOrganizationId(String code, Long organizationId) {
         return dsl.fetchExists(dsl.selectFrom(table("product_categories"))
                 .where(field("organization_id", Long.class).eq(organizationId)).and(field("code", String.class).eq(code)));

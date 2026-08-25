@@ -1,5 +1,8 @@
 package com.none.erp.product.infrastructure.persistence.jooq;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.none.erp.product.domain.repository.ProductImportRepository;
 import org.jooq.DSLContext;
 import org.jooq.Record;
@@ -9,14 +12,17 @@ import java.time.OffsetDateTime;
 import java.util.Optional;
 
 import static org.jooq.impl.DSL.field;
+import static org.jooq.impl.DSL.select;
 import static org.jooq.impl.DSL.table;
 
 @Repository
 public class JooqProductImportRepository implements ProductImportRepository {
     private final DSLContext dsl;
+    private final ObjectMapper objectMapper;
 
-    public JooqProductImportRepository(DSLContext dsl) {
+    public JooqProductImportRepository(DSLContext dsl, ObjectMapper objectMapper) {
         this.dsl = dsl;
+        this.objectMapper = objectMapper;
     }
 
     @Override
@@ -84,8 +90,8 @@ public class JooqProductImportRepository implements ProductImportRepository {
     private void insertIssues(Long rowId, String severity, String json) {
         if (json == null || json.equals("[]")) return;
         try {
-            com.fasterxml.jackson.databind.JsonNode issues = new com.fasterxml.jackson.databind.ObjectMapper().readTree(json);
-            for (com.fasterxml.jackson.databind.JsonNode issue : issues) {
+            JsonNode issues = objectMapper.readTree(json);
+            for (JsonNode issue : issues) {
                 dsl.insertInto(table("product_import_issues"))
                         .set(field("import_row_id", Long.class), rowId)
                         .set(field("severity", String.class), severity)
@@ -94,7 +100,7 @@ public class JooqProductImportRepository implements ProductImportRepository {
                         .set(field("message", String.class), issue.path("message").asText())
                         .execute();
             }
-        } catch (com.fasterxml.jackson.core.JsonProcessingException exception) {
+        } catch (JsonProcessingException exception) {
             throw new IllegalStateException("Unable to persist product import issues", exception);
         }
     }
@@ -179,6 +185,25 @@ public class JooqProductImportRepository implements ProductImportRepository {
                 .where(field("id", Long.class).eq(id))
                 .and(field("organization_id", Long.class).eq(organizationId))
                 .execute() == 1;
+    }
+
+    @Override
+    public void saveOutcomes(Long importBatchId, Long organizationId, java.util.List<RowOutcome> outcomes) {
+        if (outcomes == null || outcomes.isEmpty()) return;
+        for (RowOutcome outcome : outcomes) {
+            dsl.update(table("product_import_rows"))
+                    .set(field("outcome_status", String.class), outcome.outcomeStatus())
+                    .set(field("outcome_code", String.class), outcome.outcomeCode())
+                    .set(field("created_product_id", Long.class), outcome.createdProductId())
+                    .set(field("outcome_at", OffsetDateTime.class), outcome.outcomeAt())
+                    .where(field("import_batch_id", Long.class).eq(importBatchId))
+                    .and(field("row_number", Integer.class).eq(outcome.rowNumber()))
+                    .and(field("import_batch_id", Long.class).in(
+                            select(field("id", Long.class)).from(table("product_import_batches"))
+                                    .where(field("id", Long.class).eq(importBatchId))
+                                    .and(field("organization_id", Long.class).eq(organizationId))))
+                    .execute();
+        }
     }
 
     private long valueLong(Record record, String name) {

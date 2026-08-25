@@ -22,9 +22,9 @@ public final class ProductExcelImportExceptions {
         }
     }
 
-    public static class ImportHashMismatch extends IllegalStateException {
-        public ImportHashMismatch() {
-            super("The workbook has changed since preview validation; upload it again.");
+    public static class ImportTokenMismatch extends IllegalStateException {
+        public ImportTokenMismatch() {
+            super("Import commit token is missing or invalid; use the token returned when the workbook was uploaded");
         }
     }
 }

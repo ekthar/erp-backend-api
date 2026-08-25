@@ -8,7 +8,6 @@ import com.none.erp.purchasing.domain.repository.PurchasingExportRepository.Purc
 import com.none.erp.shared.infrastructure.exception.MissingOrganizationContextException;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import org.apache.poi.ss.usermodel.Cell;
-import org.apache.poi.ss.usermodel.CellType;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.util.CellRangeAddress;
@@ -108,7 +107,6 @@ public class PurchasingExcelExportService {
     }
 
     private void write(Cell cell, Object value) {
-        cell.setCellType(CellType.STRING);
         cell.setCellValue(value == null ? "" : String.valueOf(value));
     }
 
