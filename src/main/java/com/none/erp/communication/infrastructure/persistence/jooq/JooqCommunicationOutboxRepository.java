@@ -69,15 +69,17 @@ public class JooqCommunicationOutboxRepository implements CommunicationOutboxRep
 
     @Override
     @Transactional
-    public List<CommunicationOutboxMessage> claimDue(int limit, OffsetDateTime now, OffsetDateTime staleBefore) {
+    public List<CommunicationOutboxMessage> claimDue(Channel channel, int limit, OffsetDateTime now, OffsetDateTime staleBefore) {
         List<Record> records = dsl.selectFrom(table("communication_outbox"))
                 .where(
                         field("status", String.class).in(
                                 DeliveryStatus.PENDING.name(),
                                 DeliveryStatus.RETRYABLE_FAILURE.name())
+                                .and(field("channel", String.class).eq(channel.name()))
                                 .and(or(field("next_attempt_at", OffsetDateTime.class).isNull(),
                                         field("next_attempt_at", OffsetDateTime.class).le(now)))
                                 .or(field("status", String.class).eq(DeliveryStatus.SENDING.name())
+                                        .and(field("channel", String.class).eq(channel.name()))
                                         .and(field("locked_at", OffsetDateTime.class).le(staleBefore)))
                 )
                 .orderBy(field("id", Long.class).asc())
@@ -139,8 +141,17 @@ public class JooqCommunicationOutboxRepository implements CommunicationOutboxRep
                 .execute();
     }
 
-    private CommunicationOutboxMessage map(Record r, DeliveryStatus status, OffsetDateTime lockedAt) {
-        return new CommunicationOutboxMessage(
+    @Override
+    public int purgeTerminalBefore(OffsetDateTime cutoff) {
+        return dsl.deleteFrom(table("communication_outbox"))
+                .where(field("status", String.class).in(
+                        DeliveryStatus.SENT.name(),
+                        DeliveryStatus.PERMANENT_FAILURE.name()))
+                .and(field("updated_at", OffsetDateTime.class).le(cutoff))
+                .execute();
+    }
+
+    private CommunicationOutboxMessage map(Record r, DeliveryStatus status, OffsetDateTime lockedAt) {        return new CommunicationOutboxMessage(
                 r.get("id", Long.class),
                 r.get("organization_id", Long.class),
                 Channel.valueOf(r.get("channel", String.class)),

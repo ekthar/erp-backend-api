@@ -14,6 +14,7 @@ public class SesEmailProperties {
     private int workerFixedDelayMs = 5000;
     private int maxAttempts = 5;
     private int retryDelaySeconds = 60;
+    private int retentionHours = 24;
 
     public boolean isEnabled() {
         return enabled;
@@ -93,5 +94,13 @@ public class SesEmailProperties {
 
     public void setRetryDelaySeconds(int retryDelaySeconds) {
         this.retryDelaySeconds = retryDelaySeconds;
+    }
+
+    public int getRetentionHours() {
+        return retentionHours;
+    }
+
+    public void setRetentionHours(int retentionHours) {
+        this.retentionHours = retentionHours;
     }
 }

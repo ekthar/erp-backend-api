@@ -55,9 +55,11 @@ public class UserService {
         );
 
         User saved = userRepository.save(user);
-        emailNotificationService.enqueueAccountCreated(
-                saved.getOrganizationId(), saved.getId(), saved.getEmail(),
-                saved.getUsername(), saved.getDisplayName());
+        if (saved.getEmail() != null && !saved.getEmail().isBlank()) {
+            emailNotificationService.enqueueAccountCreated(
+                    saved.getOrganizationId(), saved.getId(), saved.getEmail(),
+                    saved.getUsername(), saved.getDisplayName());
+        }
         return mapToResponse(saved);
     }
 

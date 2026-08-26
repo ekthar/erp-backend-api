@@ -6,8 +6,6 @@ import com.none.erp.communication.domain.port.TransactionalEmailPort;
 import com.none.erp.communication.infrastructure.config.SesEmailProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
-import org.springframework.stereotype.Component;
 import software.amazon.awssdk.services.sesv2.SesV2Client;
 import software.amazon.awssdk.services.sesv2.model.Body;
 import software.amazon.awssdk.services.sesv2.model.Content;
@@ -18,8 +16,6 @@ import software.amazon.awssdk.services.sesv2.model.SendEmailRequest;
 import software.amazon.awssdk.services.sesv2.model.SendEmailResponse;
 import software.amazon.awssdk.services.sesv2.model.SesV2Exception;
 
-@Component
-@ConditionalOnBean(SesV2Client.class)
 public class AmazonSesTransactionalEmailAdapter implements TransactionalEmailPort {
     private static final Logger log = LoggerFactory.getLogger(AmazonSesTransactionalEmailAdapter.class);
 
@@ -29,6 +25,8 @@ public class AmazonSesTransactionalEmailAdapter implements TransactionalEmailPor
     public AmazonSesTransactionalEmailAdapter(SesV2Client client, SesEmailProperties properties) {
         this.client = client;
         this.properties = properties;
+        log.info("Amazon SES transactional email delivery ENABLED for region {} and sender {}",
+                properties.getRegion(), properties.getFrom());
     }
 
     @Override

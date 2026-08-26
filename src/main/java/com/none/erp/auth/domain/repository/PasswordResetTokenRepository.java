@@ -13,4 +13,6 @@ public interface PasswordResetTokenRepository {
     Optional<PasswordResetToken> findByTokenHashAndUsedFalse(String tokenHash);
 
     boolean consumeIfValid(Long tokenId, OffsetDateTime now);
+
+    long countCreatedSince(Long userId, OffsetDateTime since);
 }

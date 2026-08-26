@@ -18,7 +18,7 @@ public interface CommunicationOutboxRepository {
                  String dedupeKey,
                  OffsetDateTime createdAt);
 
-    List<CommunicationOutboxMessage> claimDue(int limit, OffsetDateTime now, OffsetDateTime staleBefore);
+    List<CommunicationOutboxMessage> claimDue(Channel channel, int limit, OffsetDateTime now, OffsetDateTime staleBefore);
 
     void markSent(Long id, String providerMessageId, OffsetDateTime sentAt);
 
@@ -29,4 +29,6 @@ public interface CommunicationOutboxRepository {
                      OffsetDateTime nextAttemptAt,
                      int maxAttempts,
                      OffsetDateTime updatedAt);
+
+    int purgeTerminalBefore(OffsetDateTime cutoff);
 }

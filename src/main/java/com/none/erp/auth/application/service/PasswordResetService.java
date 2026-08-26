@@ -24,6 +24,7 @@ import java.util.Base64;
 public class PasswordResetService {
     private static final String GENERIC_FORGOT_PASSWORD_MESSAGE =
             "If an account exists for that email address, password reset instructions will be sent.";
+    private static final int MAX_RESET_REQUESTS_PER_HOUR = 5;
 
     private final UserRepository userRepository;
     private final PasswordResetTokenRepository tokenRepository;
@@ -53,6 +54,13 @@ public class PasswordResetService {
                 .filter(User::isActive)
                 .ifPresent(user -> {
                     OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+                    // Silent throttle: repeated requests for one account neither
+                    // create tokens nor queue mail, and the response is unchanged
+                    // so the limit leaks nothing. Unknown emails never reach here,
+                    // so this caps all real outbound reset volume.
+                    if (tokenRepository.countCreatedSince(user.getId(), now.minusHours(1)) >= MAX_RESET_REQUESTS_PER_HOUR) {
+                        return;
+                    }
                     String rawToken = generateToken();
                     tokenRepository.invalidateActiveForUser(user.getId(), now);
                     tokenRepository.create(

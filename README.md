@@ -197,5 +197,8 @@ Communication messages are persisted in `communication_outbox` by Flyway migrati
 | `communications.email.worker-enabled` | `COMMUNICATIONS_EMAIL_WORKER_ENABLED` | `true`; disable during maintenance if required. |
 | `communications.email.max-attempts` | `COMMUNICATIONS_EMAIL_MAX_ATTEMPTS` | `5`. |
 | `communications.email.retry-delay-seconds` | `COMMUNICATIONS_EMAIL_RETRY_DELAY_SECONDS` | `60`. |
+| `communications.email.retention-hours` | `COMMUNICATIONS_EMAIL_RETENTION_HOURS` | `24`; terminal outbox rows (including message bodies such as password-reset links) are purged after this window. Set `0` to disable purging. |
 
-AWS credentials are resolved through the AWS SDK default credential provider chain. Do not commit access keys, SMTP credentials, reset tokens, or provider secrets. Before production sending, verify the domain, configure DKIM/SPF/DMARC, request SES production access, and configure bounce/complaint monitoring.
+Password-reset requests are silently throttled to 5 emails per account per hour; the endpoint response is identical whether throttled, unknown, or sent. The delivery worker claims only EMAIL-channel messages, logs its active/disabled state at startup, and leaves other channels untouched until their own provider worker exists.
+
+The repository includes [`.env.example`](.env.example) as a disabled-by-default local configuration template. Copy it to `.env`, replace local placeholders, and load it into the process environment; the real `.env` file is ignored by Git. AWS credentials are resolved through the AWS SDK default credential provider chain. Do not commit access keys, SMTP credentials, reset tokens, or provider secrets. Before production sending, verify the domain, configure DKIM/SPF/DMARC, request SES production access, and configure bounce/complaint monitoring.

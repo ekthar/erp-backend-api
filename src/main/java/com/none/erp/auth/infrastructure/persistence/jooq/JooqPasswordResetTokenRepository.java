@@ -65,6 +65,16 @@ public class JooqPasswordResetTokenRepository implements PasswordResetTokenRepos
                 .execute() == 1;
     }
 
+    @Override
+    public long countCreatedSince(Long userId, OffsetDateTime since) {
+        Long count = dsl.selectCount()
+                .from(table("password_reset_tokens"))
+                .where(field("user_id", Long.class).eq(userId))
+                .and(field("created_at", OffsetDateTime.class).ge(since))
+                .fetchOne(0, Long.class);
+        return count == null ? 0L : count;
+    }
+
     private PasswordResetToken map(Record record) {
         PasswordResetToken token = PasswordResetToken.create(
                 record.get("user_id", Long.class),

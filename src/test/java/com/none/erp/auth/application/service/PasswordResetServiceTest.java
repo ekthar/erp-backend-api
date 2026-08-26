@@ -9,7 +9,6 @@ import com.none.erp.auth.domain.repository.RefreshTokenRepository;
 import com.none.erp.auth.domain.repository.UserRepository;
 import com.none.erp.communication.application.service.EmailNotificationService;
 import com.none.erp.communication.infrastructure.config.SesEmailProperties;
-import org.jooq.DSLContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -53,6 +52,20 @@ class PasswordResetServiceTest {
 
         assertThat(message).contains("If an account exists");
         verifyNoInteractions(tokenRepository, emailNotificationService);
+    }
+
+    @Test
+    void forgotPasswordSilentlyThrottlesAfterFiveRequestsPerHour() {
+        User user = user(7L, true);
+        when(userRepository.findByEmail("user@example.com")).thenReturn(Optional.of(user));
+        when(tokenRepository.countCreatedSince(eq(7L), any())).thenReturn(5L);
+
+        String message = service.requestReset(new ForgotPasswordRequest("user@example.com"));
+
+        assertThat(message).contains("If an account exists");
+        verify(tokenRepository, never()).create(any(), any(), any(), any());
+        verify(tokenRepository, never()).invalidateActiveForUser(any(), any());
+        verifyNoInteractions(emailNotificationService);
     }
 
     @Test
