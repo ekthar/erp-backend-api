@@ -151,6 +151,17 @@ public class JooqCommunicationOutboxRepository implements CommunicationOutboxRep
                 .execute();
     }
 
+    @Override
+    public long countCreatedSince(Channel channel, String recipient, OffsetDateTime since) {
+        Long count = dsl.selectCount()
+                .from(table("communication_outbox"))
+                .where(field("channel", String.class).eq(channel.name()))
+                .and(field("recipient", String.class).eq(recipient))
+                .and(field("created_at", OffsetDateTime.class).ge(since))
+                .fetchOne(0, Long.class);
+        return count == null ? 0L : count;
+    }
+
     private CommunicationOutboxMessage map(Record r, DeliveryStatus status, OffsetDateTime lockedAt) {        return new CommunicationOutboxMessage(
                 r.get("id", Long.class),
                 r.get("organization_id", Long.class),

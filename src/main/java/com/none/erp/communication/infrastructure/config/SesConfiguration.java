@@ -21,7 +21,7 @@ import com.none.erp.communication.infrastructure.provider.AmazonSesTransactional
  * deterministic.
  */
 @Configuration
-@EnableConfigurationProperties(SesEmailProperties.class)
+@EnableConfigurationProperties({SesEmailProperties.class, SmsProperties.class})
 public class SesConfiguration {
 
     @Bean(destroyMethod = "close")

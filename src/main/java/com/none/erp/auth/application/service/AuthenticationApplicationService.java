@@ -11,6 +11,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.none.erp.auth.domain.repository.PermissionRepository;
+import com.none.erp.communication.application.service.SmsNotificationService;
+import com.none.erp.communication.domain.model.CommunicationModels.NotificationType;
 
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -27,17 +29,20 @@ public class AuthenticationApplicationService {
     private final JwtTokenService jwtTokenService;
     private final DSLContext dsl;
     private final PermissionRepository permissionRepository;
+    private final SmsNotificationService smsNotificationService;
 
     public AuthenticationApplicationService(UserRepository userRepository,
                                             PasswordEncoder passwordEncoder,
                                             JwtTokenService jwtTokenService,
                                             PermissionRepository permissionRepository,
-                                            DSLContext dsl) {
+                                            DSLContext dsl,
+                                            SmsNotificationService smsNotificationService) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtTokenService = jwtTokenService;
         this.dsl = dsl;
         this.permissionRepository = permissionRepository;
+        this.smsNotificationService = smsNotificationService;
 
     }
 
@@ -77,6 +82,11 @@ public class AuthenticationApplicationService {
                 .set(field("revoked"), false)
                 .set(field("created_at"), OffsetDateTime.now())
                 .execute();
+
+        smsNotificationService.enqueueSecurityNotification(
+                user.getOrganizationId(), user.getId(), user.getUsername(), user.getPhoneNumber(),
+                NotificationType.LOGIN_SECURITY_ALERT,
+                "New ERP login detected for " + user.getUsername() + ". If this was not you, contact your administrator.");
 
         return AuthTokenResponse.of(accessToken, refreshToken, jwtTokenService.getExpirationInSeconds());
     }

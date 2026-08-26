@@ -8,6 +8,8 @@ import com.none.erp.auth.domain.repository.PasswordResetTokenRepository;
 import com.none.erp.auth.domain.repository.RefreshTokenRepository;
 import com.none.erp.auth.domain.repository.UserRepository;
 import com.none.erp.communication.application.service.EmailNotificationService;
+import com.none.erp.communication.application.service.SmsNotificationService;
+import com.none.erp.communication.domain.model.CommunicationModels.NotificationType;
 import com.none.erp.communication.infrastructure.crypto.TokenHasher;
 import com.none.erp.communication.infrastructure.config.SesEmailProperties;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -30,6 +32,7 @@ public class PasswordResetService {
     private final PasswordResetTokenRepository tokenRepository;
     private final PasswordEncoder passwordEncoder;
     private final EmailNotificationService emailNotificationService;
+    private final SmsNotificationService smsNotificationService;
     private final RefreshTokenRepository refreshTokenRepository;
     private final SesEmailProperties emailProperties;
     private final SecureRandom secureRandom = new SecureRandom();
@@ -38,12 +41,14 @@ public class PasswordResetService {
                                 PasswordResetTokenRepository tokenRepository,
                                 PasswordEncoder passwordEncoder,
                                 EmailNotificationService emailNotificationService,
+                                SmsNotificationService smsNotificationService,
                                 RefreshTokenRepository refreshTokenRepository,
                                 SesEmailProperties emailProperties) {
         this.userRepository = userRepository;
         this.tokenRepository = tokenRepository;
         this.passwordEncoder = passwordEncoder;
         this.emailNotificationService = emailNotificationService;
+        this.smsNotificationService = smsNotificationService;
         this.refreshTokenRepository = refreshTokenRepository;
         this.emailProperties = emailProperties;
     }
@@ -70,6 +75,10 @@ public class PasswordResetService {
                             now);
                     emailNotificationService.enqueuePasswordReset(
                             user.getOrganizationId(), user.getId(), user.getEmail(), user.getUsername(), rawToken);
+                    smsNotificationService.enqueueSecurityNotification(
+                            user.getOrganizationId(), user.getId(), user.getUsername(), user.getPhoneNumber(),
+                            NotificationType.PASSWORD_RESET_REQUESTED,
+                            "ERP password reset requested. If this was not you, contact your administrator.");
                 });
         return GENERIC_FORGOT_PASSWORD_MESSAGE;
     }

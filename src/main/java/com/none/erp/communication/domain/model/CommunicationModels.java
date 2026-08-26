@@ -14,6 +14,7 @@ public final class CommunicationModels {
     public enum NotificationType {
         ACCOUNT_CREATED,
         PASSWORD_RESET_REQUESTED,
+        LOGIN_SECURITY_ALERT,
         EMAIL_VERIFICATION,
         SECURITY_ALERT
     }

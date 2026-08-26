@@ -31,4 +31,6 @@ public interface CommunicationOutboxRepository {
                      OffsetDateTime updatedAt);
 
     int purgeTerminalBefore(OffsetDateTime cutoff);
+
+    long countCreatedSince(Channel channel, String recipient, OffsetDateTime since);
 }

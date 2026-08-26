@@ -8,6 +8,7 @@ import com.none.erp.auth.domain.repository.PasswordResetTokenRepository;
 import com.none.erp.auth.domain.repository.RefreshTokenRepository;
 import com.none.erp.auth.domain.repository.UserRepository;
 import com.none.erp.communication.application.service.EmailNotificationService;
+import com.none.erp.communication.application.service.SmsNotificationService;
 import com.none.erp.communication.infrastructure.config.SesEmailProperties;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -33,6 +34,7 @@ class PasswordResetServiceTest {
     @Mock private PasswordResetTokenRepository tokenRepository;
     @Mock private PasswordEncoder passwordEncoder;
     @Mock private EmailNotificationService emailNotificationService;
+    @Mock private SmsNotificationService smsNotificationService;
     @Mock private RefreshTokenRepository refreshTokenRepository;
 
     private PasswordResetService service;
@@ -41,7 +43,7 @@ class PasswordResetServiceTest {
     @BeforeEach
     void setUp() {
         service = new PasswordResetService(userRepository, tokenRepository, passwordEncoder,
-                emailNotificationService, refreshTokenRepository, properties);
+                emailNotificationService, smsNotificationService, refreshTokenRepository, properties);
     }
 
     @Test
@@ -90,6 +92,8 @@ class PasswordResetServiceTest {
         assertThat(rawToken.getValue()).isNotBlank();
         assertThat(hash.getValue()).hasSize(64).isNotEqualTo(rawToken.getValue());
         verify(tokenRepository).invalidateActiveForUser(eq(7L), any());
+        verify(smsNotificationService).enqueueSecurityNotification(eq(42L), eq(7L), eq("user"), eq("+15555555555"),
+                eq(com.none.erp.communication.domain.model.CommunicationModels.NotificationType.PASSWORD_RESET_REQUESTED), anyString());
     }
 
     @Test

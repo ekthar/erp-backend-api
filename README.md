@@ -198,7 +198,17 @@ Communication messages are persisted in `communication_outbox` by Flyway migrati
 | `communications.email.max-attempts` | `COMMUNICATIONS_EMAIL_MAX_ATTEMPTS` | `5`. |
 | `communications.email.retry-delay-seconds` | `COMMUNICATIONS_EMAIL_RETRY_DELAY_SECONDS` | `60`. |
 | `communications.email.retention-hours` | `COMMUNICATIONS_EMAIL_RETENTION_HOURS` | `24`; terminal outbox rows (including message bodies such as password-reset links) are purged after this window. Set `0` to disable purging. |
+| `communications.sms.enabled` | `COMMUNICATIONS_SMS_ENABLED` | `false`; no SMS is sent unless a concrete adapter is configured. |
+| `communications.sms.country` | `COMMUNICATIONS_SMS_COUNTRY` | `IN`; only Indian numbers are accepted on this branch. |
+| `communications.sms.provider` | `COMMUNICATIONS_SMS_PROVIDER` | `none`; vendor-neutral default. |
+| `communications.sms.max-requests-per-hour` | `COMMUNICATIONS_SMS_MAX_REQUESTS_PER_HOUR` | `5` per normalized recipient. |
+| `communications.sms.worker-enabled` | `COMMUNICATIONS_SMS_WORKER_ENABLED` | `true`; the worker still requires an enabled provider adapter. |
+| `communications.sms.worker-fixed-delay-ms` | `COMMUNICATIONS_SMS_WORKER_FIXED_DELAY_MS` | `5000`. |
+| `communications.sms.max-attempts` | `COMMUNICATIONS_SMS_MAX_ATTEMPTS` | `5`. |
+| `communications.sms.retry-delay-seconds` | `COMMUNICATIONS_SMS_RETRY_DELAY_SECONDS` | `60`. |
 
-Password-reset requests are silently throttled to 5 emails per account per hour; the endpoint response is identical whether throttled, unknown, or sent. The delivery worker claims only EMAIL-channel messages, logs its active/disabled state at startup, and leaves other channels untouched until their own provider worker exists.
+Password-reset requests are silently throttled to 5 email attempts per account per hour; the endpoint response is identical whether throttled, unknown, or sent. The delivery worker claims only EMAIL-channel messages, logs its active/disabled state at startup, and leaves other channels untouched until their own provider worker exists.
+
+The separate SMS branch `feat/sms-provider-integration` adds provider-neutral security notifications for India only. When a concrete SMS adapter is later configured, the backend can queue a short password-reset security alert and a new-login security alert using normalized `+91` numbers. It does not send passwords or raw password-reset tokens by SMS. SMS remains inactive when `COMMUNICATIONS_SMS_ENABLED=false`, when the provider is `none`, or when no `TransactionalSmsPort` implementation is present. Non-Indian numbers and invalid phone values are ignored, and SMS requests are rate-limited per recipient.
 
 The repository includes [`.env.example`](.env.example) as a disabled-by-default local configuration template. Copy it to `.env`, replace local placeholders, and load it into the process environment; the real `.env` file is ignored by Git. AWS credentials are resolved through the AWS SDK default credential provider chain. Do not commit access keys, SMTP credentials, reset tokens, or provider secrets. Before production sending, verify the domain, configure DKIM/SPF/DMARC, request SES production access, and configure bounce/complaint monitoring.
