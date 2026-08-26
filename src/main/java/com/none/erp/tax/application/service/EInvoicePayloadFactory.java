@@ -97,7 +97,10 @@ public class EInvoicePayloadFactory {
                 .leftJoin(table("party_addresses").as("pa")).on(field("pa.party_id", Long.class).eq(field("p.id", Long.class)))
                 .where(field("p.organization_id", Long.class).eq(document.organizationId()))
                 .and(field("p.id", Long.class).eq(document.customerId()))
-                .orderBy(field("pa.is_default").desc(), field("pa.id").asc())
+                // A legal tax document wants the billing address: prefer explicit
+                // BILLING rows, then the default flag, then stable insertion order.
+                .orderBy(field("pa.address_type = 'BILLING'", Boolean.class).desc(),
+                        field("pa.is_default").desc(), field("pa.id").asc())
                 .limit(1)
                 .fetchOne();
         if (buyer == null) {

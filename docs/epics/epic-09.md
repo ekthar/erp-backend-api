@@ -113,3 +113,7 @@ CLEARTAX_EINVOICE_BRANCH=
 The adapter supports Generate IRN and provider-backed IRN cancellation. Real sandbox contract tests still require a ClearTax workspace token, approved test GSTINs, provider onboarding, and confirmation of the current workspace routing and API contract. No live provider transaction was executed by this implementation.
 
 References: [ClearTax GSP API reference](https://docs.cleartax.in/cleartax-docs/e-invoicing-gsp-api/e-invoicing-gsp-api-reference), [ClearTax Generate IRN](https://docs.cleartax.in/cleartax-docs/e-invoicing-api/e-invoicing-api-reference/govt-compatible-apis/generate-irn), [ClearTax Cancel IRN](https://docs.cleartax.in/cleartax-docs/e-invoicing-api/e-invoicing-api-reference/govt-compatible-apis/cancel-irn), [GST e-Invoice GSP list](https://einvoice1.gst.gov.in/Others/GSPSLIST).
+
+## 12. Retention and retry semantics
+
+`e_invoice_submissions` rows are statutory tax records and are retained for at least 72 months; they are intentionally excluded from any scheduled purge. The provider response JSON stored in `response_json` therefore persists long-term by design. Submission uses an atomic status claim (`PENDING`/`RETRYABLE_FAILURE` -> `SUBMITTING`, with stale-claim takeover after 10 minutes) so concurrent requests cannot both reach the provider; because IRNs are deterministic hashes of invoice content, a retry after a mid-air failure resolves to the same IRN. Buyer details on the payload prefer explicit BILLING party addresses over default or shipping addresses.

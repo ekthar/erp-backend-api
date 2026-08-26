@@ -15,4 +15,11 @@ public interface EInvoiceSubmissionRepository {
 
     void updateResult(Long id, String status, String irn, String ackNumber, OffsetDateTime ackAt,
                       String signedQr, String responseJson, String errorMessage, int attemptCount);
+
+    /**
+     * Atomically moves a retryable submission into SUBMITTING so concurrent
+     * requests cannot both reach the provider. Rows left SUBMITTING by a crash
+     * become claimable again once staleBefore passes.
+     */
+    boolean claimForSubmission(Long id, OffsetDateTime staleBefore);
 }

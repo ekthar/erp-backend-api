@@ -3,6 +3,7 @@ package com.none.erp.tax.application.service;
 import com.none.erp.shared.infrastructure.audit.AuditLogWriter;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import com.none.erp.tax.application.dto.TaxDto;
+import com.none.erp.tax.domain.exception.TaxExceptions;
 import com.none.erp.tax.domain.model.EInvoiceSubmission;
 import com.none.erp.tax.domain.model.GstRegistration;
 import com.none.erp.tax.domain.model.TaxDocument;
@@ -19,6 +20,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
@@ -65,7 +67,8 @@ class TaxDocumentServiceEInvoiceTest {
         EInvoiceSubmission stored = submission("SUBMITTED");
 
         when(documents.findById(42L, 9L)).thenReturn(Optional.of(document));
-        when(submissions.findByTaxDocumentId(42L, 9L)).thenReturn(Optional.of(pending), Optional.of(stored));
+        when(submissions.findByTaxDocumentId(42L, 9L)).thenReturn(Optional.of(pending), Optional.of(pending), Optional.of(stored));
+        when(submissions.claimForSubmission(eq(11L), any())).thenReturn(true);
         when(providers.getIfAvailable()).thenReturn(provider);
         when(payloadFactory.create(document, "idem-1")).thenReturn(request);
         when(provider.submit(request)).thenReturn(result);
@@ -73,7 +76,73 @@ class TaxDocumentServiceEInvoiceTest {
         new TaxDocumentService(dsl, taxService, documents, registrations, submissions, providers, payloadFactory, audit)
                 .submit(new TaxDto.SubmitRequest(9L, "idem-1"));
 
+        verify(submissions).claimForSubmission(eq(11L), any());
         verify(submissions).updateResult(11L, "SUBMITTED", "irn-1", "123", ackAt, "qr", "{\"Success\":\"Y\"}", null, 2);
+    }
+
+    @Test
+    void concurrentSubmissionIsRejectedWhenAnotherRequestHoldsTheClaim() {
+        CurrentUserContext.set(7L, 42L, List.of("ACCOUNTANT"), null);
+        TaxDocument document = document("POSTED");
+        EInvoiceSubmission pending = submission("PENDING");
+        when(documents.findById(42L, 9L)).thenReturn(Optional.of(document));
+        when(submissions.findByTaxDocumentId(42L, 9L)).thenReturn(Optional.of(pending));
+        when(submissions.claimForSubmission(eq(11L), any())).thenReturn(false);
+
+        assertThatThrownBy(() -> new TaxDocumentService(dsl, taxService, documents, registrations,
+                submissions, providers, payloadFactory, audit)
+                .submit(new TaxDto.SubmitRequest(9L, "idem-1")))
+                .isInstanceOf(TaxExceptions.InvalidDocumentState.class)
+                .hasMessageContaining("already in progress");
+
+        verifyNoInteractions(providers, payloadFactory);
+        verify(submissions, never()).updateResult(any(), any(), any(), any(), any(), any(), any(), any(), anyInt());
+    }
+
+    @Test
+    void payloadValidationFailureIsPersistedAsPermanentFailure() {
+        CurrentUserContext.set(7L, 42L, List.of("ACCOUNTANT"), null);
+        TaxDocument document = document("POSTED");
+        EInvoiceSubmission pending = submission("PENDING");
+        EInvoiceProvider provider = mock(EInvoiceProvider.class);
+        when(documents.findById(42L, 9L)).thenReturn(Optional.of(document));
+        when(submissions.findByTaxDocumentId(42L, 9L)).thenReturn(Optional.of(pending), Optional.of(pending));
+        when(submissions.claimForSubmission(eq(11L), any())).thenReturn(true);
+        when(providers.getIfAvailable()).thenReturn(provider);
+        when(payloadFactory.create(document, "idem-1"))
+                .thenThrow(new TaxExceptions.ValidationFailed("Missing customer GSTIN"));
+
+        assertThatThrownBy(() -> new TaxDocumentService(dsl, taxService, documents, registrations,
+                submissions, providers, payloadFactory, audit)
+                .submit(new TaxDto.SubmitRequest(9L, "idem-1")))
+                .isInstanceOf(TaxExceptions.ValidationFailed.class);
+
+        verify(submissions).updateResult(11L, "FAILED", null, null, null, null, null,
+                "Missing customer GSTIN", 2);
+        verifyNoInteractions(provider);
+    }
+
+    @Test
+    void providerExceptionIsPersistedAsRetryableFailure() {
+        CurrentUserContext.set(7L, 42L, List.of("ACCOUNTANT"), null);
+        TaxDocument document = document("POSTED");
+        EInvoiceSubmission pending = submission("PENDING");
+        EInvoiceProvider provider = mock(EInvoiceProvider.class);
+        EInvoiceProvider.SubmissionRequest request = new EInvoiceProvider.SubmissionRequest(9L, "idem-1", "29ABCDE1234F1Z5", "{}");
+        when(documents.findById(42L, 9L)).thenReturn(Optional.of(document));
+        when(submissions.findByTaxDocumentId(42L, 9L)).thenReturn(Optional.of(pending), Optional.of(pending));
+        when(submissions.claimForSubmission(eq(11L), any())).thenReturn(true);
+        when(providers.getIfAvailable()).thenReturn(provider);
+        when(payloadFactory.create(document, "idem-1")).thenReturn(request);
+        when(provider.submit(request)).thenThrow(new IllegalStateException("provider unavailable"));
+
+        assertThatThrownBy(() -> new TaxDocumentService(dsl, taxService, documents, registrations,
+                submissions, providers, payloadFactory, audit)
+                .submit(new TaxDto.SubmitRequest(9L, "idem-1")))
+                .isInstanceOf(IllegalStateException.class);
+
+        verify(submissions).updateResult(11L, "RETRYABLE_FAILURE", null, null, null, null, null,
+                "E-invoice provider operation failed and may be retried", 2);
     }
 
     @Test

@@ -17,6 +17,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.Locale;
 import java.util.Optional;
 
@@ -181,27 +182,46 @@ public class TaxDocumentService {
             if ("SUBMITTED".equals(submission.status()) || "CANCELLED".equals(submission.status())) {
                 return mapSubmission(submission);
             }
-            if (!"PENDING".equals(submission.status()) && !"RETRYABLE_FAILURE".equals(submission.status())) {
-                throw new TaxExceptions.InvalidDocumentState("E-invoice submission cannot be retried in its current state");
+            if ("FAILED".equals(submission.status())) {
+                throw new TaxExceptions.InvalidDocumentState("A permanently failed e-invoice submission cannot be retried");
             }
         } else {
             submissionRepository.create(org, request.taxDocumentId(), request.idempotencyKey());
         }
 
+        // Atomic claim: concurrent same-key requests cannot both reach the
+        // provider. A SUBMITTING row stranded by a crash becomes claimable
+        // again after the stale window.
+        if (!submissionRepository.claimForSubmission(
+                submissionRepository.findByTaxDocumentId(org, request.taxDocumentId())
+                        .orElseThrow(() -> new TaxExceptions.DocumentNotFound(request.taxDocumentId())).id(),
+                OffsetDateTime.now().minusMinutes(10))) {
+            throw new TaxExceptions.InvalidDocumentState("E-invoice submission is already in progress");
+        }
+
+        EInvoiceSubmission claimed = submissionRepository.findByTaxDocumentId(org, request.taxDocumentId()).orElseThrow();
+        int attempts = claimed.attemptCount() == null ? 1 : claimed.attemptCount() + 1;
         EInvoiceProvider p = provider.getIfAvailable();
         if (p == null) {
-            EInvoiceSubmission sub = submissionRepository.findByTaxDocumentId(org, request.taxDocumentId()).orElseThrow();
-            submissionRepository.updateResult(sub.id(), "RETRYABLE_FAILURE", null, null, null, null, null,
-                    "No e-invoice provider is configured", 1);
+            submissionRepository.updateResult(claimed.id(), "RETRYABLE_FAILURE", null, null, null, null, null,
+                    "No e-invoice provider is configured", attempts);
             throw new TaxExceptions.ProviderNotConfigured();
         }
 
-        EInvoiceProvider.SubmissionRequest providerRequest = payloadFactory.create(doc, request.idempotencyKey());
-        EInvoiceProvider.Submission result = p.submit(providerRequest);
-        EInvoiceSubmission sub = submissionRepository.findByTaxDocumentId(org, request.taxDocumentId()).orElseThrow();
-        int attempts = sub.attemptCount() == null ? 1 : sub.attemptCount() + 1;
-        submissionRepository.updateResult(sub.id(), result.status(), result.irn(), result.ackNumber(), result.ackAt(),
-                result.signedQr(), result.responseJson(), result.errorMessage(), attempts);
+        try {
+            EInvoiceProvider.SubmissionRequest providerRequest = payloadFactory.create(doc, request.idempotencyKey());
+            EInvoiceProvider.Submission result = p.submit(providerRequest);
+            submissionRepository.updateResult(claimed.id(), result.status(), result.irn(), result.ackNumber(), result.ackAt(),
+                    result.signedQr(), result.responseJson(), result.errorMessage(), attempts);
+        } catch (TaxExceptions.ValidationFailed exception) {
+            submissionRepository.updateResult(claimed.id(), "FAILED", null, null, null, null, null,
+                    exception.getMessage(), attempts);
+            throw exception;
+        } catch (RuntimeException exception) {
+            submissionRepository.updateResult(claimed.id(), "RETRYABLE_FAILURE", null, null, null, null, null,
+                    "E-invoice provider operation failed and may be retried", attempts);
+            throw exception;
+        }
 
         return submissionRepository.findByTaxDocumentId(org, request.taxDocumentId())
                 .map(this::mapSubmission)
@@ -248,7 +268,7 @@ public class TaxDocumentService {
             throw new TaxExceptions.InvalidDocumentState("E-invoice submission cannot be cancelled in its current state");
         }
         submissionRepository.updateResult(sub.id(), "CANCELLED", sub.irn(), sub.ackNumber(), sub.ackAt(), sub.signedQr(),
-                sub.responseJson(), request.remarks(), sub.attemptCount() == null ? 0 : sub.attemptCount());
+                sub.responseJson(), null, sub.attemptCount() == null ? 0 : sub.attemptCount());
         documentRepository.writeEvent(taxDocumentId, "E_INVOICE_CANCEL_REQUESTED", null, null, request.remarks());
         return submissionRepository.findByTaxDocumentId(org, taxDocumentId).map(this::mapSubmission).orElseThrow();
     }

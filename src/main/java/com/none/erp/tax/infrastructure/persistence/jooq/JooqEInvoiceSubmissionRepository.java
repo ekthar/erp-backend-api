@@ -6,6 +6,7 @@ import org.jooq.DSLContext;
 import org.jooq.JSONB;
 import org.jooq.Record;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.util.Optional;
@@ -81,5 +82,20 @@ public class JooqEInvoiceSubmissionRepository implements EInvoiceSubmissionRepos
                 record.get(field("response_json", JSONB.class)) == null ? null : record.get(field("response_json", JSONB.class)).data(),
                 record.get(field("error_message", String.class)),
                 record.get(field("attempt_count", Integer.class)));
+    }
+
+    @Override
+    @Transactional
+    public boolean claimForSubmission(Long id, OffsetDateTime staleBefore) {
+        return dsl.update(table("e_invoice_submissions"))
+                .set(field("status", String.class), "SUBMITTING")
+                .set(field("last_attempt_at", OffsetDateTime.class), OffsetDateTime.now())
+                .set(field("updated_at", OffsetDateTime.class), OffsetDateTime.now())
+                .where(field("id", Long.class).eq(id))
+                .and(field("status", String.class).in("PENDING", "RETRYABLE_FAILURE")
+                        .or(field("status", String.class).eq("SUBMITTING")
+                                .and(field("last_attempt_at", OffsetDateTime.class)
+                                        .le(staleBefore))))
+                .execute() == 1;
     }
 }
