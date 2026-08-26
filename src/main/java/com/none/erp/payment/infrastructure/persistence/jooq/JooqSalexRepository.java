@@ -53,4 +53,16 @@ public class JooqSalexRepository implements SalexRepository {
 
         return Optional.ofNullable(amount);
     }
+    
+    public Optional<BigDecimal> findTotalAmountById(Long id, Long organizationId) {
+        Field<BigDecimal> amountField = DSL.field("grand_total", BigDecimal.class);
+        Field<Long> idField = DSL.field("id", Long.class);
+        BigDecimal amount = dsl.select(amountField)
+                .from(SALES)
+                .where(idField.eq(id))
+                .and(DSL.field("organization_id", Long.class).eq(organizationId))
+                .and(DSL.field("status", String.class).eq(PaymentStatus.COMPLETED.name()))
+                .fetchOne(0, BigDecimal.class);
+        return Optional.ofNullable(amount);
+    }
 }

@@ -5,4 +5,7 @@ import java.util.Optional;
 
 public interface SalexRepository {
     Optional<BigDecimal> findTotalAmountById(Long id);
+    default Optional<BigDecimal> findTotalAmountById(Long id, Long organizationId) {
+        return findTotalAmountById(id);
+    }
 }

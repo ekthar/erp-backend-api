@@ -180,4 +180,16 @@ public class JooqPaymentRepository implements PaymentRepository {
 
         return Optional.ofNullable(amount);
     }
+    
+    public Optional<BigDecimal> findAmountById(Long id, Long organizationId) {
+        Field<BigDecimal> amountField = DSL.field("amount", BigDecimal.class);
+        Field<Long> idField = DSL.field("id", Long.class);
+        BigDecimal amount = dsl.select(amountField)
+                .from(PAYMENTS)
+                .where(idField.eq(id))
+                .and(DSL.field("organization_id", Long.class).eq(organizationId))
+                .and(DSL.field("status", String.class).eq(PaymentStatus.COMPLETED.name()))
+                .fetchOne(0, BigDecimal.class);
+        return Optional.ofNullable(amount);
+    }
 }

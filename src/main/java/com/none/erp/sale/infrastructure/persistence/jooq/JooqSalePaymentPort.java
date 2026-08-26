@@ -1,8 +1,11 @@
 package com.none.erp.sale.infrastructure.persistence.jooq;
 
 import com.none.erp.sale.application.service.SalePaymentPort;
+import com.none.erp.payment.application.service.RazorpayGatewayPort;
+import com.none.erp.payment.domain.repository.PaymentGatewayOrderRepository;
 import org.jooq.DSLContext;
 import org.jooq.Record;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,9 +21,15 @@ import static org.jooq.impl.DSL.table;
 @Component
 public class JooqSalePaymentPort implements SalePaymentPort {
     private final DSLContext dsl;
+    private final PaymentGatewayOrderRepository gatewayOrderRepository;
+    private final ObjectProvider<RazorpayGatewayPort> razorpayGatewayProvider;
 
-    public JooqSalePaymentPort(DSLContext dsl) {
+    public JooqSalePaymentPort(DSLContext dsl,
+                               PaymentGatewayOrderRepository gatewayOrderRepository,
+                               ObjectProvider<RazorpayGatewayPort> razorpayGatewayProvider) {
         this.dsl = dsl;
+        this.gatewayOrderRepository = gatewayOrderRepository;
+        this.razorpayGatewayProvider = razorpayGatewayProvider;
     }
 
     @Override
@@ -57,8 +66,13 @@ public class JooqSalePaymentPort implements SalePaymentPort {
             return new PaymentCaptureResult(false, "Payment settlement totals do not reconcile");
         }
         for (PaymentAllocation allocation : allocations) {
-            if (paymentMethodType(organizationId, allocation.paymentMethodId()) == null) {
+            String methodType = paymentMethodType(organizationId, allocation.paymentMethodId());
+            if (methodType == null) {
                 return new PaymentCaptureResult(false, "Payment method is not active for the organization");
+            }
+            if ("RAZORPAY".equalsIgnoreCase(methodType)
+                    && !verifyRazorpayAllocation(organizationId, saleId, allocation)) {
+                return new PaymentCaptureResult(false, "Razorpay payment could not be verified");
             }
         }
         for (PaymentAllocation allocation : allocations) {
@@ -94,6 +108,25 @@ public class JooqSalePaymentPort implements SalePaymentPort {
             return new PaymentCaptureResult(false, "Payment capture record was not created");
         }
         return new PaymentCaptureResult(true, "Payment captured", tenderedAmount, appliedAmount, changeAmount);
+    }
+
+    private boolean verifyRazorpayAllocation(Long organizationId, Long saleId, PaymentAllocation allocation) {
+        if (allocation.referenceNo() == null || allocation.referenceNo().isBlank()
+                || allocation.authorizationCode() == null || allocation.authorizationCode().isBlank()) {
+            return false;
+        }
+        var order = gatewayOrderRepository.findLatestBySaleId(organizationId, "RAZORPAY", saleId)
+                .filter(value -> allocation.referenceNo().equals(value.providerPaymentId())
+                        || value.providerPaymentId() == null)
+                .orElse(null);
+        if (order == null) return false;
+        RazorpayGatewayPort gateway = razorpayGatewayProvider.getIfAvailable();
+        if (gateway == null || !gateway.verifyPaymentSignature(
+                order.providerOrderId(), allocation.referenceNo(), allocation.authorizationCode())) {
+            return false;
+        }
+        return gatewayOrderRepository.markPaymentVerified(organizationId, "RAZORPAY",
+                order.providerOrderId(), allocation.referenceNo(), OffsetDateTime.now());
     }
 
     @Override

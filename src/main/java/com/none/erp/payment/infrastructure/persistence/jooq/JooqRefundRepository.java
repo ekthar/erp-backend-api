@@ -193,7 +193,7 @@ public class JooqRefundRepository implements RefundRepository {
 
         BigDecimal total = dsl.select(DSL.coalesce(DSL.sum(amountField), BigDecimal.ZERO))
                 .from(REFUNDS)
-                .where(paymentField.eq(paymentId))
+                .where(paymentIdField.eq(paymentId))
                 .and(statusField.eq(PaymentRefundDto.RefundStatus.APPROVED.name()))
                 .fetchOne(0, BigDecimal.class);
 
@@ -228,4 +228,45 @@ public class JooqRefundRepository implements RefundRepository {
         );
     }
 
+    
+    public Optional<BigDecimal> findTotalRefundedAmountBySaleId(Long saleId, Long organizationId) {
+        Field<BigDecimal> amountField = field("amount", BigDecimal.class);
+        BigDecimal total = dsl.select(DSL.coalesce(DSL.sum(amountField), BigDecimal.ZERO))
+                .from(REFUNDS)
+                .where(saleIdField.eq(saleId))
+                .and(DSL.field("organization_id", Long.class).eq(organizationId))
+                .and(statusField.eq(PaymentRefundDto.RefundStatus.APPROVED.name()))
+                .fetchOne(0, BigDecimal.class);
+        return Optional.of(total != null ? total : BigDecimal.ZERO);
+    }
+
+    
+    public Optional<BigDecimal> findTotalRefundedAmountByPaymentId(Long paymentId, Long organizationId) {
+        Field<BigDecimal> amountField = field("amount", BigDecimal.class);
+        BigDecimal total = dsl.select(DSL.coalesce(DSL.sum(amountField), BigDecimal.ZERO))
+                .from(REFUNDS)
+                .where(paymentIdField.eq(paymentId))
+                .and(DSL.field("organization_id", Long.class).eq(organizationId))
+                .and(statusField.eq(PaymentRefundDto.RefundStatus.APPROVED.name()))
+                .fetchOne(0, BigDecimal.class);
+        return Optional.of(total != null ? total : BigDecimal.ZERO);
+    }
+
+    
+    public boolean existsBySaleIdAndStatusIn(Long saleId, List<String> statuses, Long organizationId) {
+        if (saleId == null || statuses == null || statuses.isEmpty()) return false;
+        return dsl.fetchExists(dsl.selectOne().from(REFUNDS)
+                .where(saleIdField.eq(saleId))
+                .and(DSL.field("organization_id", Long.class).eq(organizationId))
+                .and(statusField.in(statuses)));
+    }
+
+    
+    public boolean existsByPaymentIdAndStatusIn(Long paymentId, List<String> statuses, Long organizationId) {
+        if (paymentId == null || statuses == null || statuses.isEmpty()) return false;
+        return dsl.fetchExists(dsl.selectOne().from(REFUNDS)
+                .where(paymentIdField.eq(paymentId))
+                .and(DSL.field("organization_id", Long.class).eq(organizationId))
+                .and(statusField.in(statuses)));
+    }
 }

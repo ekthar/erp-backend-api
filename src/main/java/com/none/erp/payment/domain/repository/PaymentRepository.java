@@ -16,4 +16,7 @@ public interface PaymentRepository {
     void update(Long id, Payment payment);
     void deleteById(Long id);
     Optional<BigDecimal> findAmountById(Long id);
+    default Optional<BigDecimal> findAmountById(Long id, Long organizationId) {
+        return findAmountById(id);
+    }
 }
