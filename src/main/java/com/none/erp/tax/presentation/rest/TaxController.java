@@ -156,8 +156,9 @@ public class TaxController {
     @PostMapping("/e-invoices/{taxDocumentId}/cancel")
     @PreAuthorize("hasAuthority('e-invoices:cancel')")
     public ResponseEntity<TaxDto.SubmissionResponse> cancelEInvoice(
-            @PathVariable Long taxDocumentId) {
-        return ResponseEntity.ok(taxDocumentService.cancelSubmission(taxDocumentId));
+            @PathVariable Long taxDocumentId,
+            @Valid @RequestBody TaxDto.EInvoiceCancelRequest request) {
+        return ResponseEntity.ok(taxDocumentService.cancelSubmission(taxDocumentId, request));
     }
 
     @GetMapping("/e-invoices/{taxDocumentId}")

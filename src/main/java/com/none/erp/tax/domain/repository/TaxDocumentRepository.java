@@ -13,6 +13,7 @@ public interface TaxDocumentRepository {
     boolean existsBySaleId(Long organizationId, Long saleId);
 
     TaxDocument create(Long organizationId, Long storeId, Long customerId, Long saleId,
+                       Long registrationId, String customerGstin,
                        String documentType, String invoiceNumber, String placeOfSupplyState,
                        BigDecimal totalTaxableAmount, BigDecimal totalTaxAmount);
 

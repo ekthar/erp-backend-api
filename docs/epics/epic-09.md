@@ -92,3 +92,24 @@ Remember: GST calculation, tax snapshot, document lifecycle, and provider submis
 [4]: ../../src/main/java/com/none/erp/tax/infrastructure/persistence/jooq/JooqTaxDocumentRepository.java
 [5]: ../../src/main/resources/db/migration/V62__harden_gst_einvoice.sql
 [6]: ../../src/test/java/com/none/erp/tax/application/service/TaxServiceTest.java
+
+## 11. ClearTax GSP implementation
+
+The repository now contains a disabled-by-default ClearTax government-compatible GSP adapter. ClearTax is listed on the GST e-Invoice portal’s GSP/ERP list, and its documented government-compatible APIs expose Generate IRN at `POST /einv/v1/govt/api/Invoice/` and cancellation at `POST /einv/v1/govt/api/Cancel`. The adapter uses the workspace token supplied by ClearTax, sends the seller GSTIN as the tenant-scoped provider identity, stores acknowledgement and provider response data, and classifies transport/server failures as retryable.
+
+A tax document captures its selected GST registration and customer GSTIN at creation time. Submission builds the provider payload only from server-owned sale, tax-document, registration, store, address, party, product, unit, and line data. Required identity, address, state-code, HSN/SAC, quantity, unit, and total-reconciliation checks fail closed rather than inventing provider values. Existing committed migrations remain immutable; `V508__add_einvoice_submission_context.sql` adds the new document context.
+
+Configuration is environment-only and remains disabled unless explicitly enabled:
+
+```text
+CLEARTAX_EINVOICE_ENABLED=false
+CLEARTAX_EINVOICE_BASE_URL=https://api-sandbox.clear.in
+CLEARTAX_EINVOICE_AUTH_TOKEN=replace-with-cleartax-workspace-token
+CLEARTAX_EINVOICE_CONNECT_TIMEOUT_SECONDS=10
+CLEARTAX_EINVOICE_REQUEST_TIMEOUT_SECONDS=30
+CLEARTAX_EINVOICE_BRANCH=
+```
+
+The adapter supports Generate IRN and provider-backed IRN cancellation. Real sandbox contract tests still require a ClearTax workspace token, approved test GSTINs, provider onboarding, and confirmation of the current workspace routing and API contract. No live provider transaction was executed by this implementation.
+
+References: [ClearTax GSP API reference](https://docs.cleartax.in/cleartax-docs/e-invoicing-gsp-api/e-invoicing-gsp-api-reference), [ClearTax Generate IRN](https://docs.cleartax.in/cleartax-docs/e-invoicing-api/e-invoicing-api-reference/govt-compatible-apis/generate-irn), [ClearTax Cancel IRN](https://docs.cleartax.in/cleartax-docs/e-invoicing-api/e-invoicing-api-reference/govt-compatible-apis/cancel-irn), [GST e-Invoice GSP list](https://einvoice1.gst.gov.in/Others/GSPSLIST).

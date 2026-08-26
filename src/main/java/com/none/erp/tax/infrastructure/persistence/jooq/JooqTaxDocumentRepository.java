@@ -35,6 +35,7 @@ public class JooqTaxDocumentRepository implements TaxDocumentRepository {
 
     @Override
     public TaxDocument create(Long organizationId, Long storeId, Long customerId, Long saleId,
+                              Long registrationId, String customerGstin,
                               String documentType, String invoiceNumber, String placeOfSupplyState,
                               BigDecimal totalTaxableAmount, BigDecimal totalTaxAmount) {
         Record record = dsl.insertInto(table("tax_documents"))
@@ -42,6 +43,8 @@ public class JooqTaxDocumentRepository implements TaxDocumentRepository {
                 .set(field("store_id", Long.class), storeId)
                 .set(field("customer_id", Long.class), customerId)
                 .set(field("sale_id", Long.class), saleId)
+                .set(field("registration_id", Long.class), registrationId)
+                .set(field("customer_gstin", String.class), customerGstin)
                 .set(field("document_type", String.class), documentType)
                 .set(field("invoice_number", String.class), invoiceNumber)
                 .set(field("place_of_supply_state", String.class), placeOfSupplyState)
@@ -89,6 +92,8 @@ public class JooqTaxDocumentRepository implements TaxDocumentRepository {
                         field("store_id", Long.class),
                         field("customer_id", Long.class),
                         field("sale_id", Long.class),
+                        field("registration_id", Long.class),
+                        field("customer_gstin", String.class),
                         field("document_type", String.class),
                         field("invoice_number", String.class),
                         field("place_of_supply_state", String.class),
@@ -105,6 +110,8 @@ public class JooqTaxDocumentRepository implements TaxDocumentRepository {
                         r.get(field("store_id", Long.class)),
                         r.get(field("customer_id", Long.class)),
                         r.get(field("sale_id", Long.class)),
+                        r.get(field("registration_id", Long.class)),
+                        r.get(field("customer_gstin", String.class)),
                         r.get(field("document_type", String.class)),
                         r.get(field("invoice_number", String.class)),
                         r.get(field("place_of_supply_state", String.class)),

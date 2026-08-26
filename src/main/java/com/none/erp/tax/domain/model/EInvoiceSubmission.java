@@ -7,7 +7,9 @@ public record EInvoiceSubmission(
         String status,
         String irn,
         String ackNumber,
+        java.time.OffsetDateTime ackAt,
         String signedQr,
+        String responseJson,
         String errorMessage,
         Integer attemptCount
 ) {

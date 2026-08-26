@@ -32,6 +32,7 @@ public class TaxDocumentService {
     private final TaxRegistrationRepository registrationRepository;
     private final EInvoiceSubmissionRepository submissionRepository;
     private final ObjectProvider<EInvoiceProvider> provider;
+    private final EInvoicePayloadFactory payloadFactory;
     private final AuditLogWriter audit;
 
     public TaxDocumentService(DSLContext dsl,
@@ -40,6 +41,7 @@ public class TaxDocumentService {
                               TaxRegistrationRepository registrationRepository,
                               EInvoiceSubmissionRepository submissionRepository,
                               ObjectProvider<EInvoiceProvider> provider,
+                              EInvoicePayloadFactory payloadFactory,
                               AuditLogWriter audit) {
         this.dsl = dsl;
         this.taxService = taxService;
@@ -47,6 +49,7 @@ public class TaxDocumentService {
         this.registrationRepository = registrationRepository;
         this.submissionRepository = submissionRepository;
         this.provider = provider;
+        this.payloadFactory = payloadFactory;
         this.audit = audit;
     }
 
@@ -95,6 +98,7 @@ public class TaxDocumentService {
 
         TaxDocument document = documentRepository.create(
                 org, storeId, sale.get(field("customer_id", Long.class)), request.saleId(),
+                request.registrationId(), request.customerGstin(),
                 "TAX_INVOICE", invoiceNumber,
                 request.placeOfSupplyState().trim().toUpperCase(Locale.ROOT),
                 calculation.taxableAmount(), calculation.totalTax());
@@ -169,24 +173,35 @@ public class TaxDocumentService {
         }
 
         Optional<EInvoiceSubmission> existing = submissionRepository.findByTaxDocumentId(org, request.taxDocumentId());
-        if (existing.isPresent() && !request.idempotencyKey().equals(existing.get().idempotencyKey())) {
-            throw new TaxExceptions.SubmissionExists(request.idempotencyKey());
-        }
-        if (existing.isEmpty()) {
+        if (existing.isPresent()) {
+            EInvoiceSubmission submission = existing.get();
+            if (!request.idempotencyKey().equals(submission.idempotencyKey())) {
+                throw new TaxExceptions.SubmissionExists(request.idempotencyKey());
+            }
+            if ("SUBMITTED".equals(submission.status()) || "CANCELLED".equals(submission.status())) {
+                return mapSubmission(submission);
+            }
+            if (!"PENDING".equals(submission.status()) && !"RETRYABLE_FAILURE".equals(submission.status())) {
+                throw new TaxExceptions.InvalidDocumentState("E-invoice submission cannot be retried in its current state");
+            }
+        } else {
             submissionRepository.create(org, request.taxDocumentId(), request.idempotencyKey());
         }
 
         EInvoiceProvider p = provider.getIfAvailable();
         if (p == null) {
             EInvoiceSubmission sub = submissionRepository.findByTaxDocumentId(org, request.taxDocumentId()).orElseThrow();
-            submissionRepository.updateResult(sub.id(), "RETRYABLE_FAILURE", null, null, null, "No e-invoice provider is configured", 1);
+            submissionRepository.updateResult(sub.id(), "RETRYABLE_FAILURE", null, null, null, null, null,
+                    "No e-invoice provider is configured", 1);
             throw new TaxExceptions.ProviderNotConfigured();
         }
 
-        EInvoiceProvider.Submission result = p.submit(request.taxDocumentId(), request.idempotencyKey());
+        EInvoiceProvider.SubmissionRequest providerRequest = payloadFactory.create(doc, request.idempotencyKey());
+        EInvoiceProvider.Submission result = p.submit(providerRequest);
         EInvoiceSubmission sub = submissionRepository.findByTaxDocumentId(org, request.taxDocumentId()).orElseThrow();
         int attempts = sub.attemptCount() == null ? 1 : sub.attemptCount() + 1;
-        submissionRepository.updateResult(sub.id(), result.status(), result.irn(), result.ackNumber(), result.signedQr(), result.errorMessage(), attempts);
+        submissionRepository.updateResult(sub.id(), result.status(), result.irn(), result.ackNumber(), result.ackAt(),
+                result.signedQr(), result.responseJson(), result.errorMessage(), attempts);
 
         return submissionRepository.findByTaxDocumentId(org, request.taxDocumentId())
                 .map(this::mapSubmission)
@@ -199,16 +214,42 @@ public class TaxDocumentService {
     }
 
     @Transactional
-    public TaxDto.SubmissionResponse cancelSubmission(Long taxDocumentId) {
+    public TaxDto.SubmissionResponse cancelSubmission(Long taxDocumentId, TaxDto.EInvoiceCancelRequest request) {
         Long org = org();
         EInvoiceSubmission sub = submissionRepository.findByTaxDocumentId(org, taxDocumentId)
                 .orElseThrow(() -> new TaxExceptions.DocumentNotFound(taxDocumentId));
+        if ("SUBMITTED".equals(sub.status())) {
+            if (sub.irn() == null || sub.irn().isBlank()) {
+                throw new TaxExceptions.InvalidDocumentState("A submitted e-invoice is missing its IRN");
+            }
+            EInvoiceProvider p = provider.getIfAvailable();
+            if (p == null) throw new TaxExceptions.ProviderNotConfigured();
+            TaxDocument document = documentRepository.findById(org, taxDocumentId)
+                    .orElseThrow(() -> new TaxExceptions.DocumentNotFound(taxDocumentId));
+            if (document.registrationId() == null) {
+                throw new TaxExceptions.ValidationFailed("Tax document is missing its GST registration snapshot");
+            }
+            String sellerGstin = registrationRepository.findById(org, document.registrationId())
+                    .orElseThrow(() -> new TaxExceptions.RegistrationNotFound(document.registrationId()))
+                    .gstin();
+            EInvoiceProvider.Submission result = p.cancel(new EInvoiceProvider.CancellationRequest(
+                    taxDocumentId, sellerGstin, sub.irn(), request.reasonCode(), request.remarks()));
+            int attempts = sub.attemptCount() == null ? 0 : sub.attemptCount();
+            submissionRepository.updateResult(sub.id(), result.status(), result.irn() == null ? sub.irn() : result.irn(),
+                    result.ackNumber() == null ? sub.ackNumber() : result.ackNumber(),
+                    result.ackAt() == null ? sub.ackAt() : result.ackAt(),
+                    result.signedQr() == null ? sub.signedQr() : result.signedQr(),
+                    result.responseJson() == null ? sub.responseJson() : result.responseJson(),
+                    result.errorMessage(), attempts);
+            documentRepository.writeEvent(taxDocumentId, "E_INVOICE_CANCEL_REQUESTED", sub.irn(), result.errorMessage(), request.remarks());
+            return submissionRepository.findByTaxDocumentId(org, taxDocumentId).map(this::mapSubmission).orElseThrow();
+        }
         if (!"PENDING".equals(sub.status()) && !"RETRYABLE_FAILURE".equals(sub.status())) {
             throw new TaxExceptions.InvalidDocumentState("E-invoice submission cannot be cancelled in its current state");
         }
-        submissionRepository.updateResult(sub.id(), "CANCELLED", sub.irn(), sub.ackNumber(), sub.signedQr(), sub.errorMessage(),
-                sub.attemptCount() == null ? 0 : sub.attemptCount());
-        documentRepository.writeEvent(taxDocumentId, "E_INVOICE_CANCEL_REQUESTED", null, null, "Cancelled locally");
+        submissionRepository.updateResult(sub.id(), "CANCELLED", sub.irn(), sub.ackNumber(), sub.ackAt(), sub.signedQr(),
+                sub.responseJson(), request.remarks(), sub.attemptCount() == null ? 0 : sub.attemptCount());
+        documentRepository.writeEvent(taxDocumentId, "E_INVOICE_CANCEL_REQUESTED", null, null, request.remarks());
         return submissionRepository.findByTaxDocumentId(org, taxDocumentId).map(this::mapSubmission).orElseThrow();
     }
 
@@ -232,7 +273,7 @@ public class TaxDocumentService {
     private TaxDto.SubmissionResponse mapSubmission(EInvoiceSubmission s) {
         return new TaxDto.SubmissionResponse(
                 s.id(), s.taxDocumentId(), s.status(), s.irn(),
-                s.ackNumber(), s.signedQr(), s.errorMessage(), s.attemptCount());
+                s.ackNumber(), s.signedQr(), s.errorMessage(), s.attemptCount(), s.ackAt());
     }
 
     private Long org() {

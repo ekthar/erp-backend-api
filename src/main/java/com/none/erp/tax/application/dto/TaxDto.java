@@ -5,9 +5,12 @@ import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.List;
 
 public final class TaxDto {
@@ -152,6 +155,11 @@ public final class TaxDto {
             @NotBlank String idempotencyKey) {
     }
 
+    public record EInvoiceCancelRequest(
+            @NotBlank @Pattern(regexp = "[1-4]") String reasonCode,
+            @NotBlank @Size(max = 100) String remarks) {
+    }
+
     public record SubmissionResponse(
             Long id,
             Long taxDocumentId,
@@ -160,6 +168,7 @@ public final class TaxDto {
             String ackNumber,
             String signedQr,
             String errorMessage,
-            Integer attemptCount) {
+            Integer attemptCount,
+            OffsetDateTime acknowledgedAt) {
     }
 }

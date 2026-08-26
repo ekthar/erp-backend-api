@@ -229,3 +229,20 @@ Epic 6 now includes a provider-neutral Razorpay boundary backed by the official 
 Razorpay is disabled by default. Configure `RAZORPAY_ENABLED`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, and `RAZORPAY_WEBHOOK_SECRET` only through deployment secrets or a local ignored `.env` file. The current integration supports INR only and does not capture or refund a payment unless its local sale/payment/order linkage and authorization rules pass. New gateway order and webhook audit records use forward migration `V507__create_payment_gateway_orders_and_webhook_events.sql`.
 
 The branch adds unit coverage for data-scope conditions, tenant-scoped payment reads/writes, refund balance and pending-request rules, Razorpay order idempotency, invalid checkout signatures, duplicate webhooks, approved-refund processing, and checkout/webhook HMAC verification. Use `./mvnw -q -Dtest=DataScopeEvaluatorTest,PaymentServiceTest,RefundValidationPolicyTest,RazorpayPaymentServiceTest,RazorpayRefundServiceTest,RazorpayGatewayAdapterTest test` for the focused suite. The official integration references are the [Razorpay Java server integration guide](https://razorpay.com/docs/payments/server-integration/java/integration-steps/), [webhook validation guide](https://razorpay.com/docs/webhooks/validate-test/), and [official Java SDK repository](https://github.com/razorpay/razorpay-java).
+
+## Epic 9: ClearTax GSP e-invoice integration
+
+Epic 9 now includes a disabled-by-default ClearTax government-compatible GSP adapter for posted tax documents. The adapter generates IRNs and cancels IRNs through the configured ClearTax workspace, persists provider acknowledgement and response data, protects tenant identity with the document’s captured GST registration, and fails closed when mandatory invoice identity, address, HSN/SAC, unit, or reconciled totals are unavailable.
+
+Configure the provider only through deployment secrets and environment variables. Start with the ClearTax sandbox and enable real calls only after the provider has supplied a workspace token, approved test GSTINs, current endpoint routing, and onboarding confirmation:
+
+```bash
+CLEARTAX_EINVOICE_ENABLED=false
+CLEARTAX_EINVOICE_BASE_URL=https://api-sandbox.clear.in
+CLEARTAX_EINVOICE_AUTH_TOKEN=replace-with-cleartax-workspace-token
+CLEARTAX_EINVOICE_CONNECT_TIMEOUT_SECONDS=10
+CLEARTAX_EINVOICE_REQUEST_TIMEOUT_SECONDS=30
+CLEARTAX_EINVOICE_BRANCH=
+```
+
+The full Docker-backed test suite passes locally. No live ClearTax transaction has been executed; real sandbox contract tests remain a deployment prerequisite.
