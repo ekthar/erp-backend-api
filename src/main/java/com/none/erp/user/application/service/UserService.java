@@ -1,5 +1,10 @@
 package com.none.erp.user.application.service;
 
+import com.none.erp.register.application.dto.RegisterSessionDto;
+import com.none.erp.register.domain.model.RegisterSession;
+import com.none.erp.shared.application.dto.ResponseDto;
+import com.none.erp.shared.infrastructure.security.DataScopeEvaluator;
+import com.none.erp.shared.infrastructure.security.SecurityUtils;
 import com.none.erp.user.application.dto.UserDto.*;
 import com.none.erp.user.domain.model.User;
 import com.none.erp.user.domain.repository.UserRepository;
@@ -18,19 +23,20 @@ public class UserService {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
+    private final SecurityUtils securityUtils;
     private final EmailNotificationService emailNotificationService;
 
-    public UserService(UserRepository userRepository,
-                       PasswordEncoder passwordEncoder,
+    public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder, SecurityUtils securityUtils,
                        EmailNotificationService emailNotificationService) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
+        this.securityUtils = securityUtils;
         this.emailNotificationService = emailNotificationService;
     }
 
     @Transactional
-    public UserResponse createUser(CreateUserRequest request) {
-        Long organizationId = CurrentUserContext.getCurrentOrganizationId().orElse(null);
+    public UserResponse createUser(CreateUserRequest request, Long targetOrganizationId) {
+        Long organizationId = CurrentUserContext.resolveWriteOrganizationId(targetOrganizationId);
 
         if (userRepository.existsByUsernameAndOrganizationId(request.username(), organizationId)) {
             throw new IllegalArgumentException("Username already exists in this organization: " + request.username());
@@ -72,22 +78,24 @@ public class UserService {
     }
 
     @Transactional(readOnly = true)
-    public PageResponse<UserResponse> getAllUsers(int page, int size) {
-        Long organizationId = CurrentUserContext.getCurrentOrganizationId().orElse(null);
-        int offset = page * size;
-        long totalElements = userRepository.countByOrganizationId(organizationId);
-        List<User> users = userRepository.findAllByOrganizationId(organizationId, size, offset);
+    public PageResponse<UserResponse> getAllUsers(String search, int page, int size) {
+        Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
 
-        List<UserResponse> content = users.stream()
+        int offset = page * size;
+        DataScopeEvaluator.ScopeType evaluatedScope = this.securityUtils.resolveDataScopeForPermission("users:read");
+
+        ResponseDto.PageResult<User> pageResult = userRepository.findAllByOrganizationId(organizationId, search, size, offset, evaluatedScope);
+
+        List<UserResponse> list = pageResult.content().stream()
                 .map(this::mapToResponse)
                 .toList();
 
-        return PageResponse.of(content, page, size, totalElements);
+        return PageResponse.of(list, page, size, pageResult.totalElements());
     }
 
     @Transactional
     public UserResponse updateUser(Long id, UpdateUserRequest request) {
-        Long organizationId = CurrentUserContext.getCurrentOrganizationId().orElse(null);
+        Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
         User existing = userRepository.findByIdAndOrganizationId(id, organizationId)
                 .orElseThrow(() -> new IllegalArgumentException("User not found with ID: " + id));
 
@@ -111,8 +119,8 @@ public class UserService {
     }
 
     @Transactional
-    public void changePassword(Long id, ChangePasswordRequest request) {
-        Long organizationId = CurrentUserContext.getCurrentOrganizationId().orElse(null);
+    public void changePassword(Long id, ChangePasswordRequest request, Long targetOrganizationId) {
+        Long organizationId = CurrentUserContext.resolveWriteOrganizationId(targetOrganizationId);
         User existing = userRepository.findByIdAndOrganizationId(id, organizationId)
                 .orElseThrow(() -> new IllegalArgumentException("User not found with ID: " + id));
 
@@ -138,7 +146,7 @@ public class UserService {
 
     @Transactional
     public void deleteUser(Long id) {
-        Long organizationId = CurrentUserContext.getCurrentOrganizationId().orElse(null);
+        Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
         boolean deleted = userRepository.deleteByIdAndOrganizationId(id, organizationId);
         if (!deleted) {
             throw new IllegalArgumentException("User not found with ID: " + id);

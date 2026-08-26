@@ -7,7 +7,11 @@ import com.none.erp.register.domain.model.RegisterSession;
 import com.none.erp.register.domain.repository.RegisterSessionRepository;
 import com.none.erp.register.infrastructure.persistence.jooq.JooqRegisterRepository;
 import com.none.erp.shared.application.dto.PageResponse;
+import com.none.erp.shared.application.dto.ResponseDto;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
+import com.none.erp.shared.infrastructure.security.DataScopeEvaluator;
+import com.none.erp.shared.infrastructure.security.SecurityUtils;
+import com.none.erp.store.domain.repository.StoreRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,23 +24,48 @@ public class RegisterSessionService {
 
     private final RegisterSessionRepository sessionRepository;
     private final JooqRegisterRepository registerRepository;
+    private final StoreRepository storeRepository;
+    private final SecurityUtils securityUtils;
 
-    public RegisterSessionService(RegisterSessionRepository sessionRepository, JooqRegisterRepository registerRepository) {
+    public RegisterSessionService(
+            RegisterSessionRepository sessionRepository,
+            JooqRegisterRepository registerRepository,
+            StoreRepository storeRepository,
+            SecurityUtils securityUtils) {
         this.sessionRepository = sessionRepository;
         this.registerRepository = registerRepository;
+        this.storeRepository = storeRepository;
+        this.securityUtils = securityUtils;
     }
 
     @Transactional
-    public RegisterSessionResponse openSession(OpenSessionRequest request, Long storeId) {
-        Long userId = CurrentUserContext.getCurrentUserId().orElse(null);
+    public RegisterSessionResponse openSession(OpenSessionRequest request, Long targetStoreId) {
+        Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
+
+        Long userId = CurrentUserContext.getCurrentUserId()
+                .orElseThrow(() -> new IllegalStateException("Unauthenticated user context"));
+
+        // 1. Resolve store context securely (respects X-Store-ID or active store, allows admin override if permitted)
+        Long storeId = CurrentUserContext.resolveWriteStoreId(targetStoreId);
+
         OffsetDateTime now = OffsetDateTime.now();
 
-        Register register =  this.registerRepository.findByIdAndStoreId(request.registerId(), storeId)
-                .orElseThrow(() -> new IllegalArgumentException("Register not found: " + request.registerId()+ ", store id:"+storeId));
+        // 2. Validate register exists AND belongs to the effective store & organization tenant
+        Register register = this.registerRepository.findByIdAndStoreId(request.registerId(), storeId)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        String.format("Register not found with ID %d for store ID %d", request.registerId(), storeId)
+                ));
 
+        // 3. Check for active session duplication
         if(this.sessionRepository.sessionExists(request.registerId(), storeId) > 0){
             throw new IllegalArgumentException(
                     String.format("An active session already exists for register ID %d in store ID %d.", request.registerId(), storeId)
+            );
+        }
+
+        if(this.sessionRepository.findByOpenedUser(userId, storeId, organizationId) > 0){
+            throw new IllegalArgumentException(
+                    String.format("An active session already exists for user ID %d in register %d at store ID %d.", userId, request.registerId(), storeId)
             );
         }
 
@@ -65,27 +94,46 @@ public class RegisterSessionService {
     }
 
     @Transactional
-    public RegisterSessionResponse closeSession(Long sessionId, CloseSessionRequest request, Long storeId) {
-        Long userId = CurrentUserContext.getCurrentUserId().orElse(null);
+    public RegisterSessionResponse closeSession(Long sessionId, CloseSessionRequest request, Long targetStoreId) {
+        Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
+        Long currentUserId = CurrentUserContext.getCurrentUserId()
+                .orElseThrow(() -> new IllegalStateException("Unauthenticated user context"));
 
-        RegisterSession existing = sessionRepository.findByIdAndStoreId(sessionId, storeId)
-                .orElseThrow(() -> new IllegalArgumentException("Register session not found: " + sessionId));
+        // 1. Resolve store context safely (respects active store context or permits admin override)
+        Long effectiveStoreId = CurrentUserContext.resolveWriteStoreId(targetStoreId);
 
+        // 2. Fetch session and ensure it exists within the tenant & active store
+        RegisterSession existing = sessionRepository.findByIdAndStoreId(sessionId, effectiveStoreId)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        String.format("Register session %d not found for store %d", sessionId, effectiveStoreId)
+                ));
+
+        // 3. State Check: Prevent duplicate closes
         if ("CLOSED".equalsIgnoreCase(existing.getStatus())) {
             throw new IllegalStateException("Session is already closed.");
         }
 
+        // 4. Ownership / Privilege Check:
+        // Cashiers can only close their own open sessions unless they are SuperAdmin or Org/Dept Managers
+        boolean isOwner = currentUserId.equals(existing.getOpenedBy());
+
+        if (!isOwner) {
+            throw new SecurityException("You do not have permission to close a POS session opened by another user.");
+        }
+
+        // 5. Calculate Financial Balance
         BigDecimal expected = request.expectedCash() != null ? request.expectedCash() : existing.getOpeningCash();
         BigDecimal variance = request.closingCash().subtract(expected);
         OffsetDateTime now = OffsetDateTime.now();
 
+        // 6. Build closed session record
         RegisterSession closedSession = new RegisterSession(
                 existing.getId(),
                 existing.getRegisterId(),
                 existing.getRegister(),
                 existing.getOpenedBy(),
                 existing.getOpenedByUser(),
-                userId,
+                currentUserId,
                 null,
                 existing.getOpenedAt(),
                 now,
@@ -111,16 +159,21 @@ public class RegisterSessionService {
     }
 
     @Transactional(readOnly = true)
-    public PageResponse<RegisterSessionResponse> getAllSessions(int page, int size, Long storeId) {
-        int offset = page * size;
-        long total = sessionRepository.countByStoreId(storeId);
-        List<RegisterSession> sessions = sessionRepository.findAllByStoreId(storeId, size, offset);
+    public PageResponse<RegisterSessionResponse> getAllSessions(int page, int size, Long storeId, String search) {
+        Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
+        storeRepository.findByIdAndOrganizationId(storeId, organizationId)
+                .orElseThrow(() -> new IllegalArgumentException("Invalid store or access denied."));
 
-        List<RegisterSessionResponse> content = sessions.stream()
+        DataScopeEvaluator.ScopeType evaluatedScope = this.securityUtils.resolveDataScopeForPermission("register-sessions:read");
+
+        int offset = page * size;
+        ResponseDto.PageResult<RegisterSession> pageResult = sessionRepository.findAllByStoreId(organizationId, storeId, search, size, offset, evaluatedScope);
+
+        List<RegisterSessionResponse> list = pageResult.content().stream()
                 .map(this::mapToResponse)
                 .toList();
 
-        return PageResponse.of(content, page, size, total);
+        return PageResponse.of(list, page, size, pageResult.totalElements());
     }
 
     private RegisterSessionResponse mapToResponse(RegisterSession session) {

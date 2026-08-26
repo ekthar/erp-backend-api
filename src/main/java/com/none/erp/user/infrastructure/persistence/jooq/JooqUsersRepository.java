@@ -1,9 +1,14 @@
 package com.none.erp.user.infrastructure.persistence.jooq;
 
+import com.none.erp.register.domain.model.RegisterSession;
+import com.none.erp.shared.application.dto.ResponseDto;
+import com.none.erp.shared.infrastructure.security.DataScopeEvaluator;
 import com.none.erp.user.domain.model.User;
 import com.none.erp.user.domain.repository.UserRepository;
+import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record;
+import org.jooq.impl.DSL;
 import org.springframework.stereotype.Repository;
 
 import java.time.OffsetDateTime;
@@ -17,16 +22,21 @@ import static org.jooq.impl.DSL.table;
 public class JooqUsersRepository implements UserRepository {
 
     private final DSLContext dsl;
+    private final DataScopeEvaluator dataScopeEvaluator;
 
-    public JooqUsersRepository(DSLContext dsl) {
+    public JooqUsersRepository(DSLContext dsl, DataScopeEvaluator dataScopeEvaluator) {
         this.dsl = dsl;
+        this.dataScopeEvaluator = dataScopeEvaluator;
     }
 
     @Override
     public Optional<User> findByIdAndOrganizationId(Long id, Long organizationId) {
+        Condition condition = field("id").eq(id);
+        if (organizationId != null) {
+            condition = condition.and(field("organization_id").eq(organizationId));
+        }
         return dsl.selectFrom(table("users"))
-                .where(field("id", Long.class).eq(id))
-                .and(field("organization_id", Long.class).eq(organizationId))
+                .where(condition)
                 .fetchOptional()
                 .map(this::mapRecordToUser);
     }
@@ -50,14 +60,35 @@ public class JooqUsersRepository implements UserRepository {
     }
 
     @Override
-    public List<User> findAllByOrganizationId(Long organizationId, int limit, int offset) {
-        return dsl.selectFrom(table("users"))
-                .where(field("organization_id", Long.class).eq(organizationId))
+    public ResponseDto.PageResult<User> findAllByOrganizationId(Long organizationId, String search, int limit, int offset, DataScopeEvaluator.ScopeType evaluatedScope) {
+        Condition condition = this.dataScopeEvaluator.buildCondition(
+                DSL.field("organization_id", Long.class),
+                null,
+                null,
+                null,
+                evaluatedScope
+        );
+        if (search != null && !search.trim().isEmpty()) {
+            String searchPattern = "%" + search.trim() + "%";
+            condition = condition.and(
+                    field("username", String.class).likeIgnoreCase(searchPattern)
+                    .or(field("email", String.class).likeIgnoreCase(searchPattern))
+                    .or(field("phone_number", String.class).likeIgnoreCase(searchPattern))
+            );
+        }
+
+        List<User> content = dsl.selectFrom(table("users"))
+                .where(condition)
                 .orderBy(field("id", Long.class).desc())
                 .limit(limit)
                 .offset(offset)
-                .fetch()
-                .map(this::mapRecordToUser);
+                .fetch(this::mapRecordToUser);
+
+        long totalElements = dsl.fetchCount(
+                dsl.select(field("id")).from(table("users")).where(condition)
+        );
+
+        return new ResponseDto.PageResult<>(content, totalElements);
     }
 
     @Override
@@ -143,9 +174,12 @@ public class JooqUsersRepository implements UserRepository {
 
     @Override
     public boolean deleteByIdAndOrganizationId(Long id, Long organizationId) {
+        Condition condition = field("id").eq(id);
+        if (organizationId != null) {
+            condition = condition.and(field("organization_id").eq(organizationId));
+        }
         return dsl.deleteFrom(table("users"))
-                .where(field("id", Long.class).eq(id))
-                .and(field("organization_id", Long.class).eq(organizationId))
+                .where(condition)
                 .execute() > 0;
     }
 

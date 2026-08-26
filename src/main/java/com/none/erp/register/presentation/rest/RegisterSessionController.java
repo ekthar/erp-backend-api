@@ -49,8 +49,9 @@ public class RegisterSessionController {
     @PreAuthorize("hasAuthority('register-sessions:read')")
     public ResponseEntity<PageResponse<RegisterSessionResponse>> getAll(
             @RequestHeader("X-Store-Id") Long storeId,
+            @RequestParam(required = false) String search,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        return ResponseEntity.ok(sessionService.getAllSessions(page, size, storeId));
+        return ResponseEntity.ok(sessionService.getAllSessions(page, size, storeId, search));
     }
 }

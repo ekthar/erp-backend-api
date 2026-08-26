@@ -42,9 +42,10 @@ public class RegisterController {
     @PreAuthorize("hasAuthority('registers:read')")
     public ResponseEntity<PageResponse<RegisterResponse>> getAll(
             @RequestHeader("X-Store-Id") Long storeId,
+            @RequestParam(required = false) String search,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        return ResponseEntity.ok(registerService.getAllRegisters(storeId, page, size));
+        return ResponseEntity.ok(registerService.getAllRegisters(storeId, search, page, size));
     }
 
     @PutMapping("/{id}")
