@@ -1,4 +1,4 @@
-package com.none.erp.communication.infrastructure.crypto;
+package com.none.erp.communication.infrastructure.phone;
 
 import org.junit.jupiter.api.Test;
 

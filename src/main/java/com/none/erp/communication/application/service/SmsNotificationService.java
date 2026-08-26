@@ -5,7 +5,9 @@ import com.none.erp.communication.domain.model.CommunicationModels.NotificationT
 import com.none.erp.communication.domain.port.CommunicationOutboxRepository;
 import com.none.erp.communication.domain.port.TransactionalSmsPort;
 import com.none.erp.communication.infrastructure.config.SmsProperties;
-import com.none.erp.communication.infrastructure.crypto.IndianPhoneNumberNormalizer;
+import com.none.erp.communication.infrastructure.phone.IndianPhoneNumberNormalizer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -17,6 +19,8 @@ import java.util.UUID;
 
 @Service
 public class SmsNotificationService {
+    private static final Logger log = LoggerFactory.getLogger(SmsNotificationService.class);
+
     private final CommunicationOutboxRepository outboxRepository;
     private final ObjectProvider<TransactionalSmsPort> smsPortProvider;
     private final SmsProperties properties;
@@ -30,9 +34,9 @@ public class SmsNotificationService {
     }
 
     /**
-     * Queues only authentication-security messages. It deliberately does not
-     * throw when SMS is not configured so login and password reset never become
-     * dependent on a future SMS vendor.
+     * Queues only authentication-security messages and never throws: login and
+     * password reset must not fail because a notification could not be queued.
+     * Unexpected persistence errors are logged and swallowed here.
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean enqueueSecurityNotification(Long organizationId,
@@ -41,6 +45,20 @@ public class SmsNotificationService {
                                                String phoneNumber,
                                                NotificationType notificationType,
                                                String textBody) {
+        try {
+            return queueSecurityNotification(organizationId, userId, phoneNumber, notificationType, textBody);
+        } catch (RuntimeException exception) {
+            log.warn("Could not queue SMS security notification for user {}; authentication continues unaffected",
+                    userId, exception);
+            return false;
+        }
+    }
+
+    private boolean queueSecurityNotification(Long organizationId,
+                                              Long userId,
+                                              String phoneNumber,
+                                              NotificationType notificationType,
+                                              String textBody) {
         if (!properties.isEnabled()
                 || !"IN".equalsIgnoreCase(properties.getCountry())
                 || properties.getProvider() == null
