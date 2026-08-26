@@ -5,6 +5,7 @@ import com.none.erp.user.domain.model.User;
 import com.none.erp.user.domain.repository.UserRepository;
 import com.none.erp.shared.application.dto.PageResponse;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
+import com.none.erp.communication.application.service.EmailNotificationService;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,10 +18,14 @@ public class UserService {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
+    private final EmailNotificationService emailNotificationService;
 
-    public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder) {
+    public UserService(UserRepository userRepository,
+                       PasswordEncoder passwordEncoder,
+                       EmailNotificationService emailNotificationService) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
+        this.emailNotificationService = emailNotificationService;
     }
 
     @Transactional
@@ -50,6 +55,9 @@ public class UserService {
         );
 
         User saved = userRepository.save(user);
+        emailNotificationService.enqueueAccountCreated(
+                saved.getOrganizationId(), saved.getId(), saved.getEmail(),
+                saved.getUsername(), saved.getDisplayName());
         return mapToResponse(saved);
     }
 

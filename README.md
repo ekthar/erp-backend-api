@@ -176,3 +176,26 @@ The product Excel workflow is preview-first and non-destructive. Upload an `.xls
 After review, use `GET /api/v1/products/import/{id}/rows` for filtered/sorted preview rows and `PATCH /api/v1/products/import/{id}/rows/category` to assign an existing category/subcategory to selected pending rows. Bulk assignment is protected by an optimistic `expectedPreviewVersion` and changes only the preview until commit. Commit with `POST /api/v1/products/import/{id}/commit?confirm=true&commitToken=<token>`. Preview commit tokens expire after 30 minutes, are stored only as SHA-256 hashes, and prevent unauthorised or stale replay. Existing products are never updated or deleted. Each approved row is created in its own transaction, so a conflicting row is skipped without failing the rest of the batch. Each imported product receives an automatic barcode; a supplied manual barcode is retained only when it is unique. Barcode and product creation occur through the existing transactional product workflow. Duplicate product names are warnings, while duplicate or already-used barcodes are blocking conflicts. An uploaded workbook is recorded as an auditable import batch with durable row, issue, and outcome records (`outcome_status`, `outcome_code`, `created_product_id`) for post-import reconciliation; validation results can be downloaded from `GET /api/v1/products/import/{id}/errors`. It is not converted into an inventory product batch.
 
 Download the official template from `GET /api/v1/products/import/template`. Normal product create/update requests also expose optional `categoryId` and `brandId`; the service validates that references belong to the current organization and are active. Product exports are available from `GET /api/v1/products/export`. Tenant-scoped purchase-order exports are available from `GET /api/v1/purchasing/purchase-orders/export`, while `GET /api/v1/purchasing/export` produces a multi-sheet workbook for purchase orders, goods receipts, purchase invoices, and purchase returns. Both purchasing endpoints accept optional `storeId`, `supplierId`, and `status` filters. New Excel-related permissions and import metadata use forward Flyway migrations beginning at `V500`, with category-aware preview assignments in `V503`.
+
+## Transactional email and future SMS
+
+The branch `feat/ses-transactional-notifications` adds a provider-neutral communications boundary. Amazon SES is the email adapter, while SMS remains an interface and durable-outbox capability until an SMS provider is selected.
+
+Password-reset requests use `POST /api/v1/auth/forgot-password` and always return the same message whether or not the email exists, reducing account-enumeration risk. A successful request creates a cryptographically random token, stores only its SHA-256 hash, invalidates older active reset tokens for the user, and queues an email. The token is single-use, expires according to `PASSWORD_RESET_TOKEN_MINUTES`, and a successful password reset revokes all refresh sessions. Password reset completion uses `POST /api/v1/auth/reset-password`.
+
+Admin-created users receive an asynchronous account-created email after the user row is saved. The email never contains a password. Public self-registration and mandatory email verification are not enabled because the current domain model does not define how an unauthenticated user selects an organization, receives a role, or becomes eligible to log in; those rules must be agreed before adding that workflow.
+
+Communication messages are persisted in `communication_outbox` by Flyway migration `V506__create_communication_outbox.sql`. A scheduled worker claims due messages with PostgreSQL row locks, sends email through SES, records the provider message ID, retries transient failures, and marks permanent failures without logging message bodies or credentials. Delivery is disabled by default until SES configuration is supplied.
+
+| Property | Environment variable | Default or requirement |
+|---|---|---|
+| `communications.email.enabled` | `COMMUNICATIONS_EMAIL_ENABLED` | `false`; set to `true` only after SES setup. |
+| `communications.email.region` | `AWS_SES_REGION` | `us-east-1`; use the SES region where the sending identity is verified. |
+| `communications.email.from` | `AWS_SES_FROM` | Required when SES is enabled, for example `no-reply@example.com`. |
+| `communications.email.reply-to` | `AWS_SES_REPLY_TO` | Optional monitored support address. |
+| `communications.email.frontend-base-url` | `APP_FRONTEND_BASE_URL` | `http://localhost:3000`; used to build sign-in and password-reset links. |
+| `communications.email.worker-enabled` | `COMMUNICATIONS_EMAIL_WORKER_ENABLED` | `true`; disable during maintenance if required. |
+| `communications.email.max-attempts` | `COMMUNICATIONS_EMAIL_MAX_ATTEMPTS` | `5`. |
+| `communications.email.retry-delay-seconds` | `COMMUNICATIONS_EMAIL_RETRY_DELAY_SECONDS` | `60`. |
+
+AWS credentials are resolved through the AWS SDK default credential provider chain. Do not commit access keys, SMTP credentials, reset tokens, or provider secrets. Before production sending, verify the domain, configure DKIM/SPF/DMARC, request SES production access, and configure bounce/complaint monitoring.
