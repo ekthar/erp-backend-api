@@ -269,4 +269,15 @@ public class JooqRefundRepository implements RefundRepository {
                 .and(DSL.field("organization_id", Long.class).eq(organizationId))
                 .and(statusField.in(statuses)));
     }
+
+    @Override
+    @Transactional
+    public boolean claimApprovedForProcessing(Long refundId, Long organizationId) {
+        return dsl.update(REFUNDS)
+                .set(statusField, "PROCESSING")
+                .where(field("id", Long.class).eq(refundId))
+                .and(DSL.field("organization_id", Long.class).eq(organizationId))
+                .and(statusField.eq(PaymentRefundDto.RefundStatus.APPROVED.name()))
+                .execute() == 1;
+    }
 }

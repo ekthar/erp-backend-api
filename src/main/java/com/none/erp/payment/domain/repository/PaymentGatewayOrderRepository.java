@@ -18,6 +18,7 @@ public interface PaymentGatewayOrderRepository {
     boolean registerWebhookEvent(String provider, String eventId, String eventType,
                                  String payloadSha256, String status);
     boolean markWebhookProcessed(String provider, String eventId, String status, OffsetDateTime processedAt);
+    Optional<String> findWebhookEventStatus(String provider, String eventId);
 
     record GatewayOrder(Long id, Long organizationId, Long saleId, String provider,
                         String providerOrderId, String idempotencyKey, BigDecimal amount,

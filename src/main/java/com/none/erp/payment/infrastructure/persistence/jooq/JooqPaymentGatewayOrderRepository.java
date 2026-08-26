@@ -5,6 +5,7 @@ import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.jooq.Table;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -116,7 +117,7 @@ public class JooqPaymentGatewayOrderRepository implements PaymentGatewayOrderRep
     }
 
     @Override
-    @Transactional
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean registerWebhookEvent(String provider, String eventId, String eventType,
                                         String payloadSha256, String status) {
         return dsl.insertInto(EVENTS)
@@ -131,7 +132,7 @@ public class JooqPaymentGatewayOrderRepository implements PaymentGatewayOrderRep
     }
 
     @Override
-    @Transactional
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean markWebhookProcessed(String provider, String eventId, String status, OffsetDateTime processedAt) {
         return dsl.update(EVENTS)
                 .set(field("status", String.class), status)
@@ -139,6 +140,15 @@ public class JooqPaymentGatewayOrderRepository implements PaymentGatewayOrderRep
                 .where(field("provider", String.class).eq(provider))
                 .and(field("event_id", String.class).eq(eventId))
                 .execute() == 1;
+    }
+
+    @Override
+    public Optional<String> findWebhookEventStatus(String provider, String eventId) {
+        return dsl.select(field("status", String.class))
+                .from(EVENTS)
+                .where(field("provider", String.class).eq(provider))
+                .and(field("event_id", String.class).eq(eventId))
+                .fetchOptional(0, String.class);
     }
 
     private GatewayOrder mapOrder(Record record) {

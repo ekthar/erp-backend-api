@@ -1,17 +1,14 @@
 package com.none.erp.payment.application.service;
 
 import com.none.erp.payment.domain.model.Payment;
-import com.none.erp.payment.domain.model.PaymentTransaction;
 import com.none.erp.payment.domain.model.Refund;
 import com.none.erp.payment.domain.repository.PaymentGatewayOrderRepository;
 import com.none.erp.payment.domain.repository.PaymentMethodRepository;
 import com.none.erp.payment.domain.repository.PaymentRepository;
-import com.none.erp.payment.domain.repository.PaymentTransactionRepository;
 import com.none.erp.payment.domain.repository.RefundRepository;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 
@@ -22,30 +19,37 @@ public class RazorpayRefundService {
     private final PaymentRepository paymentRepository;
     private final PaymentMethodRepository paymentMethodRepository;
     private final PaymentGatewayOrderRepository orderRepository;
-    private final PaymentTransactionRepository transactionRepository;
+    private final RazorpayRefundFinalizer finalizer;
     private final ObjectProvider<RazorpayGatewayPort> gatewayProvider;
 
     public RazorpayRefundService(RefundRepository refundRepository,
                                  PaymentRepository paymentRepository,
                                  PaymentMethodRepository paymentMethodRepository,
                                  PaymentGatewayOrderRepository orderRepository,
-                                 PaymentTransactionRepository transactionRepository,
+                                 RazorpayRefundFinalizer finalizer,
                                  ObjectProvider<RazorpayGatewayPort> gatewayProvider) {
         this.refundRepository = refundRepository;
         this.paymentRepository = paymentRepository;
         this.paymentMethodRepository = paymentMethodRepository;
         this.orderRepository = orderRepository;
-        this.transactionRepository = transactionRepository;
+        this.finalizer = finalizer;
         this.gatewayProvider = gatewayProvider;
     }
 
-    @Transactional
+    // Deliberately NOT one big transaction: the APPROVED -> PROCESSING claim
+    // commits in its own transaction BEFORE the provider is called, so two
+    // concurrent requests can never both reach createRefund (double spend),
+    // and a crash after the provider call leaves a visible PROCESSING row for
+    // ops instead of silently reverting to APPROVED.
     public void processApprovedRefund(Long refundId) {
         Long organizationId = CurrentUserContext.getCurrentOrganizationId()
                 .orElseThrow(() -> new IllegalArgumentException("Organization context is required"));
         Refund refund = refundRepository.findByIdAndOrganizationId(refundId, organizationId)
                 .orElseThrow(() -> new IllegalArgumentException("Refund not found"));
         if ("PROCESSED".equalsIgnoreCase(refund.getStatus())) return;
+        if ("PROCESSING".equalsIgnoreCase(refund.getStatus())) {
+            throw new IllegalStateException("Refund is already being processed");
+        }
         if (!"APPROVED".equalsIgnoreCase(refund.getStatus())) {
             throw new IllegalStateException("Only an approved refund can be sent to Razorpay");
         }
@@ -65,14 +69,26 @@ public class RazorpayRefundService {
                 .orElseThrow(() -> new IllegalStateException("Verified Razorpay payment order was not found"));
         RazorpayGatewayPort gateway = gatewayProvider.getIfAvailable();
         if (gateway == null) throw new IllegalStateException("Razorpay payment gateway is not enabled");
-        RazorpayGatewayPort.RefundResult result = gateway.createRefund(
-                order.providerPaymentId(), refund.getAmount(), refund.getRefundNo());
+        if (!refundRepository.claimApprovedForProcessing(refundId, organizationId)) {
+            throw new IllegalStateException("Refund was concurrently claimed for processing elsewhere");
+        }
         OffsetDateTime now = OffsetDateTime.now();
-        refundRepository.update(refundId, new Refund(refund.getId(), refund.getOrganizationId(),
+        try {
+            RazorpayGatewayPort.RefundResult result = gateway.createRefund(
+                    order.providerPaymentId(), refund.getAmount(), refund.getRefundNo());
+            // Single atomic local write: PROCESSED status and the provider
+            // transaction audit row commit or roll back together.
+            finalizer.recordSuccess(refundId, refund, PROVIDER,
+                    result.refundId(), result.status(), refund.getRefundNo(), now);
+        } catch (RuntimeException exception) {
+            refundRepository.update(refundId, withStatus(refund, "FAILED", OffsetDateTime.now()));
+            throw exception;
+        }
+    }
+
+    private Refund withStatus(Refund refund, String status, OffsetDateTime refundedAt) {
+        return new Refund(refund.getId(), refund.getOrganizationId(),
                 refund.getSaleId(), refund.getPaymentId(), refund.getRefundNo(), refund.getAmount(),
-                refund.getReason(), "PROCESSED", now));
-        transactionRepository.save(new PaymentTransaction(null, refund.getPaymentId(), PROVIDER,
-                result.refundId(), refund.getRefundNo(), result.status(),
-                "Razorpay refund created", result.status(), now, now));
+                refund.getReason(), status, refundedAt);
     }
 }

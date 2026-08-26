@@ -106,7 +106,14 @@ public class RazorpayPaymentService {
             eventType = root.path("event").asText("UNKNOWN");
             if (!orderRepository.registerWebhookEvent(PROVIDER, eventId, eventType,
                     sha256(rawBody), "RECEIVED")) {
-                return new RazorpayPaymentDto.WebhookResponse(eventId, eventType, "DUPLICATE");
+                // Terminal rows are genuine duplicates. RECEIVED/FAILED rows mean a
+                // previous delivery was accepted but never completed processing;
+                // Razorpay retries those, so reprocess instead of stranding them.
+                String existingStatus = orderRepository.findWebhookEventStatus(PROVIDER, eventId)
+                        .orElse("PROCESSED");
+                if (!"RECEIVED".equals(existingStatus) && !"FAILED".equals(existingStatus)) {
+                    return new RazorpayPaymentDto.WebhookResponse(eventId, eventType, "DUPLICATE");
+                }
             }
             String orderId = extractOrderId(root);
             String paymentId = extractPaymentId(root);
@@ -127,7 +134,13 @@ public class RazorpayPaymentService {
             orderRepository.markWebhookProcessed(PROVIDER, eventId, matched ? "PROCESSED" : "IGNORED", OffsetDateTime.now());
             return new RazorpayPaymentDto.WebhookResponse(eventId, eventType, matched ? "PROCESSED" : "IGNORED");
         } catch (Exception exception) {
-            orderRepository.registerWebhookEvent(PROVIDER, eventId, eventType, sha256(rawBody), "FAILED");
+            // Parsing can fail before the normal RECEIVED insert. Preserve a signed
+            // malformed delivery as an auditable FAILED event instead of losing it.
+            if ("UNKNOWN".equals(eventType)) {
+                orderRepository.registerWebhookEvent(PROVIDER, eventId, eventType,
+                        sha256(rawBody), "RECEIVED");
+            }
+            orderRepository.markWebhookProcessed(PROVIDER, eventId, "FAILED", OffsetDateTime.now());
             throw new IllegalArgumentException("Invalid Razorpay webhook payload", exception);
         }
     }

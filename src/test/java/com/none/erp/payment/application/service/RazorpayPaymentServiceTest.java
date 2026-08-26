@@ -97,11 +97,47 @@ class RazorpayPaymentServiceTest {
         when(gateway.verifyWebhookSignature(anyString(), eq("sig"))).thenReturn(true);
         when(orders.registerWebhookEvent(eq("RAZORPAY"), eq("evt_1"), eq("order.paid"), anyString(), eq("RECEIVED")))
                 .thenReturn(false);
+        when(orders.findWebhookEventStatus("RAZORPAY", "evt_1")).thenReturn(Optional.of("PROCESSED"));
 
         var response = new RazorpayPaymentService(orders, sales, gatewayProvider, new ObjectMapper())
                 .handleWebhook("{\"event\":\"order.paid\"}", "sig", "evt_1");
 
         assertThat(response.status()).isEqualTo("DUPLICATE");
         verify(orders, never()).markPaymentVerified(anyLong(), anyString(), anyString(), anyString(), any());
+    }
+
+    @Test
+    void marksMalformedSignedWebhookAsFailedForRetry() {
+        when(gatewayProvider.getIfAvailable()).thenReturn(gateway);
+        when(gateway.verifyWebhookSignature(anyString(), eq("sig"))).thenReturn(true);
+        when(orders.registerWebhookEvent(eq("RAZORPAY"), eq("evt_bad"), eq("UNKNOWN"), anyString(), eq("RECEIVED")))
+                .thenReturn(true);
+
+        assertThatThrownBy(() -> new RazorpayPaymentService(orders, sales, gatewayProvider, new ObjectMapper())
+                .handleWebhook("{\"event\":\"order.paid\"", "sig", "evt_bad"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Invalid Razorpay webhook payload");
+
+        verify(orders).markWebhookProcessed(eq("RAZORPAY"), eq("evt_bad"), eq("FAILED"), any());
+    }
+
+    @Test
+    void reprocessesWebhookWhoseEarlierDeliveryFailedMidProcessing() {
+        when(gatewayProvider.getIfAvailable()).thenReturn(gateway);
+        when(gateway.verifyWebhookSignature(anyString(), eq("sig"))).thenReturn(true);
+        when(orders.registerWebhookEvent(eq("RAZORPAY"), eq("evt_2"), eq("payment.captured"), anyString(), eq("RECEIVED")))
+                .thenReturn(false);
+        when(orders.findWebhookEventStatus("RAZORPAY", "evt_2")).thenReturn(Optional.of("RECEIVED"));
+        when(orders.findByProviderOrderId("RAZORPAY", "order_9")).thenReturn(Optional.of(
+                new GatewayOrder(7L, 42L, 99L, "RAZORPAY", "order_9", "checkout-1",
+                        new BigDecimal("10.00"), "INR", "CREATED", null,
+                        OffsetDateTime.now(), OffsetDateTime.now(), null)));
+
+        var response = new RazorpayPaymentService(orders, sales, gatewayProvider, new ObjectMapper()).handleWebhook(
+                "{\"event\":\"payment.captured\",\"payload\":{\"payment\":{\"entity\":{\"id\":\"pay_9\",\"order_id\":\"order_9\"}}}}",
+                "sig", "evt_2");
+
+        assertThat(response.status()).isEqualTo("PROCESSED");
+        verify(orders).markPaymentVerified(eq(42L), eq("RAZORPAY"), eq("order_9"), eq("pay_9"), any());
     }
 }
