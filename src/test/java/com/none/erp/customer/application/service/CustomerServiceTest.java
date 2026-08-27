@@ -71,6 +71,6 @@ class CustomerServiceTest {
         verify(repository).updateAddress(eq(42L), any(CustomerAddress.class), eq(1L));
     }
 
-    private Customer customer(Long id, String code, Long version) { OffsetDateTime now = OffsetDateTime.now(); return new Customer(id, 42L, code, "Legal", "Display", null, null, null, null, new BigDecimal("100.00"), 0, true, version, now, now, List.of()); }
+    private Customer customer(Long id, String code, Long version) { OffsetDateTime now = OffsetDateTime.now(); return new Customer(id, 42L, code, "Legal", "Display", null, null, null, null, new BigDecimal("100.00"), 0, true, version, now, now, 1L, null, List.of()); }
     private CustomerAddress address(Long id, boolean isDefault, Long version) { OffsetDateTime now = OffsetDateTime.now(); return new CustomerAddress(id, 10L, "BILLING", "1 Main", null, "City", "State", null, "12345", "IN", isDefault, version, now, now); }
 }

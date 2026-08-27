@@ -4,6 +4,7 @@ import com.none.erp.adjustment.domain.exception.StockAdjustmentExceptions;
 import com.none.erp.adjustment.domain.model.StockAdjustment;
 import com.none.erp.adjustment.domain.model.StockAdjustmentLine;
 import com.none.erp.adjustment.domain.repository.StockAdjustmentRepository;
+import com.none.erp.shared.infrastructure.persistence.JooqConditions;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Field;
@@ -229,7 +230,7 @@ public class JooqStockAdjustmentRepository implements StockAdjustmentRepository 
         return storeIdField.in(
                 select(field("id", Long.class))
                         .from(table("stores"))
-                        .where(field("organization_id", Long.class).eq(organizationId))
+                        .where(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId))
         );
     }
 

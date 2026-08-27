@@ -3,6 +3,7 @@ package com.none.erp.barcode.infrastructure.persistence.jooq;
 import com.none.erp.barcode.domain.exception.BarcodeExceptions;
 import com.none.erp.barcode.domain.model.Barcode;
 import com.none.erp.barcode.domain.repository.BarcodeRepository;
+import com.none.erp.shared.infrastructure.persistence.JooqConditions;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record;
@@ -39,7 +40,7 @@ public class JooqBarcodeRepository implements BarcodeRepository {
         return dsl.fetchExists(
                 dsl.selectFrom(table("products"))
                         .where(field("id", Long.class).eq(productId))
-                        .and(field("organization_id", Long.class).eq(organizationId))
+                        .and(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId))
         );
     }
 
@@ -234,7 +235,7 @@ public class JooqBarcodeRepository implements BarcodeRepository {
         return productIdField.in(
                 select(field("id", Long.class))
                         .from(table("products"))
-                        .where(field("organization_id", Long.class).eq(organizationId))
+                        .where(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId))
         );
     }
 

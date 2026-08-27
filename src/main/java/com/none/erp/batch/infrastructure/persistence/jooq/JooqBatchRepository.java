@@ -3,6 +3,7 @@ package com.none.erp.batch.infrastructure.persistence.jooq;
 import com.none.erp.batch.domain.exception.BatchExceptions;
 import com.none.erp.batch.domain.model.Batch;
 import com.none.erp.batch.domain.repository.BatchRepository;
+import com.none.erp.shared.infrastructure.persistence.JooqConditions;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record;
@@ -32,7 +33,7 @@ public class JooqBatchRepository implements BatchRepository {
         return dsl.fetchExists(
                 dsl.selectFrom(table("products"))
                         .where(field("id", Long.class).eq(productId))
-                        .and(field("organization_id", Long.class).eq(organizationId))
+                        .and(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId))
         );
     }
 
@@ -159,7 +160,7 @@ public class JooqBatchRepository implements BatchRepository {
         return productIdField.in(
                 select(field("id", Long.class))
                         .from(table("products"))
-                        .where(field("organization_id", Long.class).eq(organizationId))
+                        .where(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId))
         );
     }
 

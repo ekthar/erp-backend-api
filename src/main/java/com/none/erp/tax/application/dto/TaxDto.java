@@ -1,5 +1,6 @@
 package com.none.erp.tax.application.dto;
 
+import com.none.erp.shared.infrastructure.validation.Exists;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
@@ -60,7 +61,7 @@ public final class TaxDto {
     }
 
     public record RegistrationRequest(
-            @NotNull Long storeId,
+            @NotNull @Exists(table = "stores") Long storeId,
             @NotBlank String gstin,
             @NotBlank String stateCode,
             @NotBlank String legalName) {
@@ -92,7 +93,7 @@ public final class TaxDto {
     }
 
     public record RateRequest(
-            @NotNull Long categoryId,
+            @NotNull @Exists(table = "tax_categories") Long categoryId,
             @NotBlank String component,
             @NotNull @DecimalMin("0.00") BigDecimal rate,
             @NotNull LocalDate validFrom,
@@ -110,8 +111,8 @@ public final class TaxDto {
     }
 
     public record DocumentCreateRequest(
-            @NotNull Long saleId,
-            @NotNull Long registrationId,
+            @NotNull @Exists(table = "sales") Long saleId,
+            @NotNull @Exists(table = "gst_registrations") Long registrationId,
             @NotBlank String placeOfSupplyState,
             String customerGstin,
             @NotEmpty @Valid List<DocumentLine> lines) {
@@ -151,7 +152,7 @@ public final class TaxDto {
     }
 
     public record SubmitRequest(
-            @NotNull Long taxDocumentId,
+            @NotNull @Exists(table = "tax_documents", organizationScoped = false) Long taxDocumentId,
             @NotBlank String idempotencyKey) {
     }
 

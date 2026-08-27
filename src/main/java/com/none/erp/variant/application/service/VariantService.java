@@ -61,7 +61,9 @@ public class VariantService {
                 true,
                 0L,
                 now,
-                now
+                now,
+                currentUserId(),
+                currentUserId()
         );
 
         Variant saved = variantRepository.create(variant, serializeAttributes(request.attributes()));
@@ -80,7 +82,7 @@ public class VariantService {
 
     @Transactional(readOnly = true)
     public VariantDto.VariantResponse get(Long id) {
-        Long organizationId = requiredOrganizationId();
+        Long organizationId = effectiveOrganizationId();
         return variantRepository.findById(id, organizationId)
                 .map(this::mapToResponse)
                 .orElseThrow(() -> new VariantExceptions.NotFound(id));
@@ -89,7 +91,7 @@ public class VariantService {
     @Transactional(readOnly = true)
     public PageResponse<VariantDto.VariantResponse> list(Long productId, int page, int size) {
         validatePage(page, size);
-        Long organizationId = requiredOrganizationId();
+        Long organizationId = effectiveOrganizationId();
 
         if (!variantRepository.productExists(productId, organizationId)) {
             throw new VariantExceptions.ProductNotFound(productId);
@@ -127,7 +129,9 @@ public class VariantService {
                 request.isActive(),
                 existing.getVersion(),
                 existing.getCreatedAt(),
-                OffsetDateTime.now()
+                OffsetDateTime.now(),
+                existing.getCreatedBy(),
+                currentUserId()
         );
 
         Variant saved = variantRepository.update(
@@ -154,6 +158,10 @@ public class VariantService {
     private Long requiredOrganizationId() {
         return CurrentUserContext.getCurrentOrganizationId()
                 .orElseThrow(MissingOrganizationContextException::new);
+    }
+
+    private Long effectiveOrganizationId() {
+        return CurrentUserContext.getEffectiveOrganizationId();
     }
 
     private Long currentUserId() {

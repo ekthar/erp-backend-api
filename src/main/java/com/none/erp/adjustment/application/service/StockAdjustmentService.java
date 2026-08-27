@@ -109,7 +109,7 @@ public class StockAdjustmentService {
 
     @Transactional(readOnly = true)
     public StockAdjustmentDto.Response get(Long id) {
-        Long organizationId = requiredOrganizationId();
+        Long organizationId = effectiveOrganizationId();
         return adjustmentRepository.findById(id, organizationId)
                 .map(this::mapToResponse)
                 .orElseThrow(() -> new StockAdjustmentExceptions.NotFound(id));
@@ -118,7 +118,7 @@ public class StockAdjustmentService {
     @Transactional(readOnly = true)
     public PageResponse<StockAdjustmentDto.Response> list(int page, int size) {
         validatePage(page, size);
-        Long organizationId = requiredOrganizationId();
+        Long organizationId = effectiveOrganizationId();
         long totalElements = adjustmentRepository.count(organizationId);
         List<StockAdjustmentDto.Response> content = adjustmentRepository
                 .findAll(organizationId, size, page * size)
@@ -362,6 +362,10 @@ public class StockAdjustmentService {
     private Long requiredOrganizationId() {
         return CurrentUserContext.getCurrentOrganizationId()
                 .orElseThrow(MissingOrganizationContextException::new);
+    }
+
+    private Long effectiveOrganizationId() {
+        return CurrentUserContext.getEffectiveOrganizationId();
     }
 
     private Long requiredUserId() {

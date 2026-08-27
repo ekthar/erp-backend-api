@@ -2,6 +2,8 @@ package com.none.erp.tax.infrastructure.persistence.jooq;
 
 import com.none.erp.tax.domain.model.TaxRate;
 import com.none.erp.tax.domain.repository.TaxRateRepository;
+import com.none.erp.shared.infrastructure.persistence.JooqConditions;
+import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.springframework.stereotype.Repository;
@@ -32,6 +34,8 @@ public class JooqTaxRateRepository implements TaxRateRepository {
                 .set(field("valid_from", LocalDate.class), validFrom)
                 .set(field("valid_to", LocalDate.class), validTo)
                 .set(field("version", Long.class), 0L)
+                .set(field("created_by", Long.class), CurrentUserContext.getCurrentUserId().orElse(null))
+                .set(field("updated_by", Long.class), CurrentUserContext.getCurrentUserId().orElse(null))
                 .returning(field("id", Long.class))
                 .fetchOne();
         if (record == null) {
@@ -55,7 +59,7 @@ public class JooqTaxRateRepository implements TaxRateRepository {
                 .join(table("tax_categories"))
                 .on(field("tax_rates.tax_category_id", Long.class)
                         .eq(field("tax_categories.id", Long.class)))
-                .where(field("tax_categories.organization_id", Long.class).eq(organizationId))
+                .where(JooqConditions.organizationScope(field("tax_categories.organization_id", Long.class), organizationId))
                 .and(field("tax_categories.id", Long.class).eq(categoryId))
                 .orderBy(field("tax_rates.id", Long.class).desc())
                 .fetch(this::mapJoined);
@@ -68,7 +72,7 @@ public class JooqTaxRateRepository implements TaxRateRepository {
                 .join(table("tax_categories"))
                 .on(field("tax_rates.tax_category_id", Long.class)
                         .eq(field("tax_categories.id", Long.class)))
-                .where(field("tax_categories.organization_id", Long.class).eq(organizationId))
+                .where(JooqConditions.organizationScope(field("tax_categories.organization_id", Long.class), organizationId))
                 .orderBy(field("tax_rates.id", Long.class).desc())
                 .fetch(this::mapJoined);
     }
@@ -93,7 +97,9 @@ public class JooqTaxRateRepository implements TaxRateRepository {
                 record.get(field("rate", BigDecimal.class)),
                 record.get(field("valid_from", LocalDate.class)),
                 record.get(field("valid_to", LocalDate.class)),
-                record.get(field("version", Long.class)));
+                record.get(field("version", Long.class)),
+                record.get(field("created_by", Long.class)),
+                record.get(field("updated_by", Long.class)));
     }
 
     private TaxRate mapJoined(Record record) {
@@ -104,6 +110,8 @@ public class JooqTaxRateRepository implements TaxRateRepository {
                 record.get(field("tax_rates.rate", BigDecimal.class)),
                 record.get(field("tax_rates.valid_from", LocalDate.class)),
                 record.get(field("tax_rates.valid_to", LocalDate.class)),
-                record.get(field("tax_rates.version", Long.class)));
+                record.get(field("tax_rates.version", Long.class)),
+                record.get(field("tax_rates.created_by", Long.class)),
+                record.get(field("tax_rates.updated_by", Long.class)));
     }
 }

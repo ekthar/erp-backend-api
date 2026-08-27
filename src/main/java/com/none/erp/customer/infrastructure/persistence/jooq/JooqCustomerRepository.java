@@ -4,6 +4,8 @@ import com.none.erp.customer.domain.model.Customer;
 import com.none.erp.customer.domain.model.CustomerAddress;
 import com.none.erp.customer.domain.model.CustomerGroup;
 import com.none.erp.customer.domain.repository.CustomerRepository;
+import com.none.erp.shared.infrastructure.persistence.JooqConditions;
+import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record;
@@ -59,6 +61,8 @@ public class JooqCustomerRepository implements CustomerRepository {
                 .set(field("is_active", Boolean.class), customer.isActive())
                 .set(field("created_at", OffsetDateTime.class), customer.getCreatedAt())
                 .set(field("updated_at", OffsetDateTime.class), customer.getUpdatedAt())
+                .set(field("created_by", Long.class), customer.getCreatedBy())
+                .set(field("updated_by", Long.class), customer.getUpdatedBy())
                 .returning(field("id", Long.class)).fetchOne();
         if (party == null) throw new IllegalStateException("Customer party was not created");
         Long id = party.get(field("id", Long.class));
@@ -78,7 +82,7 @@ public class JooqCustomerRepository implements CustomerRepository {
     public Optional<Customer> findById(Long organizationId, Long id) {
         return dsl.select()
                 .from(PARTIES).join(CUSTOMERS).on(field("parties.id", Long.class).eq(field("customers.party_id", Long.class)))
-                .where(field("parties.organization_id", Long.class).eq(organizationId))
+                .where(JooqConditions.organizationScope(field("parties.organization_id", Long.class), organizationId))
                 .and(field("parties.id", Long.class).eq(id))
                 .and(field("parties.party_type", String.class).eq("CUSTOMER"))
                 .fetchOptional(this::mapCustomer);
@@ -111,6 +115,7 @@ public class JooqCustomerRepository implements CustomerRepository {
                 .set(field("phone", String.class), customer.getPhone())
                 .set(field("email", String.class), customer.getEmail())
                 .set(field("updated_at", OffsetDateTime.class), customer.getUpdatedAt())
+                .set(field("updated_by", Long.class), customer.getUpdatedBy())
                 .where(field("id", Long.class).eq(customer.getId()))
                 .and(field("organization_id", Long.class).eq(customer.getOrganizationId()))
                 .and(field("party_type", String.class).eq("CUSTOMER")).execute();
@@ -142,6 +147,7 @@ public class JooqCustomerRepository implements CustomerRepository {
         if (customerUpdated == 0) return Optional.empty();
         int partyUpdated = dsl.update(PARTIES).set(field("is_active", Boolean.class), active)
                 .set(field("updated_at", OffsetDateTime.class), now)
+                .set(field("updated_by", Long.class), CurrentUserContext.getCurrentUserId().orElse(null))
                 .where(field("id", Long.class).eq(id))
                 .and(field("organization_id", Long.class).eq(organizationId))
                 .and(field("party_type", String.class).eq("CUSTOMER"))
@@ -159,6 +165,8 @@ public class JooqCustomerRepository implements CustomerRepository {
                 .set(field("discount_percent", BigDecimal.class), group.discountPercent())
                 .set(field("created_at", OffsetDateTime.class), group.createdAt())
                 .set(field("updated_at", OffsetDateTime.class), group.updatedAt())
+                .set(field("created_by", Long.class), group.createdBy())
+                .set(field("updated_by", Long.class), group.updatedBy())
                 .set(field("version", Long.class), 0L)
                 .returning(field("id", Long.class)).fetchOne();
         if (record == null) throw new IllegalStateException("Customer group was not created");
@@ -167,19 +175,19 @@ public class JooqCustomerRepository implements CustomerRepository {
 
     @Override
     public Optional<CustomerGroup> findGroup(Long organizationId, Long id) {
-        return dsl.selectFrom(GROUPS).where(field("organization_id", Long.class).eq(organizationId))
+        return dsl.selectFrom(GROUPS).where(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId))
                 .and(field("id", Long.class).eq(id)).fetchOptional(this::mapGroup);
     }
 
     @Override
     public List<CustomerGroup> findGroups(Long organizationId, int limit, int offset) {
-        return dsl.selectFrom(GROUPS).where(field("organization_id", Long.class).eq(organizationId))
+        return dsl.selectFrom(GROUPS).where(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId))
                 .orderBy(field("id", Long.class).desc()).limit(limit).offset(offset).fetch(this::mapGroup);
     }
 
     @Override
     public long countGroups(Long organizationId) {
-        Long count = dsl.selectCount().from(GROUPS).where(field("organization_id", Long.class).eq(organizationId)).fetchOne(0, Long.class);
+        Long count = dsl.selectCount().from(GROUPS).where(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId)).fetchOne(0, Long.class);
         return count == null ? 0L : count;
     }
 
@@ -196,6 +204,7 @@ public class JooqCustomerRepository implements CustomerRepository {
                 .set(field("price_list_id", Long.class), group.priceListId())
                 .set(field("discount_percent", BigDecimal.class), group.discountPercent())
                 .set(field("updated_at", OffsetDateTime.class), group.updatedAt())
+                .set(field("updated_by", Long.class), group.updatedBy())
                 .set(field("version", Long.class), field("version", Long.class).add(1L))
                 .where(field("id", Long.class).eq(group.id()))
                 .and(field("organization_id", Long.class).eq(group.organizationId()))
@@ -288,7 +297,7 @@ public class JooqCustomerRepository implements CustomerRepository {
     }
 
     private Condition customerCondition(Long organizationId, String search, Boolean active) {
-        Condition condition = field("parties.organization_id", Long.class).eq(organizationId)
+        Condition condition = JooqConditions.organizationScope(field("parties.organization_id", Long.class), organizationId)
                 .and(field("parties.party_type", String.class).eq("CUSTOMER"));
         if (active != null) condition = condition.and(field("parties.is_active", Boolean.class).eq(active));
         if (search != null && !search.isBlank()) {
@@ -311,14 +320,16 @@ public class JooqCustomerRepository implements CustomerRepository {
                 record.get(field("parties.email", String.class)), record.get(field("customers.customer_group_id", Long.class)),
                 record.get(field("customers.credit_limit", BigDecimal.class)), record.get(field("customers.credit_days", Integer.class)),
                 Boolean.TRUE.equals(record.get(field("parties.is_active", Boolean.class))), record.get(field("customers.version", Long.class)),
-                record.get(field("parties.created_at", OffsetDateTime.class)), record.get(field("parties.updated_at", OffsetDateTime.class)), addresses);
+                record.get(field("parties.created_at", OffsetDateTime.class)), record.get(field("parties.updated_at", OffsetDateTime.class)),
+                record.get(field("parties.created_by", Long.class)), record.get(field("parties.updated_by", Long.class)), addresses);
     }
 
     private CustomerGroup mapGroup(Record record) {
         return new CustomerGroup(record.get(field("id", Long.class)), record.get(field("organization_id", Long.class)),
                 record.get(field("name", String.class)), record.get(field("price_list_id", Long.class)),
                 record.get(field("discount_percent", BigDecimal.class)), record.get(field("version", Long.class)),
-                record.get(field("created_at", OffsetDateTime.class)), record.get(field("updated_at", OffsetDateTime.class)));
+                record.get(field("created_at", OffsetDateTime.class)), record.get(field("updated_at", OffsetDateTime.class)),
+                record.get(field("created_by", Long.class)), record.get(field("updated_by", Long.class)));
     }
 
     private CustomerAddress mapAddress(Record record) {

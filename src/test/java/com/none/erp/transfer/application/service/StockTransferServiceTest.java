@@ -69,6 +69,7 @@ class StockTransferServiceTest {
                 new StockTransferDto.CreateRequest(
                         10L,
                         10L,
+                        null,
                         "TR-1",
                         List.of(new StockTransferDto.LineRequest(
                                 20L,
@@ -78,6 +79,30 @@ class StockTransferServiceTest {
                         ))
                 )
         )).isInstanceOf(StockTransferExceptions.SameWarehouse.class);
+
+        verify(transferRepository, never()).create(any());
+    }
+
+    @Test
+    void rejectsIntraBranchTransferWhenWarehousesBelongToDifferentStores() {
+        // Legacy mode (toStoreId omitted): warehouses of different stores are rejected.
+        when(transferRepository.findStoreIdForWarehouse(100L, 42L)).thenReturn(5L);
+        when(transferRepository.findStoreIdForWarehouse(101L, 42L)).thenReturn(6L);
+
+        assertThatThrownBy(() -> transferService.create(
+                new StockTransferDto.CreateRequest(
+                        100L,
+                        101L,
+                        null,
+                        "TR-XB-1",
+                        List.of(new StockTransferDto.LineRequest(
+                                20L,
+                                null,
+                                30L,
+                                BigDecimal.ONE
+                        ))
+                )
+        )).isInstanceOf(StockTransferExceptions.DifferentStores.class);
 
         verify(transferRepository, never()).create(any());
     }
@@ -96,10 +121,127 @@ class StockTransferServiceTest {
         verify(transferRepository, never()).markShipped(any(), any(), any(), any());
     }
 
+    @Test
+    void createsCrossBranchTransferBetweenTwoBranchesOfTheOrganization() {
+        // Branch-to-branch: source branch 5, destination branch 6.
+        when(transferRepository.findStoreIdForWarehouse(100L, 42L)).thenReturn(5L);
+        when(transferRepository.findStoreIdForWarehouse(200L, 42L)).thenReturn(6L);
+        when(transferRepository.create(any())).thenAnswer(invocation -> {
+            StockTransfer draft = invocation.getArgument(0);
+            return Optional.of(new StockTransfer(
+                    10L,
+                    draft.getStoreId(),
+                    draft.getToStoreId(),
+                    draft.getFromWarehouseId(),
+                    draft.getToWarehouseId(),
+                    draft.getTransferNo(),
+                    draft.getStatus(),
+                    draft.getShippedAt(),
+                    draft.getReceivedAt(),
+                    draft.getVersion(),
+                    draft.getCreatedAt(),
+                    draft.getUpdatedAt(),
+                    List.of()
+            ));
+        });
+        when(transferRepository.findById(10L, 42L)).thenReturn(Optional.of(
+                new StockTransfer(
+                        10L,
+                        5L,
+                        6L,
+                        100L,
+                        200L,
+                        "TR-XB-2",
+                        "DRAFT",
+                        null,
+                        null,
+                        0L,
+                        OffsetDateTime.now(),
+                        OffsetDateTime.now(),
+                        List.of(new StockTransferLine(
+                                1L,
+                                10L,
+                                20L,
+                                null,
+                                30L,
+                                BigDecimal.ONE
+                        ))
+                )
+        ));
+        when(movementRepository.productExists(20L, 42L)).thenReturn(true);
+        when(movementRepository.productUnitBelongsToProduct(30L, 20L, 42L)).thenReturn(true);
+
+        StockTransferDto.Response response = transferService.create(
+                new StockTransferDto.CreateRequest(
+                        100L,
+                        200L,
+                        6L,
+                        "TR-XB-2",
+                        List.of(new StockTransferDto.LineRequest(
+                                20L,
+                                null,
+                                30L,
+                                BigDecimal.ONE
+                        ))
+                )
+        );
+
+        org.assertj.core.api.Assertions.assertThat(response.storeId()).isEqualTo(5L);
+        org.assertj.core.api.Assertions.assertThat(response.toStoreId()).isEqualTo(6L);
+        org.assertj.core.api.Assertions.assertThat(response.toWarehouseId()).isEqualTo(200L);
+    }
+
+    @Test
+    void rejectsCrossBranchTransferWhenDestinationWarehouseIsNotInDestinationBranch() {
+        when(transferRepository.findStoreIdForWarehouse(100L, 42L)).thenReturn(5L);
+        when(transferRepository.findStoreIdForWarehouse(101L, 42L)).thenReturn(5L);
+
+        assertThatThrownBy(() -> transferService.create(
+                new StockTransferDto.CreateRequest(
+                        100L,
+                        101L,
+                        6L,
+                        "TR-XB-3",
+                        List.of(new StockTransferDto.LineRequest(
+                                20L,
+                                null,
+                                30L,
+                                BigDecimal.ONE
+                        ))
+                )
+        )).isInstanceOf(StockTransferExceptions.DestinationStoreMismatch.class);
+
+        verify(transferRepository, never()).create(any());
+    }
+
+    @Test
+    void rejectsCrossBranchTransferWhenDestinationBranchEqualsSourceBranch() {
+        when(transferRepository.findStoreIdForWarehouse(100L, 42L)).thenReturn(5L);
+        when(transferRepository.findStoreIdForWarehouse(101L, 42L)).thenReturn(5L);
+
+        assertThatThrownBy(() -> transferService.create(
+                new StockTransferDto.CreateRequest(
+                        100L,
+                        101L,
+                        5L,
+                        "TR-XB-4",
+                        List.of(new StockTransferDto.LineRequest(
+                                20L,
+                                null,
+                                30L,
+                                BigDecimal.ONE
+                        ))
+                )
+        )).isInstanceOf(StockTransferExceptions.BranchTransferSameStore.class);
+
+        verify(transferRepository, never()).create(any());
+    }
+
     private StockTransfer transfer(String status, Long version) {
         OffsetDateTime now = OffsetDateTime.parse("2026-08-20T10:00:00Z");
         return new StockTransfer(
                 10L,
+                5L,
                 5L,
                 100L,
                 101L,

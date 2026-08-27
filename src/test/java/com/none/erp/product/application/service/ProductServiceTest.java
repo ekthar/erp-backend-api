@@ -77,7 +77,9 @@ class ProductServiceTest {
                     product.isActive(),
                     product.getVersion(),
                     product.getCreatedAt(),
-                    product.getUpdatedAt()
+                    product.getUpdatedAt(),
+                    product.getCreatedBy(),
+                    product.getUpdatedBy()
             );
         });
 
@@ -221,7 +223,9 @@ class ProductServiceTest {
                     product.isActive(),
                     product.getVersion(),
                     product.getCreatedAt(),
-                    product.getUpdatedAt()
+                    product.getUpdatedAt(),
+                    product.getCreatedBy(),
+                    product.getUpdatedBy()
             );
         });
 
@@ -256,7 +260,9 @@ class ProductServiceTest {
                     product.isActive(),
                     product.getVersion(),
                     product.getCreatedAt(),
-                    product.getUpdatedAt()
+                    product.getUpdatedAt(),
+                    product.getCreatedBy(),
+                    product.getUpdatedBy()
             );
         });
 
@@ -297,7 +303,9 @@ class ProductServiceTest {
                 active,
                 version,
                 now,
-                now
+                now,
+                1L,
+                null
         );
     }
 }

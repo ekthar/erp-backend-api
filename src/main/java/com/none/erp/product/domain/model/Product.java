@@ -19,6 +19,8 @@ public final class Product {
     private final Long version;
     private final OffsetDateTime createdAt;
     private final OffsetDateTime updatedAt;
+    private final Long createdBy;
+    private final Long updatedBy;
 
     public Product(Long id,
                    Long organizationId,
@@ -34,7 +36,9 @@ public final class Product {
                    Boolean isActive,
                    Long version,
                    OffsetDateTime createdAt,
-                   OffsetDateTime updatedAt) {
+                   OffsetDateTime updatedAt,
+                   Long createdBy,
+                   Long updatedBy) {
         this.id = id;
         this.organizationId = organizationId;
         this.sku = sku;
@@ -50,6 +54,8 @@ public final class Product {
         this.version = version;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
+        this.createdBy = createdBy;
+        this.updatedBy = updatedBy;
     }
 
     public Product(Long id,
@@ -66,7 +72,26 @@ public final class Product {
                    OffsetDateTime createdAt,
                    OffsetDateTime updatedAt) {
         this(id, organizationId, sku, name, description, null, null, productType,
-                trackBatch, trackSerial, trackExpiry, isActive, version, createdAt, updatedAt);
+                trackBatch, trackSerial, trackExpiry, isActive, version, createdAt, updatedAt, null, null);
+    }
+
+    public Product(Long id,
+                   Long organizationId,
+                   String sku,
+                   String name,
+                   String description,
+                   String productType,
+                   Boolean trackBatch,
+                   Boolean trackSerial,
+                   Boolean trackExpiry,
+                   Boolean isActive,
+                   Long version,
+                   OffsetDateTime createdAt,
+                   OffsetDateTime updatedAt,
+                   Long createdBy,
+                   Long updatedBy) {
+        this(id, organizationId, sku, name, description, null, null, productType,
+                trackBatch, trackSerial, trackExpiry, isActive, version, createdAt, updatedAt, createdBy, updatedBy);
     }
 
     public Long getId() { return id; }
@@ -84,4 +109,6 @@ public final class Product {
     public Long getVersion() { return version; }
     public OffsetDateTime getCreatedAt() { return createdAt; }
     public OffsetDateTime getUpdatedAt() { return updatedAt; }
+    public Long getCreatedBy() { return createdBy; }
+    public Long getUpdatedBy() { return updatedBy; }
 }

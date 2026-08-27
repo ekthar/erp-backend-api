@@ -44,7 +44,7 @@ public class BrandService {
         }
 
         OffsetDateTime now = OffsetDateTime.now();
-        Brand saved = brandRepository.create(new Brand(null, organizationId, name, true, 0L, now, now));
+        Brand saved = brandRepository.create(new Brand(null, organizationId, name, true, 0L, now, now, currentUserId(), currentUserId()));
         auditLogWriter.write(
                 organizationId,
                 currentUserId(),
@@ -59,7 +59,7 @@ public class BrandService {
 
     @Transactional(readOnly = true)
     public BrandDto.BrandResponse get(Long id) {
-        Long organizationId = requiredOrganizationId();
+        Long organizationId = effectiveOrganizationId();
         return brandRepository.findByIdAndOrganizationId(id, organizationId)
                 .map(this::mapToResponse)
                 .orElseThrow(() -> new BrandExceptions.NotFound(id));
@@ -68,7 +68,7 @@ public class BrandService {
     @Transactional(readOnly = true)
     public PageResponse<BrandDto.BrandResponse> list(int page, int size, String search) {
         validatePage(page, size);
-        Long organizationId = requiredOrganizationId();
+        Long organizationId = effectiveOrganizationId();
         long totalElements = brandRepository.countByOrganizationId(organizationId, search);
         List<BrandDto.BrandResponse> content = brandRepository
                 .findAllByOrganizationId(organizationId, size, page * size, search)
@@ -97,7 +97,9 @@ public class BrandService {
                 request.isActive(),
                 existing.getVersion(),
                 existing.getCreatedAt(),
-                OffsetDateTime.now()
+                OffsetDateTime.now(),
+                existing.getCreatedBy(),
+                currentUserId()
         );
 
         Brand saved = brandRepository.update(changed, request.expectedVersion())
@@ -118,6 +120,10 @@ public class BrandService {
     private Long requiredOrganizationId() {
         return CurrentUserContext.getCurrentOrganizationId()
                 .orElseThrow(MissingOrganizationContextException::new);
+    }
+
+    private Long effectiveOrganizationId() {
+        return CurrentUserContext.getEffectiveOrganizationId();
     }
 
     private Long currentUserId() {

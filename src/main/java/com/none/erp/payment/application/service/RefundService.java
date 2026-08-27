@@ -6,6 +6,8 @@ import com.none.erp.payment.domain.model.Refund;
 import com.none.erp.payment.domain.repository.RefundRepository;
 import com.none.erp.shared.application.dto.PageResponse;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -14,6 +16,8 @@ import java.util.List;
 import com.none.erp.payment.domain.validation.RefundValidationPolicy;
 @Service
 public class RefundService {
+
+    private static final Logger log = LoggerFactory.getLogger(RefundService.class);
 
     private final RefundRepository refundRepository;
     private final RefundValidationPolicy refundValidationPolicy;
@@ -133,6 +137,7 @@ public class RefundService {
         );
 
         refundRepository.update(id, updated);
+
         return getRefundById(id);
     }
 

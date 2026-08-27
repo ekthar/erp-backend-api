@@ -15,10 +15,13 @@ public class Store {
     private final Boolean isActive;
     private final OffsetDateTime createdAt;
     private final OffsetDateTime updatedAt;
+    private final Long createdBy;
+    private final Long updatedBy;
 
     public Store(Long id, Long organizationId, String code, String name, String gstin,
                  String phone, String email, Long addressId, Boolean isActive,
-                 OffsetDateTime createdAt, OffsetDateTime updatedAt) {
+                 OffsetDateTime createdAt, OffsetDateTime updatedAt,
+                 Long createdBy, Long updatedBy) {
         this.id = id;
         this.organizationId = organizationId;
         this.code = code;
@@ -30,6 +33,8 @@ public class Store {
         this.isActive = isActive;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
+        this.createdBy = createdBy;
+        this.updatedBy = updatedBy;
     }
 
     public Long getId() { return id; }
@@ -43,4 +48,6 @@ public class Store {
     public Boolean isActive() { return isActive; }
     public OffsetDateTime getCreatedAt() { return createdAt; }
     public OffsetDateTime getUpdatedAt() { return updatedAt; }
+    public Long getCreatedBy() { return createdBy; }
+    public Long getUpdatedBy() { return updatedBy; }
 }

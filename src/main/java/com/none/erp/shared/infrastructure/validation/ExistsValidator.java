@@ -3,46 +3,53 @@ package com.none.erp.shared.infrastructure.validation;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import jakarta.validation.ConstraintValidator;
 import jakarta.validation.ConstraintValidatorContext;
+import org.jooq.Condition;
 import org.jooq.DSLContext;
-import org.jooq.impl.DSL;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-@Component
-public class ExistsValidator implements ConstraintValidator<Exists, Object> {
+import static org.jooq.impl.DSL.field;
+import static org.jooq.impl.DSL.selectOne;
+import static org.jooq.impl.DSL.table;
 
-    @Autowired
-    private DSLContext dsl;
+@Component
+public class ExistsValidator implements ConstraintValidator<Exists, Long> {
+
+    private final DSLContext dsl;
 
     private String tableName;
     private String columnName;
+    private boolean organizationScoped;
 
-    @Override
-    public void initialize(Exists constraintAnnotation) {
-        this.tableName = constraintAnnotation.table();
-        this.columnName = constraintAnnotation.column();
+    public ExistsValidator(DSLContext dsl) {
+        this.dsl = dsl;
     }
 
     @Override
-    public boolean isValid(Object value, ConstraintValidatorContext context) {
-        // Null values are valid (use @NotNull separately if required)
+    public void initialize(Exists constraint) {
+        this.tableName = constraint.table();
+        this.columnName = constraint.column();
+        this.organizationScoped = constraint.organizationScoped();
+    }
+
+    @Override
+    public boolean isValid(Long value, ConstraintValidatorContext context) {
+        // Nullness is the responsibility of @NotNull; @Exists only checks existence when a value is present.
         if (value == null) {
             return true;
         }
-
-        var table = DSL.table(DSL.name(tableName));
-        var column = DSL.field(DSL.name(columnName));
-
-        var query = dsl.selectOne()
-                .from(table)
-                .where(column.eq(value));
-
-        // Enforce tenant isolation if the current user operates within an organization
-        Long effectiveOrgId = CurrentUserContext.getEffectiveOrganizationId();
-        if (effectiveOrgId != null) {
-            query.and(DSL.field(DSL.name("organization_id")).eq(effectiveOrgId));
+        Condition condition = field(columnName, Long.class).eq(value);
+        if (organizationScoped) {
+            Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
+            // A null effective organization means a super administrator operating across tenants:
+            // fall back to a plain existence check. A non-null value keeps the check tenant-safe.
+            if (organizationId != null) {
+                condition = condition.and(field("organization_id", Long.class).eq(organizationId));
+            }
         }
-
-        return dsl.fetchExists(query);
+        // Database failures are infrastructure problems, not validation results: let them
+        // propagate so they surface as a 5xx instead of a misleading "does not exist" 400.
+        return dsl.fetchExists(selectOne()
+                .from(table(tableName))
+                .where(condition));
     }
 }

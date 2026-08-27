@@ -3,6 +3,7 @@ package com.none.erp.brand.infrastructure.persistence.jooq;
 import com.none.erp.brand.domain.exception.BrandExceptions;
 import com.none.erp.brand.domain.model.Brand;
 import com.none.erp.brand.domain.repository.BrandRepository;
+import com.none.erp.shared.infrastructure.persistence.JooqConditions;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record;
@@ -30,7 +31,7 @@ public class JooqBrandRepository implements BrandRepository {
     public Optional<Brand> findByIdAndOrganizationId(Long id, Long organizationId) {
         return dsl.selectFrom(table("brands"))
                 .where(field("id", Long.class).eq(id))
-                .and(field("organization_id", Long.class).eq(organizationId))
+                .and(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId))
                 .fetchOptional()
                 .map(this::mapRecordToBrand);
     }
@@ -74,6 +75,8 @@ public class JooqBrandRepository implements BrandRepository {
                     .set(field("version"), brand.getVersion())
                     .set(field("created_at"), brand.getCreatedAt())
                     .set(field("updated_at"), brand.getUpdatedAt())
+                    .set(field("created_by"), brand.getCreatedBy())
+                    .set(field("updated_by"), brand.getUpdatedBy())
                     .returning(field("id", Long.class))
                     .fetchOne();
 
@@ -88,7 +91,9 @@ public class JooqBrandRepository implements BrandRepository {
                     brand.isActive(),
                     brand.getVersion(),
                     brand.getCreatedAt(),
-                    brand.getUpdatedAt()
+                    brand.getUpdatedAt(),
+                    brand.getCreatedBy(),
+                    brand.getUpdatedBy()
             );
         } catch (DataAccessException exception) {
             if (isUniqueViolation(exception)) {
@@ -105,6 +110,7 @@ public class JooqBrandRepository implements BrandRepository {
                 .set(field("is_active"), brand.isActive())
                 .set(field("version"), field("version", Long.class).add(1L))
                 .set(field("updated_at"), brand.getUpdatedAt())
+                .set(field("updated_by"), brand.getUpdatedBy())
                 .where(field("id", Long.class).eq(brand.getId()))
                 .and(field("organization_id", Long.class).eq(brand.getOrganizationId()))
                 .and(field("version", Long.class).eq(expectedVersion))
@@ -118,7 +124,7 @@ public class JooqBrandRepository implements BrandRepository {
     }
 
     private Condition buildFilter(Long organizationId, String search) {
-        Condition condition = field("organization_id", Long.class).eq(organizationId);
+        Condition condition = JooqConditions.organizationScope(field("organization_id", Long.class), organizationId);
 
         if (search != null && !search.isBlank()) {
             String pattern = "%" + search.trim().toLowerCase() + "%";
@@ -149,7 +155,9 @@ public class JooqBrandRepository implements BrandRepository {
                 record.get("is_active", Boolean.class),
                 record.get("version", Long.class),
                 record.get("created_at", OffsetDateTime.class),
-                record.get("updated_at", OffsetDateTime.class)
+                record.get("updated_at", OffsetDateTime.class),
+                record.get("created_by", Long.class),
+                record.get("updated_by", Long.class)
         );
     }
 }

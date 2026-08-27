@@ -228,7 +228,6 @@ public class JooqRefundRepository implements RefundRepository {
         );
     }
 
-    
     public Optional<BigDecimal> findTotalRefundedAmountBySaleId(Long saleId, Long organizationId) {
         Field<BigDecimal> amountField = field("amount", BigDecimal.class);
         BigDecimal total = dsl.select(DSL.coalesce(DSL.sum(amountField), BigDecimal.ZERO))

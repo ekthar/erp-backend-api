@@ -3,6 +3,7 @@ package com.none.erp.coupon.infrastructure.persistence.jooq;
 import com.none.erp.coupon.domain.model.Coupon;
 import com.none.erp.coupon.domain.model.CouponRedemption;
 import com.none.erp.coupon.domain.repository.CouponRepository;
+import com.none.erp.shared.infrastructure.persistence.JooqConditions;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record;
@@ -38,13 +39,13 @@ public class JooqCouponRepository implements CouponRepository {
         return findById(coupon.organizationId(), r.get(field("id", Long.class))).orElseThrow();
     }
     @Override
-    public Optional<Coupon> findById(Long organizationId, Long id) { return dsl.selectFrom(COUPONS).where(field("organization_id", Long.class).eq(organizationId)).and(field("id", Long.class).eq(id)).fetchOptional(this::map); }
+    public Optional<Coupon> findById(Long organizationId, Long id) { return dsl.selectFrom(COUPONS).where(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId)).and(field("id", Long.class).eq(id)).fetchOptional(this::map); }
     @Override
-    public Optional<Coupon> findByCode(Long organizationId, String code) { return dsl.selectFrom(COUPONS).where(field("organization_id", Long.class).eq(organizationId)).and(field("code", String.class).eq(code)).fetchOptional(this::map); }
+    public Optional<Coupon> findByCode(Long organizationId, String code) { return dsl.selectFrom(COUPONS).where(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId)).and(field("code", String.class).eq(code)).fetchOptional(this::map); }
     @Override
-    public List<Coupon> findAll(Long organizationId, String status, int limit, int offset) { Condition condition = field("organization_id", Long.class).eq(organizationId); if (status != null) condition = condition.and(field("status", String.class).eq(status)); return dsl.selectFrom(COUPONS).where(condition).orderBy(field("id", Long.class).desc()).limit(limit).offset(offset).fetch(this::map); }
+    public List<Coupon> findAll(Long organizationId, String status, int limit, int offset) { Condition condition = JooqConditions.organizationScope(field("organization_id", Long.class), organizationId); if (status != null) condition = condition.and(field("status", String.class).eq(status)); return dsl.selectFrom(COUPONS).where(condition).orderBy(field("id", Long.class).desc()).limit(limit).offset(offset).fetch(this::map); }
     @Override
-    public long count(Long organizationId, String status) { Condition condition = field("organization_id", Long.class).eq(organizationId); if (status != null) condition = condition.and(field("status", String.class).eq(status)); Long n = dsl.selectCount().from(COUPONS).where(condition).fetchOne(0, Long.class); return n == null ? 0 : n; }
+    public long count(Long organizationId, String status) { Condition condition = JooqConditions.organizationScope(field("organization_id", Long.class), organizationId); if (status != null) condition = condition.and(field("status", String.class).eq(status)); Long n = dsl.selectCount().from(COUPONS).where(condition).fetchOne(0, Long.class); return n == null ? 0 : n; }
     @Override
     public Optional<Coupon> update(Coupon coupon, Long expectedVersion) { int n = dsl.update(COUPONS).set(field("valid_from", OffsetDateTime.class), coupon.validFrom()).set(field("valid_to", OffsetDateTime.class), coupon.validTo()).set(field("status", String.class), coupon.status()).set(field("updated_at", OffsetDateTime.class), coupon.updatedAt()).set(field("version", Long.class), field("version", Long.class).add(1L)).where(field("organization_id", Long.class).eq(coupon.organizationId())).and(field("id", Long.class).eq(coupon.id())).and(field("version", Long.class).eq(expectedVersion)).execute(); return n == 0 ? Optional.empty() : findById(coupon.organizationId(), coupon.id()); }
     @Override

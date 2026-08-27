@@ -15,7 +15,6 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.jooq.impl.DSL.field;
-import static org.jooq.impl.DSL.selectOne;
 import static org.jooq.impl.DSL.table;
 
 @Repository
@@ -23,60 +22,11 @@ public class JooqPurchasingRepository implements PurchasingRepository {
 
     private static final Table<Record> PURCHASE_ORDERS = table("purchase_orders");
     private static final Table<Record> PURCHASE_ORDER_LINES = table("purchase_order_lines");
-    private static final Table<Record> PARTIES = table("parties");
-    private static final Table<Record> STORES = table("stores");
 
     private final DSLContext dsl;
 
     public JooqPurchasingRepository(DSLContext dsl) {
         this.dsl = dsl;
-    }
-
-    @Override
-    public boolean supplierBelongsToOrganization(Long organizationId, Long supplierId) {
-        return dsl.fetchExists(selectOne()
-                .from(PARTIES)
-                .where(field("parties.id", Long.class).eq(supplierId))
-                .and(field("parties.organization_id", Long.class).eq(organizationId))
-                .and(field("parties.party_type", String.class).eq("SUPPLIER")));
-    }
-
-    @Override
-    public boolean storeBelongsToOrganization(Long organizationId, Long storeId) {
-        return dsl.fetchExists(selectOne()
-                .from(STORES)
-                .where(field("id", Long.class).eq(storeId))
-                .and(field("organization_id", Long.class).eq(organizationId)));
-    }
-
-    @Override
-    public boolean warehouseBelongsToStore(Long organizationId, Long storeId, Long warehouseId) {
-        return dsl.fetchExists(selectOne()
-                .from(table("warehouses").as("w"))
-                .join(table("stores").as("s"))
-                .on(field("w.store_id", Long.class).eq(field("s.id", Long.class)))
-                .where(field("w.id", Long.class).eq(warehouseId))
-                .and(field("w.store_id", Long.class).eq(storeId))
-                .and(field("s.organization_id", Long.class).eq(organizationId)));
-    }
-
-    @Override
-    public boolean productBelongsToOrganization(Long organizationId, Long productId) {
-        return dsl.fetchExists(selectOne()
-                .from(table("products"))
-                .where(field("id", Long.class).eq(productId))
-                .and(field("organization_id", Long.class).eq(organizationId)));
-    }
-
-    @Override
-    public boolean productUnitBelongsToProduct(Long organizationId, Long productId, Long productUnitId) {
-        return dsl.fetchExists(selectOne()
-                .from(table("product_units").as("pu"))
-                .join(table("products").as("p"))
-                .on(field("pu.product_id", Long.class).eq(field("p.id", Long.class)))
-                .where(field("pu.id", Long.class).eq(productUnitId))
-                .and(field("pu.product_id", Long.class).eq(productId))
-                .and(field("p.organization_id", Long.class).eq(organizationId)));
     }
 
     @Override

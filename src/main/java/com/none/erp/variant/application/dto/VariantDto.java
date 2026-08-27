@@ -1,5 +1,6 @@
 package com.none.erp.variant.application.dto;
 
+import com.none.erp.shared.infrastructure.validation.Exists;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
@@ -14,7 +15,7 @@ public final class VariantDto {
     }
 
     public record CreateVariantRequest(
-            @NotNull @PositiveOrZero Long productId,
+            @NotNull @PositiveOrZero @Exists(table = "products") Long productId,
             @NotBlank @Size(max = 50) String variantCode,
             @NotBlank @Size(max = 150) String name,
             Map<String, Object> attributes

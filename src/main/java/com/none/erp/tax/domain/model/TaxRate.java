@@ -10,6 +10,8 @@ public record TaxRate(
         BigDecimal rate,
         LocalDate validFrom,
         LocalDate validTo,
-        Long version
+        Long version,
+        Long createdBy,
+        Long updatedBy
 ) {
 }

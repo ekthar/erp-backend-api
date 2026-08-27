@@ -64,7 +64,9 @@ public class WarehouseService {
                 true,
                 0L,
                 now,
-                now
+                now,
+                currentUserId(),
+                currentUserId()
         );
 
         Warehouse saved = warehouseRepository.create(warehouse);
@@ -83,7 +85,7 @@ public class WarehouseService {
 
     @Transactional(readOnly = true)
     public WarehouseDto.WarehouseResponse get(Long id) {
-        Long organizationId = requiredOrganizationId();
+        Long organizationId = effectiveOrganizationId();
         return warehouseRepository.findById(id, organizationId)
                 .map(this::mapToResponse)
                 .orElseThrow(() -> new WarehouseExceptions.NotFound(id));
@@ -92,7 +94,7 @@ public class WarehouseService {
     @Transactional(readOnly = true)
     public PageResponse<WarehouseDto.WarehouseResponse> list(Long storeId, int page, int size) {
         validatePage(page, size);
-        Long organizationId = requiredOrganizationId();
+        Long organizationId = effectiveOrganizationId();
 
         if (storeId != null && !warehouseRepository.storeExists(storeId, organizationId)) {
             throw new WarehouseExceptions.StoreNotFound(storeId);
@@ -132,7 +134,9 @@ public class WarehouseService {
                 request.active(),
                 existing.getVersion(),
                 existing.getCreatedAt(),
-                OffsetDateTime.now()
+                OffsetDateTime.now(),
+                existing.getCreatedBy(),
+                currentUserId()
         );
 
         Warehouse saved = warehouseRepository.update(
@@ -176,7 +180,9 @@ public class WarehouseService {
                 active,
                 existing.getVersion(),
                 existing.getCreatedAt(),
-                OffsetDateTime.now()
+                OffsetDateTime.now(),
+                existing.getCreatedBy(),
+                currentUserId()
         );
 
         Warehouse saved = warehouseRepository.update(changed, organizationId, request.expectedVersion())
@@ -198,6 +204,10 @@ public class WarehouseService {
     private Long requiredOrganizationId() {
         return CurrentUserContext.getCurrentOrganizationId()
                 .orElseThrow(MissingOrganizationContextException::new);
+    }
+
+    private Long effectiveOrganizationId() {
+        return CurrentUserContext.getEffectiveOrganizationId();
     }
 
     private Long currentUserId() {

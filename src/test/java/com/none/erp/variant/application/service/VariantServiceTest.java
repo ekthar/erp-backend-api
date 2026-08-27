@@ -150,7 +150,9 @@ class VariantServiceTest {
                 true,
                 version,
                 now,
-                now
+                now,
+                1L,
+                null
         );
     }
 }

@@ -3,6 +3,7 @@ package com.none.erp.pricing.infrastructure.persistence.jooq;
 import com.none.erp.pricing.domain.model.PricingModels.PriceItem;
 import com.none.erp.pricing.domain.model.PricingModels.PriceList;
 import com.none.erp.pricing.domain.repository.PricingRepository;
+import com.none.erp.shared.infrastructure.persistence.JooqConditions;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Field;
@@ -51,16 +52,16 @@ public class JooqPricingRepository implements PricingRepository {
     }
 
     @Override public Optional<PriceList> findPriceList(Long organizationId, Long id) {
-        return dsl.select().from(PRICE_LISTS).where(field("organization_id", Long.class).eq(organizationId)).and(field("id", Long.class).eq(id)).fetchOptional(this::mapList);
+        return dsl.select().from(PRICE_LISTS).where(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId)).and(field("id", Long.class).eq(id)).fetchOptional(this::mapList);
     }
     @Override public Optional<PricingRepository.ProductClassification> findProductClassification(Long organizationId, Long productId) { var category = field("category_id", Long.class); var brand = field("brand_id", Long.class); return dsl.select(category, brand).from(table("products")).where(field("organization_id", Long.class).eq(organizationId)).and(field("id", Long.class).eq(productId)).fetchOptional(r -> new PricingRepository.ProductClassification(r.get(category), r.get(brand))); }
     @Override public Optional<PriceList> findByStoreAndId(Long organizationId, Long storeId, Long id) {
         return dsl.select().from(PRICE_LISTS).where(field("organization_id", Long.class).eq(organizationId)).and(field("store_id", Long.class).eq(storeId)).and(field("id", Long.class).eq(id)).fetchOptional(this::mapList);
     }
     @Override public List<PriceList> findPriceLists(Long organizationId, int limit, int offset) {
-        return dsl.select().from(PRICE_LISTS).where(field("organization_id", Long.class).eq(organizationId)).orderBy(field("id", Long.class).desc()).limit(limit).offset(offset).fetch(this::mapList);
+        return dsl.select().from(PRICE_LISTS).where(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId)).orderBy(field("id", Long.class).desc()).limit(limit).offset(offset).fetch(this::mapList);
     }
-    @Override public long countPriceLists(Long organizationId) { Long n = dsl.selectCount().from(PRICE_LISTS).where(field("organization_id", Long.class).eq(organizationId)).fetchOne(0, Long.class); return n == null ? 0 : n; }
+    @Override public long countPriceLists(Long organizationId) { Long n = dsl.selectCount().from(PRICE_LISTS).where(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId)).fetchOne(0, Long.class); return n == null ? 0 : n; }
     @Override public Optional<PriceList> updatePriceList(PriceList p, Long expectedVersion) {
         int n = dsl.update(PRICE_LISTS).set(field("name", String.class), p.name()).set(field("currency", String.class), p.currency())
                 .set(field("tax_inclusive", Boolean.class), p.taxInclusive()).set(field("valid_from", OffsetDateTime.class), p.validFrom()).set(field("valid_to", OffsetDateTime.class), p.validTo())

@@ -55,15 +55,17 @@ public class StockTransferService {
     public StockTransferDto.Response create(StockTransferDto.CreateRequest request) {
         Long organizationId = requiredOrganizationId();
         Long userId = requiredUserId();
-        Long storeId = validateWarehouses(
+        WarehouseResolution resolution = validateWarehouses(
                 request.fromWarehouseId(),
                 request.toWarehouseId(),
+                request.toStoreId(),
                 organizationId
         );
         OffsetDateTime now = OffsetDateTime.now();
         StockTransfer draft = new StockTransfer(
                 null,
-                storeId,
+                resolution.fromStoreId(),
+                resolution.toStoreId(),
                 request.fromWarehouseId(),
                 request.toWarehouseId(),
                 request.transferNo().trim().toUpperCase(Locale.ROOT),
@@ -100,7 +102,7 @@ public class StockTransferService {
 
     @Transactional(readOnly = true)
     public StockTransferDto.Response get(Long id) {
-        Long organizationId = requiredOrganizationId();
+        Long organizationId = effectiveOrganizationId();
         return transferRepository.findById(id, organizationId)
                 .map(this::mapToResponse)
                 .orElseThrow(() -> new StockTransferExceptions.NotFound(id));
@@ -109,7 +111,7 @@ public class StockTransferService {
     @Transactional(readOnly = true)
     public PageResponse<StockTransferDto.Response> list(int page, int size) {
         validatePage(page, size);
-        Long organizationId = requiredOrganizationId();
+        Long organizationId = effectiveOrganizationId();
         long totalElements = transferRepository.count(organizationId);
         List<StockTransferDto.Response> content = transferRepository
                 .findAll(organizationId, size, page * size)
@@ -243,9 +245,10 @@ public class StockTransferService {
         return mapToResponse(received);
     }
 
-    private Long validateWarehouses(
+    private WarehouseResolution validateWarehouses(
             Long fromWarehouseId,
             Long toWarehouseId,
+            Long requestedToStoreId,
             Long organizationId
     ) {
         if (fromWarehouseId.equals(toWarehouseId)) {
@@ -259,10 +262,25 @@ public class StockTransferService {
         if (toStoreId == null) {
             throw new StockTransferExceptions.WarehouseNotFound(toWarehouseId);
         }
-        if (!fromStoreId.equals(toStoreId)) {
-            throw new StockTransferExceptions.DifferentStores();
+        if (requestedToStoreId == null) {
+            // Legacy intra-branch mode: both warehouses must belong to the same store.
+            if (!fromStoreId.equals(toStoreId)) {
+                throw new StockTransferExceptions.DifferentStores();
+            }
+            return new WarehouseResolution(fromStoreId, toStoreId);
         }
-        return fromStoreId;
+        // Explicit branch-to-branch mode: the destination warehouse must belong to the
+        // requested destination branch, which must differ from the source branch.
+        if (!requestedToStoreId.equals(toStoreId)) {
+            throw new StockTransferExceptions.DestinationStoreMismatch(toWarehouseId, requestedToStoreId);
+        }
+        if (requestedToStoreId.equals(fromStoreId)) {
+            throw new StockTransferExceptions.BranchTransferSameStore();
+        }
+        return new WarehouseResolution(fromStoreId, requestedToStoreId);
+    }
+
+    private record WarehouseResolution(Long fromStoreId, Long toStoreId) {
     }
 
     private List<StockTransferLine> prepareLines(
@@ -323,6 +341,10 @@ public class StockTransferService {
                 .orElseThrow(MissingOrganizationContextException::new);
     }
 
+    private Long effectiveOrganizationId() {
+        return CurrentUserContext.getEffectiveOrganizationId();
+    }
+
     private Long requiredUserId() {
         return CurrentUserContext.getCurrentUserId()
                 .orElseThrow(() -> new IllegalStateException("Authenticated user context is required"));
@@ -331,6 +353,8 @@ public class StockTransferService {
     private String toAuditJson(StockTransfer transfer) {
         Map<String, Object> snapshot = new LinkedHashMap<>();
         snapshot.put("id", transfer.getId());
+        snapshot.put("storeId", transfer.getStoreId());
+        snapshot.put("toStoreId", transfer.getToStoreId());
         snapshot.put("fromWarehouseId", transfer.getFromWarehouseId());
         snapshot.put("toWarehouseId", transfer.getToWarehouseId());
         snapshot.put("transferNo", transfer.getTransferNo());
@@ -358,6 +382,7 @@ public class StockTransferService {
         return new StockTransferDto.Response(
                 transfer.getId(),
                 transfer.getStoreId(),
+                transfer.getToStoreId(),
                 transfer.getFromWarehouseId(),
                 transfer.getToWarehouseId(),
                 transfer.getTransferNo(),

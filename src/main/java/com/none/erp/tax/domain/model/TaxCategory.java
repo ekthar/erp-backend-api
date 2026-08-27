@@ -7,6 +7,8 @@ public record TaxCategory(
         String name,
         String hsnSac,
         boolean active,
-        Long version
+        Long version,
+        Long createdBy,
+        Long updatedBy
 ) {
 }

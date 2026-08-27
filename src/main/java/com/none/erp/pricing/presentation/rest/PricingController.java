@@ -31,4 +31,6 @@ public class PricingController {
     public ResponseEntity<PricingDto.PriceItemResponse> updateItem(@PathVariable Long id, @PathVariable Long itemId, @Valid @RequestBody PricingDto.UpdatePriceItemRequest request) { return ResponseEntity.ok(service.updateItem(id, itemId, request)); }
     @PostMapping("/calculate") @PreAuthorize("hasAuthority('pricing:calculate')")
     public ResponseEntity<PricingDto.CalculateResponse> calculate(@Valid @RequestBody PricingDto.CalculateRequest request) { return ResponseEntity.ok(service.calculate(request)); }
+    @PostMapping("/resolve") @PreAuthorize("hasAuthority('pricing:calculate')")
+    public ResponseEntity<PricingDto.ResolveResponse> resolve(@Valid @RequestBody PricingDto.ResolveRequest request) { return ResponseEntity.ok(service.resolve(request)); }
 }

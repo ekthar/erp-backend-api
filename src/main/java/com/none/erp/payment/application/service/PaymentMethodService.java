@@ -39,7 +39,9 @@ public class PaymentMethodService {
                 req.requiresReference(),
                 req.isActive(),
                 OffsetDateTime.now(),
-                null
+                null,
+                CurrentUserContext.getCurrentUserId().orElse(null),
+                CurrentUserContext.getCurrentUserId().orElse(null)
         );
 
         PaymentMethod saved = paymentMethodRepository.save(paymentMethod);
@@ -86,7 +88,9 @@ public class PaymentMethodService {
                 req.requiresReference(),
                 req.isActive(),
                 existing.getCreatedAt(),
-                OffsetDateTime.now()
+                OffsetDateTime.now(),
+                existing.getCreatedBy(),
+                CurrentUserContext.getCurrentUserId().orElse(null)
         );
 
         paymentMethodRepository.update(id, updated);

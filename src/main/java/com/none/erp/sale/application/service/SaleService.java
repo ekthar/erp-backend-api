@@ -254,7 +254,7 @@ public class SaleService {
 
     @Transactional(readOnly = true)
     public SaleDto.SaleResponse get(Long id) {
-        return mapToResponse(getSale(id, requiredOrganizationId()));
+        return mapToResponse(getSale(id, effectiveOrganizationId()));
     }
 
     @Transactional(readOnly = true)
@@ -262,7 +262,7 @@ public class SaleService {
                                                     Long employeeId, LocalDate businessDate,
                                                     String search, int page, int size) {
         validatePage(page, size);
-        Long organizationId = requiredOrganizationId();
+        Long organizationId = effectiveOrganizationId();
         List<SaleDto.SaleResponse> content = saleRepository
                 .findAll(organizationId, normalizeOptional(status), storeId, registerId, employeeId,
                         businessDate, search, size, page * size)
@@ -483,6 +483,10 @@ public class SaleService {
     private Long requiredOrganizationId() {
         return CurrentUserContext.getCurrentOrganizationId()
                 .orElseThrow(MissingOrganizationContextException::new);
+    }
+
+    private Long effectiveOrganizationId() {
+        return CurrentUserContext.getEffectiveOrganizationId();
     }
 
     private Long requiredUserId() {

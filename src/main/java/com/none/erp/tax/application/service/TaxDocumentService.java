@@ -275,12 +275,12 @@ public class TaxDocumentService {
 
     @Transactional(readOnly = true)
     public Optional<TaxDto.DocumentResponse> find(Long id) {
-        return documentRepository.findById(org(), id).map(this::mapDocument);
+        return documentRepository.findById(effectiveOrg(), id).map(this::mapDocument);
     }
 
     @Transactional(readOnly = true)
     public Optional<TaxDto.SubmissionResponse> submission(Long taxDocumentId) {
-        return submissionRepository.findByTaxDocumentId(org(), taxDocumentId).map(this::mapSubmission);
+        return submissionRepository.findByTaxDocumentId(effectiveOrg(), taxDocumentId).map(this::mapSubmission);
     }
 
     private TaxDto.DocumentResponse mapDocument(TaxDocument d) {
@@ -299,6 +299,10 @@ public class TaxDocumentService {
     private Long org() {
         return CurrentUserContext.getCurrentOrganizationId()
                 .orElseThrow(MissingOrganizationContextException::new);
+    }
+
+    private Long effectiveOrg() {
+        return CurrentUserContext.getEffectiveOrganizationId();
     }
 
     private Long user() {

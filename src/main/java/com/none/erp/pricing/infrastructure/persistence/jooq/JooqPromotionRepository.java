@@ -4,6 +4,7 @@ import com.none.erp.pricing.domain.model.PromotionModels.Promotion;
 import com.none.erp.pricing.domain.model.PromotionModels.Reward;
 import com.none.erp.pricing.domain.model.PromotionModels.Rule;
 import com.none.erp.pricing.domain.repository.PromotionRepository;
+import com.none.erp.shared.infrastructure.persistence.JooqConditions;
 import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.JSONB;
@@ -80,7 +81,7 @@ public class JooqPromotionRepository implements PromotionRepository {
     public Optional<Promotion> findById(Long organizationId, Long id) {
         return dsl.select()
                 .from(PROMOTIONS)
-                .where(field("organization_id", Long.class).eq(organizationId))
+                .where(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId))
                 .and(field("id", Long.class).eq(id))
                 .fetchOptional(this::map);
     }
@@ -89,7 +90,7 @@ public class JooqPromotionRepository implements PromotionRepository {
     public List<Promotion> findAll(Long organizationId, int limit, int offset) {
         return dsl.select()
                 .from(PROMOTIONS)
-                .where(field("organization_id", Long.class).eq(organizationId))
+                .where(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId))
                 .orderBy(field("priority", Integer.class).asc(), field("id", Long.class).desc())
                 .limit(limit)
                 .offset(offset)
@@ -100,7 +101,7 @@ public class JooqPromotionRepository implements PromotionRepository {
     public long count(Long organizationId) {
         Long count = dsl.selectCount()
                 .from(PROMOTIONS)
-                .where(field("organization_id", Long.class).eq(organizationId))
+                .where(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId))
                 .fetchOne(0, Long.class);
         return count == null ? 0 : count;
     }

@@ -2,6 +2,8 @@ package com.none.erp.tax.infrastructure.persistence.jooq;
 
 import com.none.erp.tax.domain.model.GstRegistration;
 import com.none.erp.tax.domain.repository.TaxRegistrationRepository;
+import com.none.erp.shared.infrastructure.persistence.JooqConditions;
+import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.springframework.stereotype.Repository;
@@ -31,6 +33,8 @@ public class JooqTaxRegistrationRepository implements TaxRegistrationRepository 
                 .set(field("legal_name", String.class), legalName)
                 .set(field("is_active", Boolean.class), true)
                 .set(field("version", Long.class), 0L)
+                .set(field("created_by", Long.class), CurrentUserContext.getCurrentUserId().orElse(null))
+                .set(field("updated_by", Long.class), CurrentUserContext.getCurrentUserId().orElse(null))
                 .returning(field("id", Long.class))
                 .fetchOne();
         if (record == null) {
@@ -52,7 +56,7 @@ public class JooqTaxRegistrationRepository implements TaxRegistrationRepository 
     public List<GstRegistration> findAllByOrganizationId(Long organizationId) {
         return dsl.select()
                 .from(table("gst_registrations"))
-                .where(field("organization_id", Long.class).eq(organizationId))
+                .where(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId))
                 .orderBy(field("id", Long.class).desc())
                 .fetch(this::map);
     }
@@ -62,18 +66,11 @@ public class JooqTaxRegistrationRepository implements TaxRegistrationRepository 
         return dsl.update(table("gst_registrations"))
                 .set(field("is_active", Boolean.class), false)
                 .set(field("version", Long.class), field("version", Long.class).add(1L))
+                .set(field("updated_by", Long.class), CurrentUserContext.getCurrentUserId().orElse(null))
                 .where(field("organization_id", Long.class).eq(organizationId))
                 .and(field("id", Long.class).eq(id))
                 .and(field("version", Long.class).eq(expectedVersion))
                 .execute() == 1;
-    }
-
-    @Override
-    public boolean storeBelongsToOrganization(Long organizationId, Long storeId) {
-        return dsl.fetchExists(dsl.selectOne()
-                .from(table("stores"))
-                .where(field("organization_id", Long.class).eq(organizationId))
-                .and(field("id", Long.class).eq(storeId)));
     }
 
     @Override
@@ -108,6 +105,8 @@ public class JooqTaxRegistrationRepository implements TaxRegistrationRepository 
                 record.get(field("state_code", String.class)),
                 record.get(field("legal_name", String.class)),
                 Boolean.TRUE.equals(record.get(field("is_active", Boolean.class))),
-                record.get(field("version", Long.class)));
+                record.get(field("version", Long.class)),
+                record.get(field("created_by", Long.class)),
+                record.get(field("updated_by", Long.class)));
     }
 }

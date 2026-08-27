@@ -2,6 +2,7 @@ package com.none.erp.user.infrastructure.persistence.jooq;
 
 import com.none.erp.register.domain.model.RegisterSession;
 import com.none.erp.shared.application.dto.ResponseDto;
+import com.none.erp.shared.infrastructure.persistence.JooqConditions;
 import com.none.erp.shared.infrastructure.security.DataScopeEvaluator;
 import com.none.erp.user.domain.model.User;
 import com.none.erp.user.domain.repository.UserRepository;
@@ -95,7 +96,7 @@ public class JooqUsersRepository implements UserRepository {
     public long countByOrganizationId(Long organizationId) {
         Long count = dsl.selectCount()
                 .from(table("users"))
-                .where(field("organization_id", Long.class).eq(organizationId))
+                .where(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId))
                 .fetchOne(0, Long.class);
         return count != null ? count : 0L;
     }

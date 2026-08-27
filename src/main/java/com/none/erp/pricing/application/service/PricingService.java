@@ -110,7 +110,7 @@ public class PricingService {
     @Transactional(readOnly = true)
     public PageResponse<PricingDto.PriceListResponse> listPriceLists(int page, int size) {
         validatePage(page, size);
-        Long organizationId = organizationId();
+        Long organizationId = effectiveOrganizationId();
         return PageResponse.of(
                 repository.findPriceLists(organizationId, size, page * size).stream()
                         .map(this::toResponse)
@@ -256,6 +256,38 @@ public class PricingService {
                         request.expectedVersion())
                 .orElseThrow(() -> new PricingExceptions.VersionConflict(itemId));
         return toItemResponse(saved);
+    }
+
+    /**
+     * Single-line price preview for POS barcode scans. Reuses the full calculate
+     * pipeline (price list precedence, customer-group price list/discount, active
+     * promotions) without a coupon, so the preview matches cart pricing.
+     */
+    @Transactional(readOnly = true)
+    public PricingDto.ResolveResponse resolve(PricingDto.ResolveRequest request) {
+        PricingDto.CalculateResponse response = calculate(new PricingDto.CalculateRequest(
+                request.storeId(),
+                null,
+                request.customerGroupId(),
+                List.of(new PricingDto.CalculateLine(
+                        request.line().productId(),
+                        request.line().productVariantId(),
+                        request.line().productUnitId(),
+                        request.line().quantity())),
+                request.at(),
+                null));
+        PricingDto.CalculatedLine line = response.lines().get(0);
+        return new PricingDto.ResolveResponse(
+                request.storeId(),
+                line.productId(),
+                line.productVariantId(),
+                line.productUnitId(),
+                line.quantity(),
+                line.unitPrice(),
+                line.discountAmount(),
+                line.netAmount(),
+                line.priceListId(),
+                response.trace());
     }
 
     @Transactional(readOnly = true)
@@ -516,13 +548,17 @@ public class PricingService {
     }
 
     private PriceList loadPriceList(Long id) {
-        return repository.findPriceList(organizationId(), id)
+        return repository.findPriceList(effectiveOrganizationId(), id)
                 .orElseThrow(() -> new PricingExceptions.NotFound("Price list", id));
     }
 
     private Long organizationId() {
         return CurrentUserContext.getCurrentOrganizationId()
                 .orElseThrow(MissingOrganizationContextException::new);
+    }
+
+    private Long effectiveOrganizationId() {
+        return CurrentUserContext.getEffectiveOrganizationId();
     }
 
     private Long currentUserId() {

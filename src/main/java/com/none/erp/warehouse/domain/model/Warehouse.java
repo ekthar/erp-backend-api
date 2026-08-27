@@ -15,6 +15,8 @@ public class Warehouse {
     private final Long version;
     private final OffsetDateTime createdAt;
     private final OffsetDateTime updatedAt;
+    private final Long createdBy;
+    private final Long updatedBy;
 
     public Warehouse(
             Long id,
@@ -27,7 +29,9 @@ public class Warehouse {
             Boolean active,
             Long version,
             OffsetDateTime createdAt,
-            OffsetDateTime updatedAt
+            OffsetDateTime updatedAt,
+            Long createdBy,
+            Long updatedBy
     ) {
         this.id = id;
         this.storeId = storeId;
@@ -40,6 +44,8 @@ public class Warehouse {
         this.version = version;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
+        this.createdBy = createdBy;
+        this.updatedBy = updatedBy;
     }
 
     public Long getId() {
@@ -84,5 +90,13 @@ public class Warehouse {
 
     public OffsetDateTime getUpdatedAt() {
         return updatedAt;
+    }
+
+    public Long getCreatedBy() {
+        return createdBy;
+    }
+
+    public Long getUpdatedBy() {
+        return updatedBy;
     }
 }
