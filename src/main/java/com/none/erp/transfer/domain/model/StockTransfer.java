@@ -7,6 +7,7 @@ public class StockTransfer {
 
     private final Long id;
     private final Long storeId;
+    private final Long toStoreId;
     private final Long fromWarehouseId;
     private final Long toWarehouseId;
     private final String transferNo;
@@ -21,6 +22,7 @@ public class StockTransfer {
     public StockTransfer(
             Long id,
             Long storeId,
+            Long toStoreId,
             Long fromWarehouseId,
             Long toWarehouseId,
             String transferNo,
@@ -34,6 +36,7 @@ public class StockTransfer {
     ) {
         this.id = id;
         this.storeId = storeId;
+        this.toStoreId = toStoreId;
         this.fromWarehouseId = fromWarehouseId;
         this.toWarehouseId = toWarehouseId;
         this.transferNo = transferNo;
@@ -48,6 +51,7 @@ public class StockTransfer {
 
     public Long getId() { return id; }
     public Long getStoreId() { return storeId; }
+    public Long getToStoreId() { return toStoreId; }
     public Long getFromWarehouseId() { return fromWarehouseId; }
     public Long getToWarehouseId() { return toWarehouseId; }
     public String getTransferNo() { return transferNo; }

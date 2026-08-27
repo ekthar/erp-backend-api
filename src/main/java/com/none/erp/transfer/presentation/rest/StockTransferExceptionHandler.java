@@ -35,6 +35,8 @@ public class StockTransferExceptionHandler {
     @ExceptionHandler({
             StockTransferExceptions.DifferentStores.class,
             StockTransferExceptions.SameWarehouse.class,
+            StockTransferExceptions.DestinationStoreMismatch.class,
+            StockTransferExceptions.BranchTransferSameStore.class,
             StockTransferExceptions.AlreadyExists.class,
             StockTransferExceptions.InvalidState.class,
             StockTransferExceptions.VersionConflict.class,

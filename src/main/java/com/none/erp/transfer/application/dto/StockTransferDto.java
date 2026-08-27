@@ -31,6 +31,11 @@ public final class StockTransferDto {
     public record CreateRequest(
             @NotNull @Exists(table = "warehouses", organizationScoped = false) Long fromWarehouseId,
             @NotNull @Exists(table = "warehouses", organizationScoped = false) Long toWarehouseId,
+            /** Destination branch (store) for cross-branch transfers. When null, the
+                legacy intra-branch behavior applies: both warehouses must belong to
+                the same store. When present, toWarehouseId must belong to this store
+                and it must differ from the source store. */
+            @Exists(table = "stores") Long toStoreId,
             @NotBlank @Size(max = 50)
             @Pattern(regexp = "(?i)^[A-Z0-9_-]+$", message = "Transfer number must be alphanumeric")
             String transferNo,
@@ -61,6 +66,7 @@ public final class StockTransferDto {
     public record Response(
             Long id,
             Long storeId,
+            Long toStoreId,
             Long fromWarehouseId,
             Long toWarehouseId,
             String transferNo,
