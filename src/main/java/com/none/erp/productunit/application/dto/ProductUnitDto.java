@@ -11,9 +11,7 @@ import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 
 public final class ProductUnitDto {
-
-    private ProductUnitDto() {
-    }
+    private ProductUnitDto() { }
 
     public record CreateProductUnitRequest(
             @NotNull @Positive @Exists(table = "products") Long productId,
@@ -21,19 +19,18 @@ public final class ProductUnitDto {
             @NotNull @DecimalMin("0.000001") @Digits(integer = 12, fraction = 6) BigDecimal conversionFactor,
             Boolean base,
             Boolean barcodeRequired
-    ) {
-    }
+    ) { }
 
     public record UpdateProductUnitRequest(
             @NotNull @DecimalMin("0.000001") @Digits(integer = 12, fraction = 6) BigDecimal conversionFactor,
             @NotNull Boolean base,
             @NotNull Boolean barcodeRequired,
             @NotNull @PositiveOrZero Long expectedVersion
-    ) {
-    }
+    ) { }
 
     public record ProductUnitResponse(
             Long id,
+            Long organizationId,
             Long productId,
             Long unitId,
             BigDecimal conversionFactor,
@@ -42,6 +39,5 @@ public final class ProductUnitDto {
             Long version,
             OffsetDateTime createdAt,
             OffsetDateTime updatedAt
-    ) {
-    }
+    ) { }
 }

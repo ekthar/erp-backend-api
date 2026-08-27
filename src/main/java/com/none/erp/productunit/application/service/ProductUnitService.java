@@ -59,7 +59,7 @@ public class ProductUnitService {
         if (!unitContract.existsInOrganization(organizationId, request.unitId())) {
             throw new ProductUnitExceptions.UnitNotFound(request.unitId());
         }
-        if (productUnitRepository.existsByProductAndUnit(request.productId(), request.unitId())) {
+        if (productUnitRepository.existsByProductAndUnit(request.productId(), request.unitId(), organizationId)) {
             throw new ProductUnitExceptions.AlreadyExists(request.productId(), request.unitId());
         }
 
@@ -68,7 +68,7 @@ public class ProductUnitService {
 
         if (base) {
             enforceBaseConversionFactor(request.conversionFactor());
-            Optional<ProductUnit> existingBase = productUnitRepository.findBaseByProductId(request.productId());
+            Optional<ProductUnit> existingBase = productUnitRepository.findBaseByProductId(request.productId(), organizationId);
             if (existingBase.isPresent()) {
                 throw new ProductUnitExceptions.BaseUnitConflict(
                         "Product " + request.productId() + " already has a base unit");
@@ -78,6 +78,7 @@ public class ProductUnitService {
         OffsetDateTime now = OffsetDateTime.now();
         ProductUnit productUnit = new ProductUnit(
                 null,
+                organizationId,
                 request.productId(),
                 request.unitId(),
                 request.conversionFactor(),
@@ -120,9 +121,9 @@ public class ProductUnitService {
             throw new ProductUnitExceptions.ProductNotFound(productId);
         }
 
-        long totalElements = productUnitRepository.countByProductId(productId);
+        long totalElements = productUnitRepository.countByProductId(productId, organizationId);
         List<ProductUnitDto.ProductUnitResponse> content = productUnitRepository
-                .findByProductId(productId, size, page * size)
+                .findByProductId(productId, organizationId, size, page * size)
                 .stream()
                 .map(this::mapToResponse)
                 .toList();
@@ -135,7 +136,7 @@ public class ProductUnitService {
             Long id,
             ProductUnitDto.UpdateProductUnitRequest request
     ) {
-        Long organizationId = requiredOrganizationId();
+        Long organizationId = effectiveOrganizationId();
         ProductUnit existing = loadVisible(id, organizationId);
 
         boolean base = Boolean.TRUE.equals(request.base());
@@ -143,7 +144,7 @@ public class ProductUnitService {
 
         if (base) {
             enforceBaseConversionFactor(request.conversionFactor());
-            Optional<ProductUnit> existingBase = productUnitRepository.findBaseByProductId(existing.getProductId());
+            Optional<ProductUnit> existingBase = productUnitRepository.findBaseByProductId(existing.getProductId(), organizationId);
             if (existingBase.isPresent() && !existingBase.get().getId().equals(existing.getId())) {
                 throw new ProductUnitExceptions.BaseUnitConflict(
                         "Product " + existing.getProductId() + " already has a base unit");
@@ -152,6 +153,7 @@ public class ProductUnitService {
 
         ProductUnit changed = new ProductUnit(
                 existing.getId(),
+                existing.getOrganizationId(),
                 existing.getProductId(),
                 existing.getUnitId(),
                 request.conversionFactor(),
@@ -164,11 +166,11 @@ public class ProductUnitService {
                 currentUserId()
         );
 
-        ProductUnit saved = productUnitRepository.update(changed, request.expectedVersion())
+        ProductUnit saved = productUnitRepository.update(changed, organizationId, request.expectedVersion())
                 .orElseThrow(() -> new ProductUnitExceptions.VersionConflict(id));
 
         auditLogWriter.write(
-                organizationId,
+                auditOrganizationId(existing, organizationId),
                 currentUserId(),
                 ENTITY_TYPE,
                 saved.getId(),
@@ -181,7 +183,7 @@ public class ProductUnitService {
     }
 
     private ProductUnit loadVisible(Long id, Long organizationId) {
-        ProductUnit productUnit = productUnitRepository.findByIdRaw(id)
+        ProductUnit productUnit = productUnitRepository.findByIdRaw(id, organizationId)
                 .orElseThrow(() -> new ProductUnitExceptions.NotFound(id));
 
         if (!productContract.existsInOrganization(organizationId, productUnit.getProductId())) {
@@ -205,6 +207,10 @@ public class ProductUnitService {
 
     private Long effectiveOrganizationId() {
         return CurrentUserContext.getEffectiveOrganizationId();
+    }
+
+    private Long auditOrganizationId(ProductUnit existing, Long effectiveOrganizationId) {
+        return effectiveOrganizationId != null ? effectiveOrganizationId : existing.getOrganizationId();
     }
 
     private Long currentUserId() {
@@ -231,6 +237,7 @@ public class ProductUnitService {
     private ProductUnitDto.ProductUnitResponse mapToResponse(ProductUnit productUnit) {
         return new ProductUnitDto.ProductUnitResponse(
                 productUnit.getId(),
+                productUnit.getOrganizationId(),
                 productUnit.getProductId(),
                 productUnit.getUnitId(),
                 productUnit.getConversionFactor(),

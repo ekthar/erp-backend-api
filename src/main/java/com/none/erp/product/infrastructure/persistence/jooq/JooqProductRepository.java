@@ -189,7 +189,7 @@ public class JooqProductRepository implements ProductRepository {
                 .set(field("updated_at"), product.getUpdatedAt())
                 .set(field("updated_by"), product.getUpdatedBy())
                 .where(field("id", Long.class).eq(product.getId()))
-                .and(field("organization_id", Long.class).eq(product.getOrganizationId()))
+                .and(JooqConditions.organizationScope(field("organization_id", Long.class), product.getOrganizationId()))
                 .and(field("version", Long.class).eq(expectedVersion))
                 .execute();
 

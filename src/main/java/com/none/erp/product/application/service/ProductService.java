@@ -147,7 +147,7 @@ public class ProductService {
 
     @Transactional
     public ProductResponse updateProduct(Long id, UpdateProductRequest request) {
-        Long organizationId = requiredOrganizationId();
+        Long organizationId = effectiveOrganizationId();
         Product existing = findProduct(id, organizationId);
 
         validateClassifications(request.categoryId(), request.brandId(), organizationId);
@@ -175,7 +175,7 @@ public class ProductService {
                 .orElseThrow(() -> new ProductVersionConflictException(id));
 
         auditLogWriter.write(
-                organizationId,
+                auditOrganizationId(existing, organizationId),
                 currentUserId(),
                 "PRODUCT",
                 saved.getId(),
@@ -188,7 +188,7 @@ public class ProductService {
 
     @Transactional
     public ProductResponse changeStatus(Long id, boolean active, Long expectedVersion) {
-        Long organizationId = requiredOrganizationId();
+        Long organizationId = effectiveOrganizationId();
         Product existing = findProduct(id, organizationId);
 
         Product updated = new Product(
@@ -215,7 +215,7 @@ public class ProductService {
                 .orElseThrow(() -> new ProductVersionConflictException(id));
 
         auditLogWriter.write(
-                organizationId,
+                auditOrganizationId(existing, organizationId),
                 currentUserId(),
                 "PRODUCT",
                 saved.getId(),
@@ -255,6 +255,10 @@ public class ProductService {
 
     private Long effectiveOrganizationId() {
         return CurrentUserContext.getEffectiveOrganizationId();
+    }
+
+    private Long auditOrganizationId(Product existing, Long effectiveOrganizationId) {
+        return effectiveOrganizationId != null ? effectiveOrganizationId : existing.getOrganizationId();
     }
 
     private Long currentUserId() {

@@ -1,6 +1,7 @@
 package com.none.erp.product.infrastructure.persistence.jooq;
 
 import com.none.erp.product.contract.ProductContract;
+import com.none.erp.shared.infrastructure.persistence.JooqConditions;
 import org.jooq.DSLContext;
 import org.springframework.stereotype.Repository;
 
@@ -22,7 +23,7 @@ public class JooqProductContract implements ProductContract {
         return dsl.fetchExists(selectOne()
                 .from(table("products"))
                 .where(field("id", Long.class).eq(productId))
-                .and(field("organization_id", Long.class).eq(organizationId)));
+                .and(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId)));
     }
 
     @Override
@@ -33,6 +34,7 @@ public class JooqProductContract implements ProductContract {
                 .on(field("pu.product_id", Long.class).eq(field("p.id", Long.class)))
                 .where(field("pu.id", Long.class).eq(productUnitId))
                 .and(field("pu.product_id", Long.class).eq(productId))
-                .and(field("p.organization_id", Long.class).eq(organizationId)));
+                .and(JooqConditions.organizationScope(field("pu.organization_id", Long.class), organizationId))
+                .and(JooqConditions.organizationScope(field("p.organization_id", Long.class), organizationId)));
     }
 }

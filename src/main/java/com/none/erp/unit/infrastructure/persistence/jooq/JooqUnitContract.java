@@ -1,6 +1,7 @@
 package com.none.erp.unit.infrastructure.persistence.jooq;
 
 import com.none.erp.unit.contract.UnitContract;
+import com.none.erp.shared.infrastructure.persistence.JooqConditions;
 import org.jooq.DSLContext;
 import org.springframework.stereotype.Repository;
 
@@ -22,6 +23,6 @@ public class JooqUnitContract implements UnitContract {
         return dsl.fetchExists(selectOne()
                 .from(table("units"))
                 .where(field("id", Long.class).eq(unitId))
-                .and(field("organization_id", Long.class).eq(organizationId)));
+                .and(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId)));
     }
 }

@@ -54,6 +54,7 @@ public class VariantService {
         OffsetDateTime now = OffsetDateTime.now();
         Variant variant = new Variant(
                 null,
+                organizationId,
                 request.productId(),
                 variantCode,
                 normalizeRequired(request.name()),
@@ -112,7 +113,7 @@ public class VariantService {
             Long id,
             VariantDto.UpdateVariantRequest request
     ) {
-        Long organizationId = requiredOrganizationId();
+        Long organizationId = effectiveOrganizationId();
         Variant existing = variantRepository.findById(id, organizationId)
                 .orElseThrow(() -> new VariantExceptions.NotFound(id));
 
@@ -122,6 +123,7 @@ public class VariantService {
 
         Variant changed = new Variant(
                 existing.getId(),
+                existing.getOrganizationId(),
                 existing.getProductId(),
                 existing.getVariantCode(),
                 normalizeRequired(request.name()),
@@ -143,7 +145,7 @@ public class VariantService {
                 .orElseThrow(() -> new VariantExceptions.VersionConflict(id));
 
         auditLogWriter.write(
-                organizationId,
+                auditOrganizationId(existing, organizationId),
                 currentUserId(),
                 "PRODUCT_VARIANT",
                 saved.getId(),
@@ -162,6 +164,10 @@ public class VariantService {
 
     private Long effectiveOrganizationId() {
         return CurrentUserContext.getEffectiveOrganizationId();
+    }
+
+        private Long auditOrganizationId(Variant existing, Long effectiveOrganizationId) {
+        return effectiveOrganizationId != null ? effectiveOrganizationId : existing.getOrganizationId();
     }
 
     private Long currentUserId() {
@@ -200,6 +206,7 @@ public class VariantService {
     private VariantDto.VariantResponse mapToResponse(Variant variant) {
         return new VariantDto.VariantResponse(
                 variant.getId(),
+                variant.getOrganizationId(),
                 variant.getProductId(),
                 variant.getVariantCode(),
                 variant.getName(),
