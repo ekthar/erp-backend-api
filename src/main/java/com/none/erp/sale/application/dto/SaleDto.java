@@ -1,5 +1,6 @@
 package com.none.erp.sale.application.dto;
 
+import com.none.erp.shared.infrastructure.validation.Exists;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
@@ -19,11 +20,11 @@ public final class SaleDto {
     private SaleDto() {}
 
     public record CreateSaleRequest(
-            @NotNull Long storeId,
-            @NotNull Long registerId,
-            @NotNull Long registerSessionId,
-            Long customerId,
-            Long employeeId,
+            @NotNull @Exists(table = "stores") Long storeId,
+            @NotNull @Exists(table = "registers") Long registerId,
+            @NotNull @Exists(table = "register_sessions", organizationScoped = false) Long registerSessionId,
+            @Exists(table = "customers", organizationScoped = false) Long customerId,
+            @Exists(table = "employees") Long employeeId,
             @NotBlank @Size(max = 30) String saleType,
             @NotBlank @Size(max = 3) String currency,
             @NotBlank @Size(max = 100) String idempotencyKey,
@@ -42,10 +43,10 @@ public final class SaleDto {
 
     public record CreateSaleLineRequest(
             @NotNull @PositiveOrZero Integer lineNo,
-            @NotNull Long productId,
-            Long productVariantId,
-            Long productBatchId,
-            @NotNull Long productUnitId,
+            @NotNull @Exists(table = "products") Long productId,
+            @Exists(table = "product_variants", organizationScoped = false) Long productVariantId,
+            @Exists(table = "product_batches", organizationScoped = false) Long productBatchId,
+            @NotNull @Exists(table = "product_units", organizationScoped = false) Long productUnitId,
             @Size(max = 100) String barcode,
             @NotNull @DecimalMin(value = "0.000001") @Digits(integer = 12, fraction = 6) BigDecimal quantity,
             @NotNull @DecimalMin(value = "0.0") @Digits(integer = 12, fraction = 6) BigDecimal freeQuantity,
@@ -68,7 +69,7 @@ public final class SaleDto {
     ) {}
 
     public record PaymentAllocationRequest(
-            @NotNull Long paymentMethodId,
+            @NotNull @Exists(table = "payment_methods") Long paymentMethodId,
             @NotNull @DecimalMin(value = "0.01") @Digits(integer = 16, fraction = 2) BigDecimal amount,
             @Size(max = 100) String referenceNo,
             @Size(max = 100) String authorizationCode,
@@ -80,7 +81,7 @@ public final class SaleDto {
     public record CreateReturnRequest(
             @NotBlank @Size(max = 100) String idempotencyKey,
             @NotBlank @Size(max = 200) String reason,
-            @NotNull Long refundPaymentMethodId,
+            @NotNull @Exists(table = "payment_methods") Long refundPaymentMethodId,
             @NotEmpty @Valid List<ReturnLineRequest> lines
     ) {}
 

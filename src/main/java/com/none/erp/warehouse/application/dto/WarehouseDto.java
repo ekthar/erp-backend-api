@@ -1,5 +1,6 @@
 package com.none.erp.warehouse.application.dto;
 
+import com.none.erp.shared.infrastructure.validation.Exists;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -13,7 +14,7 @@ public final class WarehouseDto {
     }
 
     public record CreateWarehouseRequest(
-            @NotNull Long storeId,
+            @NotNull @Exists(table = "stores") Long storeId,
             @NotBlank
             @Size(max = 40)
             @Pattern(regexp = "^[A-Z0-9_-]+$", message = "Code must be uppercase alphanumeric")

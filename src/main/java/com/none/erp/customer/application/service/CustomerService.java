@@ -41,18 +41,18 @@ public class CustomerService {
         OffsetDateTime now = OffsetDateTime.now();
         Customer customer = new Customer(null, organizationId, code, text(request.legalName()), text(request.displayName()),
                 nullable(request.taxNumber()), nullable(request.phone()), nullable(request.email()), request.customerGroupId(),
-                money(request.creditLimit()), request.creditDays(), true, 0L, now, now, List.of());
+                money(request.creditLimit()), request.creditDays(), true, 0L, now, now, currentUserId(), currentUserId(), List.of());
         Customer saved = repository.create(customer);
         auditLogWriter.write(organizationId, currentUserId(), "CUSTOMER", saved.getId(), "CREATE", null, audit(saved));
         return response(saved);
     }
 
     @Transactional(readOnly = true)
-    public CustomerDto.CustomerResponse get(Long id) { return response(repository.findById(requiredOrganizationId(), id).orElseThrow(() -> new CustomerExceptions.NotFound("Customer", id))); }
+    public CustomerDto.CustomerResponse get(Long id) { return response(repository.findById(effectiveOrganizationId(), id).orElseThrow(() -> new CustomerExceptions.NotFound("Customer", id))); }
 
     @Transactional(readOnly = true)
     public PageResponse<CustomerDto.CustomerResponse> list(String search, Boolean active, int page, int size) {
-        validatePage(page, size); Long organizationId = requiredOrganizationId();
+        validatePage(page, size); Long organizationId = effectiveOrganizationId();
         List<CustomerDto.CustomerResponse> content = repository.findAll(organizationId, search, active, size, page * size).stream().map(this::response).toList();
         return PageResponse.of(content, page, size, repository.count(organizationId, search, active));
     }
@@ -63,7 +63,7 @@ public class CustomerService {
         validateGroup(organizationId, request.customerGroupId());
         Customer changed = new Customer(id, organizationId, existing.getCode(), text(request.legalName()), text(request.displayName()),
                 nullable(request.taxNumber()), nullable(request.phone()), nullable(request.email()), request.customerGroupId(),
-                money(request.creditLimit()), request.creditDays(), request.active(), existing.getVersion(), existing.getCreatedAt(), OffsetDateTime.now(), existing.getAddresses());
+                money(request.creditLimit()), request.creditDays(), request.active(), existing.getVersion(), existing.getCreatedAt(), OffsetDateTime.now(), existing.getCreatedBy(), currentUserId(), existing.getAddresses());
         Customer saved = repository.update(changed, request.expectedVersion()).orElseThrow(() -> new CustomerExceptions.VersionConflict(id));
         auditLogWriter.write(organizationId, currentUserId(), "CUSTOMER", id, "UPDATE", audit(existing), audit(saved));
         return response(saved);
@@ -82,17 +82,17 @@ public class CustomerService {
         Long organizationId = requiredOrganizationId(); String name = text(request.name());
         if (repository.groupNameExists(organizationId, name, null)) throw new CustomerExceptions.AlreadyExists("Customer group already exists: " + name);
         OffsetDateTime now = OffsetDateTime.now();
-        CustomerGroup saved = repository.createGroup(new CustomerGroup(null, organizationId, name, request.priceListId(), percent(request.discountPercent()), 0L, now, now));
+        CustomerGroup saved = repository.createGroup(new CustomerGroup(null, organizationId, name, request.priceListId(), percent(request.discountPercent()), 0L, now, now, currentUserId(), currentUserId()));
         auditLogWriter.write(organizationId, currentUserId(), "CUSTOMER_GROUP", saved.id(), "CREATE", null, audit(saved));
         return groupResponse(saved);
     }
 
     @Transactional(readOnly = true)
-    public CustomerDto.GroupResponse getGroup(Long id) { return groupResponse(repository.findGroup(requiredOrganizationId(), id).orElseThrow(() -> new CustomerExceptions.NotFound("Customer group", id))); }
+    public CustomerDto.GroupResponse getGroup(Long id) { return groupResponse(repository.findGroup(effectiveOrganizationId(), id).orElseThrow(() -> new CustomerExceptions.NotFound("Customer group", id))); }
 
     @Transactional(readOnly = true)
     public PageResponse<CustomerDto.GroupResponse> listGroups(int page, int size) {
-        validatePage(page, size); Long organizationId = requiredOrganizationId();
+        validatePage(page, size); Long organizationId = effectiveOrganizationId();
         return PageResponse.of(repository.findGroups(organizationId, size, page * size).stream().map(this::groupResponse).toList(), page, size, repository.countGroups(organizationId));
     }
 
@@ -101,7 +101,7 @@ public class CustomerService {
         Long organizationId = requiredOrganizationId(); CustomerGroup existing = repository.findGroup(organizationId, id).orElseThrow(() -> new CustomerExceptions.NotFound("Customer group", id));
         String name = text(request.name());
         if (repository.groupNameExists(organizationId, name, id)) throw new CustomerExceptions.AlreadyExists("Customer group already exists: " + name);
-        CustomerGroup changed = new CustomerGroup(id, organizationId, name, request.priceListId(), percent(request.discountPercent()), existing.version(), existing.createdAt(), OffsetDateTime.now());
+        CustomerGroup changed = new CustomerGroup(id, organizationId, name, request.priceListId(), percent(request.discountPercent()), existing.version(), existing.createdAt(), OffsetDateTime.now(), existing.createdBy(), currentUserId());
         CustomerGroup saved = repository.updateGroup(changed, request.expectedVersion()).orElseThrow(() -> new CustomerExceptions.VersionConflict(id));
         auditLogWriter.write(organizationId, currentUserId(), "CUSTOMER_GROUP", id, "UPDATE", audit(existing), audit(saved));
         return groupResponse(saved);
@@ -139,6 +139,7 @@ public class CustomerService {
     private Customer load(Long id) { return repository.findById(requiredOrganizationId(), id).orElseThrow(() -> new CustomerExceptions.NotFound("Customer", id)); }
     private void validateGroup(Long organizationId, Long groupId) { if (groupId != null && !repository.groupExists(organizationId, groupId)) throw new CustomerExceptions.NotFound("Customer group", groupId); }
     private Long requiredOrganizationId() { return CurrentUserContext.getCurrentOrganizationId().orElseThrow(MissingOrganizationContextException::new); }
+    private Long effectiveOrganizationId() { return CurrentUserContext.getEffectiveOrganizationId(); }
     private Long currentUserId() { return CurrentUserContext.getCurrentUserId().orElse(null); }
     private String text(String value) { return value.trim(); }
     private String nullable(String value) { return value == null || value.isBlank() ? null : value.trim(); }

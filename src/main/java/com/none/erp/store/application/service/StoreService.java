@@ -41,7 +41,9 @@ public class StoreService {
                 request.addressId(),
                 true,
                 now,
-                now
+                now,
+                CurrentUserContext.getCurrentUserId().orElse(null),
+                CurrentUserContext.getCurrentUserId().orElse(null)
         );
 
         Store saved = storeRepository.save(store);
@@ -89,7 +91,9 @@ public class StoreService {
                 request.addressId(),
                 activeStatus,
                 existing.getCreatedAt(),
-                OffsetDateTime.now()
+                OffsetDateTime.now(),
+                existing.getCreatedBy(),
+                CurrentUserContext.getCurrentUserId().orElse(null)
         );
 
         Store saved = storeRepository.save(updated);
@@ -112,7 +116,9 @@ public class StoreService {
                 existing.getAddressId(),
                 false,
                 existing.getCreatedAt(),
-                OffsetDateTime.now()
+                OffsetDateTime.now(),
+                existing.getCreatedBy(),
+                CurrentUserContext.getCurrentUserId().orElse(null)
         );
 
         storeRepository.save(updated);

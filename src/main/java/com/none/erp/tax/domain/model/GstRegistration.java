@@ -8,6 +8,8 @@ public record GstRegistration(
         String stateCode,
         String legalName,
         boolean active,
-        Long version
+        Long version,
+        Long createdBy,
+        Long updatedBy
 ) {
 }

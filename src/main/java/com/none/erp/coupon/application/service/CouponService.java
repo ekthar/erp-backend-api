@@ -96,7 +96,7 @@ public class CouponService {
     @Transactional(readOnly = true)
     public PageResponse<CouponDto.CouponResponse> list(String status, int page, int size) {
         validatePage(page, size);
-        Long organizationId = requiredOrganizationId();
+        Long organizationId = effectiveOrganizationId();
         String normalizedStatus = status == null || status.isBlank() ? null : normalize(status);
         return PageResponse.of(
                 repository.findAll(organizationId, normalizedStatus, size, page * size).stream()
@@ -141,7 +141,7 @@ public class CouponService {
 
     @Transactional(readOnly = true)
     public CouponDto.ValidationResponse validate(CouponDto.ValidateCouponRequest request) {
-        Coupon coupon = repository.findByCode(requiredOrganizationId(), normalize(request.code())).orElse(null);
+        Coupon coupon = repository.findByCode(effectiveOrganizationId(), normalize(request.code())).orElse(null);
         if (coupon == null) {
             return new CouponDto.ValidationResponse(false, "Coupon was not found", null);
         }
@@ -226,7 +226,7 @@ public class CouponService {
     }
 
     private Coupon load(Long id) {
-        return repository.findById(requiredOrganizationId(), id)
+        return repository.findById(effectiveOrganizationId(), id)
                 .orElseThrow(() -> new CouponExceptions.NotFound(id));
     }
 
@@ -238,6 +238,10 @@ public class CouponService {
     private Long requiredOrganizationId() {
         return CurrentUserContext.getCurrentOrganizationId()
                 .orElseThrow(MissingOrganizationContextException::new);
+    }
+
+    private Long effectiveOrganizationId() {
+        return CurrentUserContext.getEffectiveOrganizationId();
     }
 
     private Long currentUserId() {

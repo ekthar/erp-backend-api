@@ -2,6 +2,7 @@ package com.none.erp.user.infrastructure.persistence.jooq;
 
 import com.none.erp.user.domain.model.User;
 import com.none.erp.user.domain.repository.UserRepository;
+import com.none.erp.shared.infrastructure.persistence.JooqConditions;
 import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.springframework.stereotype.Repository;
@@ -26,7 +27,7 @@ public class JooqUsersRepository implements UserRepository {
     public Optional<User> findByIdAndOrganizationId(Long id, Long organizationId) {
         return dsl.selectFrom(table("users"))
                 .where(field("id", Long.class).eq(id))
-                .and(field("organization_id", Long.class).eq(organizationId))
+                .and(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId))
                 .fetchOptional()
                 .map(this::mapRecordToUser);
     }
@@ -52,7 +53,7 @@ public class JooqUsersRepository implements UserRepository {
     @Override
     public List<User> findAllByOrganizationId(Long organizationId, int limit, int offset) {
         return dsl.selectFrom(table("users"))
-                .where(field("organization_id", Long.class).eq(organizationId))
+                .where(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId))
                 .orderBy(field("id", Long.class).desc())
                 .limit(limit)
                 .offset(offset)
@@ -64,7 +65,7 @@ public class JooqUsersRepository implements UserRepository {
     public long countByOrganizationId(Long organizationId) {
         Long count = dsl.selectCount()
                 .from(table("users"))
-                .where(field("organization_id", Long.class).eq(organizationId))
+                .where(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId))
                 .fetchOne(0, Long.class);
         return count != null ? count : 0L;
     }

@@ -2,6 +2,7 @@ package com.none.erp.payment.infrastructure.persistence.jooq;
 
 import com.none.erp.payment.domain.model.PaymentMethod;
 import com.none.erp.payment.domain.repository.PaymentMethodRepository;
+import com.none.erp.shared.infrastructure.persistence.JooqConditions;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record;
@@ -41,6 +42,8 @@ public class JooqPaymentMethodRepository implements PaymentMethodRepository {
                 .set(field("is_active"), paymentMethod.getIsActive())
                 .set(field("created_at"), now)
                 .set(field("updated_at"), now)
+                .set(field("created_by"), paymentMethod.getCreatedBy())
+                .set(field("updated_by"), paymentMethod.getUpdatedBy())
                 .returning(field("id"), field("created_at"), field("updated_at"))
                 .fetchOne();
 
@@ -54,7 +57,9 @@ public class JooqPaymentMethodRepository implements PaymentMethodRepository {
                 paymentMethod.getRequiresReference(),
                 paymentMethod.getIsActive(),
                 record.get(field("created_at"), OffsetDateTime.class),
-                record.get(field("updated_at"), OffsetDateTime.class)
+                record.get(field("updated_at"), OffsetDateTime.class),
+                paymentMethod.getCreatedBy(),
+                paymentMethod.getUpdatedBy()
         );
     }
 
@@ -102,6 +107,7 @@ public class JooqPaymentMethodRepository implements PaymentMethodRepository {
                 .set(field("requires_reference"), paymentMethod.getRequiresReference())
                 .set(field("is_active"), paymentMethod.getIsActive())
                 .set(field("updated_at"), OffsetDateTime.now())
+                .set(field("updated_by"), paymentMethod.getUpdatedBy())
                 .where(field("id").eq(id))
                 .execute();
     }
@@ -125,7 +131,7 @@ public class JooqPaymentMethodRepository implements PaymentMethodRepository {
     public long count(Long organizationId) {
         Long count = dsl.selectCount()
                 .from(PAYMENT_METHODS)
-                .where(field("organization_id").eq(organizationId))
+                .where(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId))
                 .fetchOne(0, Long.class);
         return count != null ? count : 0L;
     }
@@ -141,7 +147,9 @@ public class JooqPaymentMethodRepository implements PaymentMethodRepository {
                 record.get(field("requires_reference"), Boolean.class),
                 record.get(field("is_active"), Boolean.class),
                 record.get(field("created_at"), OffsetDateTime.class),
-                record.get(field("updated_at"), OffsetDateTime.class)
+                record.get(field("updated_at"), OffsetDateTime.class),
+                record.get(field("created_by"), Long.class),
+                record.get(field("updated_by"), Long.class)
         );
     }
 }

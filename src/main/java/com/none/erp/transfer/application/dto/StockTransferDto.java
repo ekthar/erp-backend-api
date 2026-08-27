@@ -1,5 +1,6 @@
 package com.none.erp.transfer.application.dto;
 
+import com.none.erp.shared.infrastructure.validation.Exists;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
@@ -19,17 +20,17 @@ public final class StockTransferDto {
     }
 
     public record LineRequest(
-            @NotNull Long productId,
-            Long productBatchId,
-            @NotNull Long productUnitId,
+            @NotNull @Exists(table = "products") Long productId,
+            @Exists(table = "product_batches", organizationScoped = false) Long productBatchId,
+            @NotNull @Exists(table = "product_units", organizationScoped = false) Long productUnitId,
             @NotNull @DecimalMin(value = "0.000001") @Digits(integer = 12, fraction = 6)
             BigDecimal quantity
     ) {
     }
 
     public record CreateRequest(
-            @NotNull Long fromWarehouseId,
-            @NotNull Long toWarehouseId,
+            @NotNull @Exists(table = "warehouses", organizationScoped = false) Long fromWarehouseId,
+            @NotNull @Exists(table = "warehouses", organizationScoped = false) Long toWarehouseId,
             @NotBlank @Size(max = 50)
             @Pattern(regexp = "(?i)^[A-Z0-9_-]+$", message = "Transfer number must be alphanumeric")
             String transferNo,

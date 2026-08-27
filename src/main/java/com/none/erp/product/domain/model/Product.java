@@ -17,6 +17,8 @@ public final class Product {
     private final Long version;
     private final OffsetDateTime createdAt;
     private final OffsetDateTime updatedAt;
+    private final Long createdBy;
+    private final Long updatedBy;
 
     public Product(Long id,
                    Long organizationId,
@@ -30,7 +32,9 @@ public final class Product {
                    Boolean isActive,
                    Long version,
                    OffsetDateTime createdAt,
-                   OffsetDateTime updatedAt) {
+                   OffsetDateTime updatedAt,
+                   Long createdBy,
+                   Long updatedBy) {
         this.id = id;
         this.organizationId = organizationId;
         this.sku = sku;
@@ -44,6 +48,8 @@ public final class Product {
         this.version = version;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
+        this.createdBy = createdBy;
+        this.updatedBy = updatedBy;
     }
 
     public Long getId() { return id; }
@@ -59,4 +65,6 @@ public final class Product {
     public Long getVersion() { return version; }
     public OffsetDateTime getCreatedAt() { return createdAt; }
     public OffsetDateTime getUpdatedAt() { return updatedAt; }
+    public Long getCreatedBy() { return createdBy; }
+    public Long getUpdatedBy() { return updatedBy; }
 }

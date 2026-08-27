@@ -91,7 +91,7 @@ public class PromotionService {
         if (page < 0 || size < 1 || size > 100) {
             throw new IllegalArgumentException("Page must be >= 0 and size must be between 1 and 100");
         }
-        Long organizationId = organizationId();
+        Long organizationId = effectiveOrganizationId();
         return PageResponse.of(
                 repository.findAll(organizationId, size, page * size).stream()
                         .map(this::toResponse)
@@ -280,7 +280,7 @@ public class PromotionService {
     }
 
     private Promotion load(Long id) {
-        return repository.findById(organizationId(), id)
+        return repository.findById(effectiveOrganizationId(), id)
                 .orElseThrow(() -> new PricingExceptions.NotFound("Promotion", id));
     }
 
@@ -342,6 +342,10 @@ public class PromotionService {
     private Long organizationId() {
         return CurrentUserContext.getCurrentOrganizationId()
                 .orElseThrow(MissingOrganizationContextException::new);
+    }
+
+    private Long effectiveOrganizationId() {
+        return CurrentUserContext.getEffectiveOrganizationId();
     }
 
     private Long currentUserId() {

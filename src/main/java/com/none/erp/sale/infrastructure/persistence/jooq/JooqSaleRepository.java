@@ -3,6 +3,7 @@ package com.none.erp.sale.infrastructure.persistence.jooq;
 import com.none.erp.sale.domain.model.Sale;
 import com.none.erp.sale.domain.model.SaleLine;
 import com.none.erp.sale.domain.repository.SaleRepository;
+import com.none.erp.shared.infrastructure.persistence.JooqConditions;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record;
@@ -98,7 +99,7 @@ public class JooqSaleRepository implements SaleRepository {
     public Optional<Sale> findById(Long id, Long organizationId) {
         return dsl.selectFrom(SALES)
                 .where(field("id", Long.class).eq(id))
-                .and(field("organization_id", Long.class).eq(organizationId))
+                .and(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId))
                 .fetchOptional(this::mapSale);
     }
 
@@ -166,7 +167,7 @@ public class JooqSaleRepository implements SaleRepository {
 
     private Condition buildCondition(Long organizationId, String status, Long storeId, Long registerId,
                                      Long employeeId, LocalDate businessDate, String search) {
-        Condition condition = noCondition().and(field("organization_id", Long.class).eq(organizationId));
+        Condition condition = noCondition().and(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId));
         if (status != null && !status.isBlank()) {
             condition = condition.and(field("status", String.class).eq(status));
         }

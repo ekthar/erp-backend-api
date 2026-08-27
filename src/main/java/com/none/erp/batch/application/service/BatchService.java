@@ -86,7 +86,7 @@ public class BatchService {
 
     @Transactional(readOnly = true)
     public BatchDto.BatchResponse get(Long id) {
-        Long organizationId = requiredOrganizationId();
+        Long organizationId = effectiveOrganizationId();
         return batchRepository.findById(id, organizationId)
                 .map(this::mapToResponse)
                 .orElseThrow(() -> new BatchExceptions.NotFound(id));
@@ -136,7 +136,7 @@ public class BatchService {
             int size
     ) {
         validatePage(page, size);
-        Long organizationId = requiredOrganizationId();
+        Long organizationId = effectiveOrganizationId();
 
         if (!batchRepository.productExists(productId, organizationId)) {
             throw new BatchExceptions.ProductNotFound(productId);
@@ -155,6 +155,10 @@ public class BatchService {
     private Long requiredOrganizationId() {
         return CurrentUserContext.getCurrentOrganizationId()
                 .orElseThrow(MissingOrganizationContextException::new);
+    }
+
+    private Long effectiveOrganizationId() {
+        return CurrentUserContext.getEffectiveOrganizationId();
     }
 
     private Long currentUserId() {

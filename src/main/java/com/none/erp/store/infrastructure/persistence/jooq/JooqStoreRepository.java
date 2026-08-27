@@ -112,6 +112,8 @@ public class JooqStoreRepository implements StoreRepository {
                     .set(field("is_active"), store.isActive())
                     .set(field("created_at"), store.getCreatedAt())
                     .set(field("updated_at"), store.getUpdatedAt())
+                    .set(field("created_by"), store.getCreatedBy())
+                    .set(field("updated_by"), store.getUpdatedBy())
                     .returning(field("id", Long.class))
                     .fetchOne()
                     .get("id", Long.class);
@@ -127,7 +129,9 @@ public class JooqStoreRepository implements StoreRepository {
                     store.getAddressId(),
                     store.isActive(),
                     store.getCreatedAt(),
-                    store.getUpdatedAt()
+                    store.getUpdatedAt(),
+                    store.getCreatedBy(),
+                    store.getUpdatedBy()
             );
         } else {
             dsl.update(table("stores"))
@@ -138,6 +142,7 @@ public class JooqStoreRepository implements StoreRepository {
                     .set(field("address_id"), store.getAddressId())
                     .set(field("is_active"), store.isActive())
                     .set(field("updated_at"), store.getUpdatedAt())
+                    .set(field("updated_by"), store.getUpdatedBy())
                     .where(field("id", Long.class).eq(store.getId()))
                     .and(field("organization_id", Long.class).eq(store.getOrganizationId()))
                     .execute();
@@ -157,7 +162,9 @@ public class JooqStoreRepository implements StoreRepository {
                 r.get("address_id", Long.class),
                 r.get("is_active", Boolean.class),
                 r.get("created_at", OffsetDateTime.class),
-                r.get("updated_at", OffsetDateTime.class)
+                r.get("updated_at", OffsetDateTime.class),
+                r.get("created_by", Long.class),
+                r.get("updated_by", Long.class)
         );
     }
 

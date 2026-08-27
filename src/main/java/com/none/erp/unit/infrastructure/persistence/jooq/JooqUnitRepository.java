@@ -3,6 +3,7 @@ package com.none.erp.unit.infrastructure.persistence.jooq;
 import com.none.erp.unit.domain.exception.UnitAlreadyExistsException;
 import com.none.erp.unit.domain.model.Unit;
 import com.none.erp.unit.domain.repository.UnitRepository;
+import com.none.erp.shared.infrastructure.persistence.JooqConditions;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record;
@@ -30,7 +31,7 @@ public class JooqUnitRepository implements UnitRepository {
     public Optional<Unit> findByIdAndOrganizationId(Long id, Long organizationId) {
         return dsl.selectFrom(table("units"))
                 .where(field("id", Long.class).eq(id))
-                .and(field("organization_id", Long.class).eq(organizationId))
+                .and(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId))
                 .fetchOptional()
                 .map(this::mapRecordToUnit);
     }
@@ -75,6 +76,8 @@ public class JooqUnitRepository implements UnitRepository {
                     .set(field("version"), unit.getVersion())
                     .set(field("created_at"), unit.getCreatedAt())
                     .set(field("updated_at"), unit.getUpdatedAt())
+                    .set(field("created_by"), unit.getCreatedBy())
+                    .set(field("updated_by"), unit.getUpdatedBy())
                     .returning(field("id", Long.class))
                     .fetchOne();
 
@@ -90,7 +93,9 @@ public class JooqUnitRepository implements UnitRepository {
                     unit.getDecimalScale(),
                     unit.getVersion(),
                     unit.getCreatedAt(),
-                    unit.getUpdatedAt()
+                    unit.getUpdatedAt(),
+                    unit.getCreatedBy(),
+                    unit.getUpdatedBy()
             );
         } catch (DataAccessException exception) {
             if (isUniqueViolation(exception)) {
@@ -107,6 +112,7 @@ public class JooqUnitRepository implements UnitRepository {
                 .set(field("decimal_scale"), unit.getDecimalScale())
                 .set(field("version"), field("version", Long.class).add(1L))
                 .set(field("updated_at"), unit.getUpdatedAt())
+                .set(field("updated_by"), unit.getUpdatedBy())
                 .where(field("id", Long.class).eq(unit.getId()))
                 .and(field("organization_id", Long.class).eq(unit.getOrganizationId()))
                 .and(field("version", Long.class).eq(expectedVersion))
@@ -120,7 +126,7 @@ public class JooqUnitRepository implements UnitRepository {
     }
 
     private Condition buildFilter(Long organizationId, String search) {
-        Condition condition = field("organization_id", Long.class).eq(organizationId);
+        Condition condition = JooqConditions.organizationScope(field("organization_id", Long.class), organizationId);
 
         if (search != null && !search.isBlank()) {
             String pattern = "%" + search.trim().toLowerCase() + "%";
@@ -155,7 +161,9 @@ public class JooqUnitRepository implements UnitRepository {
                 record.get("decimal_scale", Integer.class),
                 record.get("version", Long.class),
                 record.get("created_at", OffsetDateTime.class),
-                record.get("updated_at", OffsetDateTime.class)
+                record.get("updated_at", OffsetDateTime.class),
+                record.get("created_by", Long.class),
+                record.get("updated_by", Long.class)
         );
     }
 }

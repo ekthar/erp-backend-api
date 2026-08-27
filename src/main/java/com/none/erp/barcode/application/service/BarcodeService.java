@@ -48,7 +48,7 @@ public class BarcodeService {
 
     @Transactional(readOnly = true)
     public List<BarcodeDto.BarcodeResponse> getProductBarcodes(Long productId) {
-        Long organizationId = requiredOrganizationId();
+        Long organizationId = effectiveOrganizationId();
         requireProduct(productId, organizationId);
 
         return barcodeRepository.findByProductId(productId, organizationId)
@@ -103,7 +103,7 @@ public class BarcodeService {
 
     @Transactional(readOnly = true)
     public BarcodeDto.BarcodeLookupResponse lookup(String barcode) {
-        Long organizationId = requiredOrganizationId();
+        Long organizationId = effectiveOrganizationId();
         String normalizedBarcode = normalizeRequired(barcode);
 
         Barcode found = barcodeRepository
@@ -191,6 +191,10 @@ public class BarcodeService {
     private Long requiredOrganizationId() {
         return CurrentUserContext.getCurrentOrganizationId()
                 .orElseThrow(MissingOrganizationContextException::new);
+    }
+
+    private Long effectiveOrganizationId() {
+        return CurrentUserContext.getEffectiveOrganizationId();
     }
 
     private String normalizeRequired(String value) {

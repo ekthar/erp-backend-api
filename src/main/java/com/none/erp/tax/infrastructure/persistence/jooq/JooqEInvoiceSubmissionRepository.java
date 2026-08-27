@@ -2,6 +2,7 @@ package com.none.erp.tax.infrastructure.persistence.jooq;
 
 import com.none.erp.tax.domain.model.EInvoiceSubmission;
 import com.none.erp.tax.domain.repository.EInvoiceSubmissionRepository;
+import com.none.erp.shared.infrastructure.persistence.JooqConditions;
 import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.springframework.stereotype.Repository;
@@ -34,7 +35,7 @@ public class JooqEInvoiceSubmissionRepository implements EInvoiceSubmissionRepos
     public Optional<EInvoiceSubmission> findByTaxDocumentId(Long organizationId, Long taxDocumentId) {
         return dsl.select()
                 .from(table("e_invoice_submissions"))
-                .where(field("organization_id", Long.class).eq(organizationId))
+                .where(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId))
                 .and(field("tax_document_id", Long.class).eq(taxDocumentId))
                 .fetchOptional(this::map);
     }

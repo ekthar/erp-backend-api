@@ -1,8 +1,8 @@
 package com.none.erp.purchasing.application.dto;
-import jakarta.validation.Valid; import jakarta.validation.constraints.*; import java.math.BigDecimal; import java.time.LocalDate; import java.util.List;
+import com.none.erp.shared.infrastructure.validation.Exists; import jakarta.validation.Valid; import jakarta.validation.constraints.*; import java.math.BigDecimal; import java.time.LocalDate; import java.util.List;
 public final class PurchasingDto { private PurchasingDto() {}
- public record CreateOrderRequest(@NotNull Long storeId,@NotNull Long supplierId,@NotNull Long warehouseId,@NotNull LocalDate orderDate,LocalDate expectedDate,@NotEmpty @Valid List<OrderLine> lines) {}
- public record OrderLine(@NotNull Long productId,@NotNull Long productUnitId,@NotNull @DecimalMin("0.000001") BigDecimal quantity,@NotNull @DecimalMin("0.00") BigDecimal unitCost) {}
+ public record CreateOrderRequest(@NotNull @Exists(table = "stores") Long storeId,@NotNull @Exists(table = "parties") Long supplierId,@NotNull @Exists(table = "warehouses", organizationScoped = false) Long warehouseId,@NotNull LocalDate orderDate,LocalDate expectedDate,@NotEmpty @Valid List<OrderLine> lines) {}
+ public record OrderLine(@NotNull @Exists(table = "products") Long productId,@NotNull @Exists(table = "product_units", organizationScoped = false) Long productUnitId,@NotNull @DecimalMin("0.000001") BigDecimal quantity,@NotNull @DecimalMin("0.00") BigDecimal unitCost) {}
  public record OrderResponse(Long id,Long storeId,Long supplierId,Long warehouseId,String orderNo,String status,Long version,List<OrderLineResponse> lines) {}
  public record OrderLineResponse(Long id,Long productId,Long productUnitId,BigDecimal orderedQty,BigDecimal receivedQty,BigDecimal unitCost) {}
  public record ReceiveRequest(@NotNull Long warehouseId,@NotEmpty @Valid List<ReceiptLine> lines,boolean overReceiptApproved,@Size(max = 500) String overReceiptReason,@DecimalMin("0.00") BigDecimal landedCostTotal,String landedCostTaxTreatment) { public ReceiveRequest(Long warehouseId,List<ReceiptLine> lines){ this(warehouseId,lines,false,null,BigDecimal.ZERO,"INVENTORY_COST"); } }

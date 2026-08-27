@@ -3,6 +3,7 @@ package com.none.erp.loyalty.infrastructure.persistence.jooq;
 import com.none.erp.loyalty.domain.model.LoyaltyAccount;
 import com.none.erp.loyalty.domain.model.LoyaltyTransaction;
 import com.none.erp.loyalty.domain.repository.LoyaltyRepository;
+import com.none.erp.shared.infrastructure.persistence.JooqConditions;
 import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.jooq.Table;
@@ -32,7 +33,7 @@ public class JooqLoyaltyRepository implements LoyaltyRepository {
         return dsl.fetchExists(dsl.selectOne().from(PARTIES).join(CUSTOMERS)
                 .on(field("parties.id", Long.class).eq(field("customers.party_id", Long.class)))
                 .where(field("parties.id", Long.class).eq(customerId))
-                .and(field("parties.organization_id", Long.class).eq(organizationId))
+                .and(JooqConditions.organizationScope(field("parties.organization_id", Long.class), organizationId))
                 .and(field("parties.party_type", String.class).eq("CUSTOMER")));
     }
 
@@ -42,7 +43,7 @@ public class JooqLoyaltyRepository implements LoyaltyRepository {
                 .on(field("loyalty_accounts.customer_id", Long.class).eq(field("customers.party_id", Long.class)))
                 .join(PARTIES).on(field("customers.party_id", Long.class).eq(field("parties.id", Long.class)))
                 .where(field("loyalty_accounts.customer_id", Long.class).eq(customerId))
-                .and(field("parties.organization_id", Long.class).eq(organizationId))
+                .and(JooqConditions.organizationScope(field("parties.organization_id", Long.class), organizationId))
                 .fetchOptional(this::mapAccount);
     }
 
@@ -52,7 +53,7 @@ public class JooqLoyaltyRepository implements LoyaltyRepository {
                 .on(field("loyalty_accounts.customer_id", Long.class).eq(field("customers.party_id", Long.class)))
                 .join(PARTIES).on(field("customers.party_id", Long.class).eq(field("parties.id", Long.class)))
                 .where(field("loyalty_accounts.id", Long.class).eq(accountId))
-                .and(field("parties.organization_id", Long.class).eq(organizationId))
+                .and(JooqConditions.organizationScope(field("parties.organization_id", Long.class), organizationId))
                 .fetchOptional(this::mapAccount);
     }
 
@@ -123,7 +124,7 @@ public class JooqLoyaltyRepository implements LoyaltyRepository {
                 .join(CUSTOMERS).on(field("loyalty_accounts.customer_id", Long.class).eq(field("customers.party_id", Long.class)))
                 .join(PARTIES).on(field("customers.party_id", Long.class).eq(field("parties.id", Long.class)))
                 .where(field("loyalty_accounts.customer_id", Long.class).eq(customerId))
-                .and(field("parties.organization_id", Long.class).eq(organizationId))
+                .and(JooqConditions.organizationScope(field("parties.organization_id", Long.class), organizationId))
                 .orderBy(field("loyalty_transactions.created_at", OffsetDateTime.class).desc(), field("loyalty_transactions.id", Long.class).desc())
                 .limit(limit).offset(offset).fetch(this::mapTransaction);
     }

@@ -11,6 +11,8 @@ public final class Brand {
     private final Long version;
     private final OffsetDateTime createdAt;
     private final OffsetDateTime updatedAt;
+    private final Long createdBy;
+    private final Long updatedBy;
 
     public Brand(Long id,
                  Long organizationId,
@@ -18,7 +20,9 @@ public final class Brand {
                  boolean active,
                  Long version,
                  OffsetDateTime createdAt,
-                 OffsetDateTime updatedAt) {
+                 OffsetDateTime updatedAt,
+                 Long createdBy,
+                 Long updatedBy) {
         this.id = id;
         this.organizationId = organizationId;
         this.name = name;
@@ -26,6 +30,8 @@ public final class Brand {
         this.version = version;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
+        this.createdBy = createdBy;
+        this.updatedBy = updatedBy;
     }
 
     public Long getId() { return id; }
@@ -41,4 +47,8 @@ public final class Brand {
     public OffsetDateTime getCreatedAt() { return createdAt; }
 
     public OffsetDateTime getUpdatedAt() { return updatedAt; }
+
+    public Long getCreatedBy() { return createdBy; }
+
+    public Long getUpdatedBy() { return updatedBy; }
 }

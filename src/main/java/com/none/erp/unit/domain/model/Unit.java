@@ -12,6 +12,8 @@ public final class Unit {
     private final Long version;
     private final OffsetDateTime createdAt;
     private final OffsetDateTime updatedAt;
+    private final Long createdBy;
+    private final Long updatedBy;
 
     public Unit(Long id,
                 Long organizationId,
@@ -20,7 +22,9 @@ public final class Unit {
                 Integer decimalScale,
                 Long version,
                 OffsetDateTime createdAt,
-                OffsetDateTime updatedAt) {
+                OffsetDateTime updatedAt,
+                Long createdBy,
+                Long updatedBy) {
         this.id = id;
         this.organizationId = organizationId;
         this.code = code;
@@ -29,6 +33,8 @@ public final class Unit {
         this.version = version;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
+        this.createdBy = createdBy;
+        this.updatedBy = updatedBy;
     }
 
     public Long getId() { return id; }
@@ -39,4 +45,6 @@ public final class Unit {
     public Long getVersion() { return version; }
     public OffsetDateTime getCreatedAt() { return createdAt; }
     public OffsetDateTime getUpdatedAt() { return updatedAt; }
+    public Long getCreatedBy() { return createdBy; }
+    public Long getUpdatedBy() { return updatedBy; }
 }

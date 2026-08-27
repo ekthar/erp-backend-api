@@ -1,5 +1,6 @@
 package com.none.erp.customer.application.dto;
 
+import com.none.erp.shared.infrastructure.validation.Exists;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Email;
@@ -21,7 +22,7 @@ public final class CustomerDto {
             @Size(max = 30) String taxNumber,
             @Size(max = 30) String phone,
             @Email @Size(max = 150) String email,
-            Long customerGroupId,
+            @Exists(table = "customer_groups") Long customerGroupId,
             @NotNull @DecimalMin("0.00") BigDecimal creditLimit,
             @NotNull @DecimalMin("0") Integer creditDays
     ) {}
@@ -32,7 +33,7 @@ public final class CustomerDto {
             @Size(max = 30) String taxNumber,
             @Size(max = 30) String phone,
             @Email @Size(max = 150) String email,
-            Long customerGroupId,
+            @Exists(table = "customer_groups") Long customerGroupId,
             @NotNull @DecimalMin("0.00") BigDecimal creditLimit,
             @NotNull @DecimalMin("0") Integer creditDays,
             @NotNull Boolean active,

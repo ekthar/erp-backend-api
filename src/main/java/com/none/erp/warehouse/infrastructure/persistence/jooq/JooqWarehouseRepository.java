@@ -3,6 +3,7 @@ package com.none.erp.warehouse.infrastructure.persistence.jooq;
 import com.none.erp.warehouse.domain.exception.WarehouseExceptions;
 import com.none.erp.warehouse.domain.model.Warehouse;
 import com.none.erp.warehouse.domain.repository.WarehouseRepository;
+import com.none.erp.shared.infrastructure.persistence.JooqConditions;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Field;
@@ -81,7 +82,7 @@ public class JooqWarehouseRepository implements WarehouseRepository {
         return dsl.fetchExists(
                 dsl.selectFrom(table("stores"))
                         .where(field("id", Long.class).eq(storeId))
-                        .and(field("organization_id", Long.class).eq(organizationId))
+                        .and(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId))
         );
     }
 
@@ -108,6 +109,8 @@ public class JooqWarehouseRepository implements WarehouseRepository {
                     .set(field("version"), warehouse.getVersion())
                     .set(field("created_at"), warehouse.getCreatedAt())
                     .set(field("updated_at"), warehouse.getUpdatedAt())
+                    .set(field("created_by"), warehouse.getCreatedBy())
+                    .set(field("updated_by"), warehouse.getUpdatedBy())
                     .returning(field("id", Long.class))
                     .fetchOne();
 
@@ -126,7 +129,9 @@ public class JooqWarehouseRepository implements WarehouseRepository {
                     warehouse.isActive(),
                     warehouse.getVersion(),
                     warehouse.getCreatedAt(),
-                    warehouse.getUpdatedAt()
+                    warehouse.getUpdatedAt(),
+                    warehouse.getCreatedBy(),
+                    warehouse.getUpdatedBy()
             );
         } catch (DataAccessException exception) {
             if (isUniqueViolation(exception)) {
@@ -150,6 +155,7 @@ public class JooqWarehouseRepository implements WarehouseRepository {
                 .set(field("is_active"), warehouse.isActive())
                 .set(field("version"), field("version", Long.class).add(1L))
                 .set(field("updated_at"), warehouse.getUpdatedAt())
+                .set(field("updated_by"), warehouse.getUpdatedBy())
                 .where(field("id", Long.class).eq(warehouse.getId()))
                 .and(organizationWarehouseCondition(field("store_id", Long.class), organizationId))
                 .and(field("version", Long.class).eq(expectedVersion))
@@ -167,7 +173,7 @@ public class JooqWarehouseRepository implements WarehouseRepository {
         return storeIdField.in(
                 select(field("id", Long.class))
                         .from(table("stores"))
-                        .where(field("organization_id", Long.class).eq(organizationId))
+                        .where(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId))
         );
     }
 
@@ -183,7 +189,9 @@ public class JooqWarehouseRepository implements WarehouseRepository {
                 record.get("is_active", Boolean.class),
                 record.get("version", Long.class),
                 record.get("created_at", OffsetDateTime.class),
-                record.get("updated_at", OffsetDateTime.class)
+                record.get("updated_at", OffsetDateTime.class),
+                record.get("created_by", Long.class),
+                record.get("updated_by", Long.class)
         );
     }
 

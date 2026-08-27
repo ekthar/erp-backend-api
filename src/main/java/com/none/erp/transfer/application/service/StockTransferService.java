@@ -100,7 +100,7 @@ public class StockTransferService {
 
     @Transactional(readOnly = true)
     public StockTransferDto.Response get(Long id) {
-        Long organizationId = requiredOrganizationId();
+        Long organizationId = effectiveOrganizationId();
         return transferRepository.findById(id, organizationId)
                 .map(this::mapToResponse)
                 .orElseThrow(() -> new StockTransferExceptions.NotFound(id));
@@ -109,7 +109,7 @@ public class StockTransferService {
     @Transactional(readOnly = true)
     public PageResponse<StockTransferDto.Response> list(int page, int size) {
         validatePage(page, size);
-        Long organizationId = requiredOrganizationId();
+        Long organizationId = effectiveOrganizationId();
         long totalElements = transferRepository.count(organizationId);
         List<StockTransferDto.Response> content = transferRepository
                 .findAll(organizationId, size, page * size)
@@ -321,6 +321,10 @@ public class StockTransferService {
     private Long requiredOrganizationId() {
         return CurrentUserContext.getCurrentOrganizationId()
                 .orElseThrow(MissingOrganizationContextException::new);
+    }
+
+    private Long effectiveOrganizationId() {
+        return CurrentUserContext.getEffectiveOrganizationId();
     }
 
     private Long requiredUserId() {

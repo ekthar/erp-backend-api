@@ -14,6 +14,8 @@ public final class Variant {
     private final Long version;
     private final OffsetDateTime createdAt;
     private final OffsetDateTime updatedAt;
+    private final Long createdBy;
+    private final Long updatedBy;
 
     public Variant(
             Long id,
@@ -24,7 +26,9 @@ public final class Variant {
             boolean active,
             Long version,
             OffsetDateTime createdAt,
-            OffsetDateTime updatedAt
+            OffsetDateTime updatedAt,
+            Long createdBy,
+            Long updatedBy
     ) {
         this.id = id;
         this.productId = productId;
@@ -35,6 +39,8 @@ public final class Variant {
         this.version = version;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
+        this.createdBy = createdBy;
+        this.updatedBy = updatedBy;
     }
 
     public Long getId() {
@@ -71,5 +77,13 @@ public final class Variant {
 
     public OffsetDateTime getUpdatedAt() {
         return updatedAt;
+    }
+
+    public Long getCreatedBy() {
+        return createdBy;
+    }
+
+    public Long getUpdatedBy() {
+        return updatedBy;
     }
 }

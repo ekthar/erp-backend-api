@@ -38,17 +38,17 @@ public class CategoryService {
         if (repository.existsByCodeAndOrganizationId(code, org)) throw new CategoryExceptions.AlreadyExists(code);
         validateParent(request.parentId(), org, null);
         OffsetDateTime now = OffsetDateTime.now();
-        Category saved = repository.create(new Category(null, org, request.parentId(), code, required(request.name()), true, 0L, now, now));
+        Category saved = repository.create(new Category(null, org, request.parentId(), code, required(request.name()), true, 0L, now, now, userId(), userId()));
         audit.write(org, userId(), "PRODUCT_CATEGORY", saved.getId(), "CREATE", null, json(saved));
         return response(saved);
     }
     @Transactional(readOnly = true)
     public CategoryDto.CategoryResponse get(Long id) {
-        return response(repository.findByIdAndOrganizationId(id, organizationId()).orElseThrow(() -> new CategoryExceptions.NotFound(id)));
+        return response(repository.findByIdAndOrganizationId(id, effectiveOrganizationId()).orElseThrow(() -> new CategoryExceptions.NotFound(id)));
     }
     @Transactional(readOnly = true)
     public PageResponse<CategoryDto.CategoryResponse> list(int page, int size, String search) {
-        validatePage(page, size); Long org = organizationId();
+        validatePage(page, size); Long org = effectiveOrganizationId();
         long total = repository.countByOrganizationId(org, search);
         List<CategoryDto.CategoryResponse> content = repository.findAllByOrganizationId(org, size, page * size, search).stream().map(this::response).toList();
         return PageResponse.of(content, page, size, total);
@@ -57,7 +57,7 @@ public class CategoryService {
     public CategoryDto.CategoryResponse update(Long id, CategoryDto.UpdateCategoryRequest request) {
         Long org = organizationId(); Category existing = repository.findByIdAndOrganizationId(id, org).orElseThrow(() -> new CategoryExceptions.NotFound(id));
         validateParent(request.parentId(), org, id);
-        Category changed = new Category(id, org, request.parentId(), existing.getCode(), required(request.name()), request.isActive(), existing.getVersion(), existing.getCreatedAt(), OffsetDateTime.now());
+        Category changed = new Category(id, org, request.parentId(), existing.getCode(), required(request.name()), request.isActive(), existing.getVersion(), existing.getCreatedAt(), OffsetDateTime.now(), existing.getCreatedBy(), userId());
         Category saved = repository.update(changed, request.expectedVersion()).orElseThrow(() -> new CategoryExceptions.VersionConflict(id));
         audit.write(org, userId(), "PRODUCT_CATEGORY", id, "UPDATE", json(existing), json(saved));
         return response(saved);
@@ -77,6 +77,7 @@ public class CategoryService {
         }
     }
     private Long organizationId() { return CurrentUserContext.getCurrentOrganizationId().orElseThrow(MissingOrganizationContextException::new); }
+    private Long effectiveOrganizationId() { return CurrentUserContext.getEffectiveOrganizationId(); }
     private Long userId() { return CurrentUserContext.getCurrentUserId().orElse(null); }
     private String required(String value) { return value.trim(); }
     private void validatePage(int page, int size) { if (page < 0) throw new IllegalArgumentException("Page must be greater than or equal to zero"); if (size <= 0 || size > MAX_PAGE_SIZE) throw new IllegalArgumentException("Page size must be between 1 and " + MAX_PAGE_SIZE); }

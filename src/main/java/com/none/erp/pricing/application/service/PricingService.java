@@ -110,7 +110,7 @@ public class PricingService {
     @Transactional(readOnly = true)
     public PageResponse<PricingDto.PriceListResponse> listPriceLists(int page, int size) {
         validatePage(page, size);
-        Long organizationId = organizationId();
+        Long organizationId = effectiveOrganizationId();
         return PageResponse.of(
                 repository.findPriceLists(organizationId, size, page * size).stream()
                         .map(this::toResponse)
@@ -516,13 +516,17 @@ public class PricingService {
     }
 
     private PriceList loadPriceList(Long id) {
-        return repository.findPriceList(organizationId(), id)
+        return repository.findPriceList(effectiveOrganizationId(), id)
                 .orElseThrow(() -> new PricingExceptions.NotFound("Price list", id));
     }
 
     private Long organizationId() {
         return CurrentUserContext.getCurrentOrganizationId()
                 .orElseThrow(MissingOrganizationContextException::new);
+    }
+
+    private Long effectiveOrganizationId() {
+        return CurrentUserContext.getEffectiveOrganizationId();
     }
 
     private Long currentUserId() {

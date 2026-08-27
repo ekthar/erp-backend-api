@@ -151,7 +151,7 @@ class UnitServiceTest {
 
     private Unit unit(Long id, Long organizationId, Long version, String code, String name, Integer decimalScale) {
         OffsetDateTime now = OffsetDateTime.now();
-        return new Unit(id, organizationId, code, name, decimalScale, version, now, now);
+        return new Unit(id, organizationId, code, name, decimalScale, version, now, now, 1L, null);
     }
 
     private Unit withId(Unit unit, Long id) {
@@ -163,7 +163,9 @@ class UnitServiceTest {
                 unit.getDecimalScale(),
                 unit.getVersion(),
                 unit.getCreatedAt(),
-                unit.getUpdatedAt()
+                unit.getUpdatedAt(),
+                unit.getCreatedBy(),
+                unit.getUpdatedBy()
         );
     }
 }

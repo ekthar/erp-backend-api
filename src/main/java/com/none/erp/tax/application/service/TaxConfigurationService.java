@@ -2,6 +2,7 @@ package com.none.erp.tax.application.service;
 
 import com.none.erp.shared.infrastructure.exception.MissingOrganizationContextException;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
+import com.none.erp.store.contract.StoreContract;
 import com.none.erp.tax.application.dto.TaxDto;
 import com.none.erp.tax.domain.exception.TaxExceptions;
 import com.none.erp.tax.domain.model.GstRegistration;
@@ -24,13 +25,16 @@ public class TaxConfigurationService {
     private final TaxRegistrationRepository registrationRepository;
     private final TaxCategoryRepository categoryRepository;
     private final TaxRateRepository rateRepository;
+    private final StoreContract storeContract;
 
     public TaxConfigurationService(TaxRegistrationRepository registrationRepository,
                                    TaxCategoryRepository categoryRepository,
-                                   TaxRateRepository rateRepository) {
+                                   TaxRateRepository rateRepository,
+                                   StoreContract storeContract) {
         this.registrationRepository = registrationRepository;
         this.categoryRepository = categoryRepository;
         this.rateRepository = rateRepository;
+        this.storeContract = storeContract;
     }
 
     @Transactional
@@ -40,7 +44,7 @@ public class TaxConfigurationService {
         if (!gstin.matches("[0-9A-Z]{15}")) {
             throw new TaxExceptions.ValidationFailed("GSTIN must contain 15 alphanumeric characters");
         }
-        if (!registrationRepository.storeBelongsToOrganization(organizationId, request.storeId())) {
+        if (!storeContract.existsByIdAndOrganizationId(request.storeId(), organizationId)) {
             throw new TaxExceptions.ValidationFailed("Store does not belong to organization");
         }
 
@@ -52,7 +56,7 @@ public class TaxConfigurationService {
 
     @Transactional(readOnly = true)
     public List<TaxDto.RegistrationResponse> registrations() {
-        return registrationRepository.findAllByOrganizationId(organizationId()).stream()
+        return registrationRepository.findAllByOrganizationId(effectiveOrganizationId()).stream()
                 .map(this::mapRegistration)
                 .toList();
     }
@@ -78,7 +82,7 @@ public class TaxConfigurationService {
 
     @Transactional(readOnly = true)
     public List<TaxDto.CategoryResponse> categories() {
-        return categoryRepository.findAllByOrganizationId(organizationId()).stream()
+        return categoryRepository.findAllByOrganizationId(effectiveOrganizationId()).stream()
                 .map(this::mapCategory)
                 .toList();
     }
@@ -114,7 +118,7 @@ public class TaxConfigurationService {
 
     @Transactional(readOnly = true)
     public List<TaxDto.RateResponse> rates(Long categoryId) {
-        Long organizationId = organizationId();
+        Long organizationId = effectiveOrganizationId();
         List<TaxRate> rates = categoryId == null
                 ? rateRepository.findAll(organizationId)
                 : rateRepository.findByCategoryId(organizationId, categoryId);
@@ -139,6 +143,10 @@ public class TaxConfigurationService {
     private Long organizationId() {
         return CurrentUserContext.getCurrentOrganizationId()
                 .orElseThrow(MissingOrganizationContextException::new);
+    }
+
+    private Long effectiveOrganizationId() {
+        return CurrentUserContext.getEffectiveOrganizationId();
     }
 
     private String normalize(String value) {

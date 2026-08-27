@@ -4,6 +4,7 @@ import com.none.erp.transfer.domain.exception.StockTransferExceptions;
 import com.none.erp.transfer.domain.model.StockTransfer;
 import com.none.erp.transfer.domain.model.StockTransferLine;
 import com.none.erp.transfer.domain.repository.StockTransferRepository;
+import com.none.erp.shared.infrastructure.persistence.JooqConditions;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Field;
@@ -244,7 +245,7 @@ public class JooqStockTransferRepository implements StockTransferRepository {
         return storeIdField.in(
                 select(field("id", Long.class))
                         .from(table("stores"))
-                        .where(field("organization_id", Long.class).eq(organizationId))
+                        .where(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId))
         );
     }
 

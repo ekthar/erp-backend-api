@@ -7,6 +7,10 @@ import com.none.erp.purchasing.domain.model.PurchaseOrder;
 import com.none.erp.purchasing.domain.model.PurchaseOrderLine;
 import com.none.erp.purchasing.domain.repository.PurchasingRepository;
 import com.none.erp.purchasing.domain.repository.PurchasingWorkflowRepository;
+import com.none.erp.customer.contract.PartyContract;
+import com.none.erp.product.contract.ProductContract;
+import com.none.erp.store.contract.StoreContract;
+import com.none.erp.warehouse.contract.WarehouseContract;
 import com.none.erp.shared.infrastructure.audit.AuditLogWriter;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import org.junit.jupiter.api.AfterEach;
@@ -49,12 +53,25 @@ class PurchasingServiceTest {
     @Mock
     private PayablePostingService payable;
 
+    @Mock
+    private StoreContract storeContract;
+
+    @Mock
+    private WarehouseContract warehouseContract;
+
+    @Mock
+    private PartyContract partyContract;
+
+    @Mock
+    private ProductContract productContract;
+
     private PurchasingService service;
 
     @BeforeEach
     void setUp() {
         CurrentUserContext.set(7L, 42L);
-        service = new PurchasingService(repository, audit, workflow, inventory, payable);
+        service = new PurchasingService(repository, audit, workflow, inventory, payable,
+                storeContract, warehouseContract, partyContract, productContract);
     }
 
     @AfterEach
@@ -64,7 +81,7 @@ class PurchasingServiceTest {
 
     @Test
     void rejectsCrossTenantStore() {
-        when(repository.storeBelongsToOrganization(42L, 1L)).thenReturn(false);
+        when(storeContract.existsByIdAndOrganizationId(1L, 42L)).thenReturn(false);
 
         assertThatThrownBy(() -> service.create(createRequest()))
                 .isInstanceOf(PurchasingExceptions.ReferenceViolation.class)
@@ -194,11 +211,11 @@ class PurchasingServiceTest {
     }
 
     private void stubValidReferences() {
-        when(repository.storeBelongsToOrganization(42L, 1L)).thenReturn(true);
-        when(repository.supplierBelongsToOrganization(42L, 2L)).thenReturn(true);
-        when(repository.warehouseBelongsToStore(42L, 1L, 3L)).thenReturn(true);
-        when(repository.productBelongsToOrganization(42L, 4L)).thenReturn(true);
-        when(repository.productUnitBelongsToProduct(42L, 4L, 5L)).thenReturn(true);
+        when(storeContract.existsByIdAndOrganizationId(1L, 42L)).thenReturn(true);
+        when(partyContract.isSupplierInOrganization(42L, 2L)).thenReturn(true);
+        when(warehouseContract.belongsToStore(42L, 1L, 3L)).thenReturn(true);
+        when(productContract.existsInOrganization(42L, 4L)).thenReturn(true);
+        when(productContract.productUnitBelongsToProduct(42L, 4L, 5L)).thenReturn(true);
     }
 
     private PurchasingDto.CreateOrderRequest createRequest() {

@@ -58,7 +58,9 @@ public class UnitService {
                 request.decimalScale(),
                 0L,
                 now,
-                now
+                now,
+                currentUserId(),
+                currentUserId()
         );
 
         Unit saved = unitRepository.create(unit);
@@ -76,7 +78,7 @@ public class UnitService {
 
     @Transactional(readOnly = true)
     public UnitResponse getUnitById(Long id) {
-        Long organizationId = requiredOrganizationId();
+        Long organizationId = effectiveOrganizationId();
         return unitRepository.findByIdAndOrganizationId(id, organizationId)
                 .map(this::mapToResponse)
                 .orElseThrow(() -> new UnitNotFoundException(id));
@@ -85,7 +87,7 @@ public class UnitService {
     @Transactional(readOnly = true)
     public PageResponse<UnitResponse> getUnits(int page, int size, String search) {
         validatePage(page, size);
-        Long organizationId = requiredOrganizationId();
+        Long organizationId = effectiveOrganizationId();
         int offset = page * size;
         long totalElements = unitRepository.countByOrganizationId(organizationId, search);
         List<UnitResponse> content = unitRepository
@@ -111,7 +113,9 @@ public class UnitService {
                 request.decimalScale(),
                 existing.getVersion(),
                 existing.getCreatedAt(),
-                OffsetDateTime.now()
+                OffsetDateTime.now(),
+                existing.getCreatedBy(),
+                currentUserId()
         );
 
         Unit saved = unitRepository.update(updated, request.expectedVersion())
@@ -132,6 +136,10 @@ public class UnitService {
     private Long requiredOrganizationId() {
         return CurrentUserContext.getCurrentOrganizationId()
                 .orElseThrow(MissingOrganizationContextException::new);
+    }
+
+    private Long effectiveOrganizationId() {
+        return CurrentUserContext.getEffectiveOrganizationId();
     }
 
     private Long currentUserId() {

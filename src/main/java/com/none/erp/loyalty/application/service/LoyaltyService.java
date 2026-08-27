@@ -63,13 +63,14 @@ public class LoyaltyService {
     public LoyaltyDto.HistoryResponse history(Long customerId, int page, int size) {
         if (page < 0 || size <= 0 || size > 100) throw new IllegalArgumentException("Page must be >= 0 and size must be between 1 and 100");
         LoyaltyAccount account = loadAccount(customerId);
-        List<LoyaltyDto.TransactionResponse> transactions = repository.findTransactions(requiredOrganizationId(), customerId, size, page * size).stream().map(this::transactionResponse).toList();
+        List<LoyaltyDto.TransactionResponse> transactions = repository.findTransactions(effectiveOrganizationId(), customerId, size, page * size).stream().map(this::transactionResponse).toList();
         return new LoyaltyDto.HistoryResponse(accountResponse(account), transactions);
     }
 
-    private LoyaltyAccount loadAccount(Long customerId) { Long organizationId = requiredOrganizationId(); requireCustomer(organizationId, customerId); return repository.findAccount(organizationId, customerId).orElseThrow(() -> new LoyaltyExceptions.NotFound("Loyalty account", customerId)); }
+    private LoyaltyAccount loadAccount(Long customerId) { Long organizationId = effectiveOrganizationId(); requireCustomer(organizationId, customerId); return repository.findAccount(organizationId, customerId).orElseThrow(() -> new LoyaltyExceptions.NotFound("Loyalty account", customerId)); }
     private void requireCustomer(Long organizationId, Long customerId) { if (!repository.customerExists(organizationId, customerId)) throw new LoyaltyExceptions.NotFound("Customer", customerId); }
     private Long requiredOrganizationId() { return CurrentUserContext.getCurrentOrganizationId().orElseThrow(MissingOrganizationContextException::new); }
+    private Long effectiveOrganizationId() { return CurrentUserContext.getEffectiveOrganizationId(); }
     private Long currentUserId() { return CurrentUserContext.getCurrentUserId().orElse(null); }
     private String nullable(String value) { return value == null || value.isBlank() ? null : value.trim(); }
     private BigDecimal exact(BigDecimal value, int scale, String label) { try { return value.setScale(scale, RoundingMode.UNNECESSARY); } catch (ArithmeticException e) { throw new LoyaltyExceptions.Conflict(label + " has too many decimal places"); } }

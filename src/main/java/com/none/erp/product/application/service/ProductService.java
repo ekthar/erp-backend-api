@@ -70,7 +70,9 @@ public class ProductService {
                 true,
                 0L,
                 now,
-                now
+                now,
+                currentUserId(),
+                currentUserId()
         );
 
         Product saved = productRepository.create(product);
@@ -97,7 +99,7 @@ public class ProductService {
 
     @Transactional(readOnly = true)
     public ProductResponse getProductById(Long id) {
-        Long organizationId = requiredOrganizationId();
+        Long organizationId = effectiveOrganizationId();
         return productRepository.findByIdAndOrganizationId(id, organizationId)
                 .map(this::mapToResponse)
                 .orElseThrow(() -> new ProductNotFoundException(id));
@@ -109,7 +111,7 @@ public class ProductService {
                                                       String search,
                                                       Boolean active) {
         validatePage(page, size);
-        Long organizationId = requiredOrganizationId();
+        Long organizationId = effectiveOrganizationId();
         int offset = page * size;
         long totalElements = productRepository.countByOrganizationId(organizationId, search, active);
         List<ProductResponse> content = productRepository
@@ -139,7 +141,9 @@ public class ProductService {
                 request.isActive() != null ? request.isActive() : existing.isActive(),
                 existing.getVersion(),
                 existing.getCreatedAt(),
-                OffsetDateTime.now()
+                OffsetDateTime.now(),
+                existing.getCreatedBy(),
+                currentUserId()
         );
 
         Product saved = productRepository.update(updated, request.expectedVersion())
@@ -175,7 +179,9 @@ public class ProductService {
                 active,
                 existing.getVersion(),
                 existing.getCreatedAt(),
-                OffsetDateTime.now()
+                OffsetDateTime.now(),
+                existing.getCreatedBy(),
+                currentUserId()
         );
 
         Product saved = productRepository.update(updated, expectedVersion)
@@ -201,6 +207,10 @@ public class ProductService {
     private Long requiredOrganizationId() {
         return CurrentUserContext.getCurrentOrganizationId()
                 .orElseThrow(MissingOrganizationContextException::new);
+    }
+
+    private Long effectiveOrganizationId() {
+        return CurrentUserContext.getEffectiveOrganizationId();
     }
 
     private Long currentUserId() {

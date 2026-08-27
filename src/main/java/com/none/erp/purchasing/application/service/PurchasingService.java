@@ -8,6 +8,10 @@ import com.none.erp.purchasing.domain.model.PurchaseOrder;
 import com.none.erp.purchasing.domain.model.PurchaseOrderLine;
 import com.none.erp.purchasing.domain.repository.PurchasingRepository;
 import com.none.erp.purchasing.domain.repository.PurchasingWorkflowRepository;
+import com.none.erp.customer.contract.PartyContract;
+import com.none.erp.product.contract.ProductContract;
+import com.none.erp.store.contract.StoreContract;
+import com.none.erp.warehouse.contract.WarehouseContract;
 import com.none.erp.shared.infrastructure.audit.AuditLogWriter;
 import com.none.erp.shared.infrastructure.exception.MissingOrganizationContextException;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
@@ -26,18 +30,30 @@ public class PurchasingService {
     private final PurchasingWorkflowRepository workflowRepository;
     private final InventoryMovementService inventoryMovementService;
     private final PayablePostingService payablePostingService;
+    private final StoreContract storeContract;
+    private final WarehouseContract warehouseContract;
+    private final PartyContract partyContract;
+    private final ProductContract productContract;
 
     public PurchasingService(
             PurchasingRepository repository,
             AuditLogWriter auditLogWriter,
             PurchasingWorkflowRepository workflowRepository,
             InventoryMovementService inventoryMovementService,
-            PayablePostingService payablePostingService) {
+            PayablePostingService payablePostingService,
+            StoreContract storeContract,
+            WarehouseContract warehouseContract,
+            PartyContract partyContract,
+            ProductContract productContract) {
         this.repository = repository;
         this.auditLogWriter = auditLogWriter;
         this.workflowRepository = workflowRepository;
         this.inventoryMovementService = inventoryMovementService;
         this.payablePostingService = payablePostingService;
+        this.storeContract = storeContract;
+        this.warehouseContract = warehouseContract;
+        this.partyContract = partyContract;
+        this.productContract = productContract;
     }
 
     @Transactional
@@ -347,20 +363,20 @@ public class PurchasingService {
     }
 
     private void validateOrderReferences(Long organizationId, PurchasingDto.CreateOrderRequest request) {
-        if (!repository.storeBelongsToOrganization(organizationId, request.storeId())) {
+        if (!storeContract.existsByIdAndOrganizationId(request.storeId(), organizationId)) {
             throw new PurchasingExceptions.ReferenceViolation("Store is outside the organization");
         }
-        if (!repository.supplierBelongsToOrganization(organizationId, request.supplierId())) {
+        if (!partyContract.isSupplierInOrganization(organizationId, request.supplierId())) {
             throw new PurchasingExceptions.ReferenceViolation("Supplier is outside the organization");
         }
-        if (!repository.warehouseBelongsToStore(organizationId, request.storeId(), request.warehouseId())) {
+        if (!warehouseContract.belongsToStore(organizationId, request.storeId(), request.warehouseId())) {
             throw new PurchasingExceptions.ReferenceViolation("Warehouse is outside the selected store or organization");
         }
         for (var line : request.lines()) {
-            if (!repository.productBelongsToOrganization(organizationId, line.productId())) {
+            if (!productContract.existsInOrganization(organizationId, line.productId())) {
                 throw new PurchasingExceptions.ReferenceViolation("Product is outside the organization: " + line.productId());
             }
-            if (!repository.productUnitBelongsToProduct(organizationId, line.productId(), line.productUnitId())) {
+            if (!productContract.productUnitBelongsToProduct(organizationId, line.productId(), line.productUnitId())) {
                 throw new PurchasingExceptions.ReferenceViolation("Product unit does not belong to the product and organization: " + line.productUnitId());
             }
         }
