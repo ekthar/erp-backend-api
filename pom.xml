@@ -211,6 +211,31 @@
     <build>
         <plugins>
             <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-dependency-plugin</artifactId>
+                <executions>
+                    <!-- Exposes ${org.mockito:mockito-core:jar}-style path properties -->
+                    <execution>
+                        <id>expose-dependency-paths</id>
+                        <phase>initialize</phase>
+                        <goals>
+                            <goal>properties</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <!-- Load Mockito as a static javaagent instead of self-attaching.
+                         Uses @{...} (not ${...}) so the property is resolved at test
+                         runtime, after dependency:properties has run.
+                         (see https://javadoc.io/doc/org.mockito/mockito-core/latest/org/mockito/org/mockito/Mockito.html#0.3) -->
+                    <argLine>-javaagent:@{org.mockito:mockito-core:jar} -XX:+EnableDynamicAgentLoading</argLine>
+                </configuration>
+            </plugin>
+            <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
             </plugin>

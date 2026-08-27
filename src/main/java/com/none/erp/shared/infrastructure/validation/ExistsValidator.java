@@ -35,21 +35,19 @@ public class ExistsValidator implements ConstraintValidator<Exists, Long> {
         if (value == null) {
             return true;
         }
-        try {
-            Condition condition = field(columnName, Long.class).eq(value);
-            if (organizationScoped) {
-                Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
-                // A null effective organization means a super administrator operating across tenants:
-                // fall back to a plain existence check. A non-null value keeps the check tenant-safe.
-                if (organizationId != null) {
-                    condition = condition.and(field("organization_id", Long.class).eq(organizationId));
-                }
+        Condition condition = field(columnName, Long.class).eq(value);
+        if (organizationScoped) {
+            Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
+            // A null effective organization means a super administrator operating across tenants:
+            // fall back to a plain existence check. A non-null value keeps the check tenant-safe.
+            if (organizationId != null) {
+                condition = condition.and(field("organization_id", Long.class).eq(organizationId));
             }
-            return dsl.fetchExists(selectOne()
-                    .from(table(tableName))
-                    .where(condition));
-        } catch (RuntimeException ex) {
-            return false;
         }
+        // Database failures are infrastructure problems, not validation results: let them
+        // propagate so they surface as a 5xx instead of a misleading "does not exist" 400.
+        return dsl.fetchExists(selectOne()
+                .from(table(tableName))
+                .where(condition));
     }
 }

@@ -4,6 +4,7 @@ import com.none.erp.shared.infrastructure.validation.Exists;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
 
 import java.math.BigDecimal;
@@ -15,8 +16,8 @@ public final class ProductUnitDto {
     }
 
     public record CreateProductUnitRequest(
-            @NotNull @PositiveOrZero @Exists(table = "products") Long productId,
-            @NotNull @PositiveOrZero @Exists(table = "units") Long unitId,
+            @NotNull @Positive @Exists(table = "products") Long productId,
+            @NotNull @Positive @Exists(table = "units") Long unitId,
             @NotNull @DecimalMin("0.000001") @Digits(integer = 12, fraction = 6) BigDecimal conversionFactor,
             Boolean base,
             Boolean barcodeRequired
