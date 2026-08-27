@@ -7,12 +7,14 @@ import com.none.erp.purchasing.domain.exception.PurchasingExceptions;
 import com.none.erp.purchasing.domain.model.PurchaseOrder;
 import com.none.erp.purchasing.domain.model.PurchaseOrderLine;
 import com.none.erp.purchasing.domain.repository.PurchasingRepository;
+import com.none.erp.purchasing.domain.repository.PurchasingReadRepository;
 import com.none.erp.purchasing.domain.repository.PurchasingWorkflowRepository;
 import com.none.erp.customer.contract.PartyContract;
 import com.none.erp.product.contract.ProductContract;
 import com.none.erp.store.contract.StoreContract;
 import com.none.erp.warehouse.contract.WarehouseContract;
 import com.none.erp.shared.infrastructure.audit.AuditLogWriter;
+import com.none.erp.shared.application.dto.PageResponse;
 import com.none.erp.shared.infrastructure.exception.MissingOrganizationContextException;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import org.springframework.stereotype.Service;
@@ -21,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.List;
 
 @Service
 public class PurchasingService {
@@ -28,6 +31,7 @@ public class PurchasingService {
     private final PurchasingRepository repository;
     private final AuditLogWriter auditLogWriter;
     private final PurchasingWorkflowRepository workflowRepository;
+    private final PurchasingReadRepository readRepository;
     private final InventoryMovementService inventoryMovementService;
     private final PayablePostingService payablePostingService;
     private final StoreContract storeContract;
@@ -39,6 +43,7 @@ public class PurchasingService {
             PurchasingRepository repository,
             AuditLogWriter auditLogWriter,
             PurchasingWorkflowRepository workflowRepository,
+            PurchasingReadRepository readRepository,
             InventoryMovementService inventoryMovementService,
             PayablePostingService payablePostingService,
             StoreContract storeContract,
@@ -48,12 +53,67 @@ public class PurchasingService {
         this.repository = repository;
         this.auditLogWriter = auditLogWriter;
         this.workflowRepository = workflowRepository;
+        this.readRepository = readRepository;
         this.inventoryMovementService = inventoryMovementService;
         this.payablePostingService = payablePostingService;
         this.storeContract = storeContract;
         this.warehouseContract = warehouseContract;
         this.partyContract = partyContract;
         this.productContract = productContract;
+    }
+
+    private static final int MAX_PAGE_SIZE = 100;
+
+    @Transactional(readOnly = true)
+    public PageResponse<PurchasingDto.ReceiptResponse> listReceipts(int page, int size) {
+        validatePage(page, size);
+        Long organizationId = organizationId();
+        List<PurchasingDto.ReceiptResponse> content = readRepository
+                .listReceipts(organizationId, size, page * size)
+                .stream()
+                .map(row -> new PurchasingDto.ReceiptResponse(
+                        row.id(), row.storeId(), row.warehouseId(), row.supplierId(),
+                        row.purchaseOrderId(), row.receiptNo(), row.status(),
+                        row.landedCostTotal(), row.receivedAt(), row.lineCount()))
+                .toList();
+        long total = readRepository.countReceipts(organizationId);
+        return PageResponse.of(content, page, size, total);
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<PurchasingDto.InvoiceResponse> listInvoices(Long supplierId, int page, int size) {
+        validatePage(page, size);
+        Long organizationId = organizationId();
+        List<PurchasingDto.InvoiceResponse> content = readRepository
+                .listInvoices(organizationId, supplierId, size, page * size)
+                .stream()
+                .map(row -> new PurchasingDto.InvoiceResponse(
+                        row.id(), row.storeId(), row.supplierId(), row.invoiceNo(),
+                        row.invoiceDate(), row.dueDate(), row.subtotal(), row.taxAmount(),
+                        row.grandTotal(), row.status(), row.lineCount()))
+                .toList();
+        long total = readRepository.countInvoices(organizationId, supplierId);
+        return PageResponse.of(content, page, size, total);
+    }
+
+    @Transactional(readOnly = true)
+    public PurchasingDto.PayableBalanceResponse supplierPayables(Long supplierId) {
+        Long organizationId = organizationId();
+        List<PurchasingDto.PayableDocument> documents =
+                readRepository.findPayableDocuments(organizationId, supplierId);
+        BigDecimal balance = documents.stream()
+                .map(PurchasingDto.PayableDocument::balance)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        return new PurchasingDto.PayableBalanceResponse(supplierId, balance, documents);
+    }
+
+    private void validatePage(int page, int size) {
+        if (page < 0) {
+            throw new IllegalArgumentException("Page must be greater than or equal to zero");
+        }
+        if (size <= 0 || size > MAX_PAGE_SIZE) {
+            throw new IllegalArgumentException("Page size must be between 1 and " + MAX_PAGE_SIZE);
+        }
     }
 
     @Transactional

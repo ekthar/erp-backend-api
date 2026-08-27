@@ -6,6 +6,7 @@ import com.none.erp.purchasing.domain.exception.PurchasingExceptions;
 import com.none.erp.purchasing.domain.model.PurchaseOrder;
 import com.none.erp.purchasing.domain.model.PurchaseOrderLine;
 import com.none.erp.purchasing.domain.repository.PurchasingRepository;
+import com.none.erp.purchasing.domain.repository.PurchasingReadRepository;
 import com.none.erp.purchasing.domain.repository.PurchasingWorkflowRepository;
 import com.none.erp.customer.contract.PartyContract;
 import com.none.erp.product.contract.ProductContract;
@@ -45,6 +46,9 @@ class PurchasingServiceTest {
     private PurchasingWorkflowRepository workflow;
 
     @Mock
+    private PurchasingReadRepository readRepository;
+
+    @Mock
     private InventoryMovementService inventory;
 
     @Mock
@@ -70,13 +74,69 @@ class PurchasingServiceTest {
     @BeforeEach
     void setUp() {
         CurrentUserContext.set(7L, 42L);
-        service = new PurchasingService(repository, audit, workflow, inventory, payable,
+        service = new PurchasingService(repository, audit, workflow, readRepository, inventory, payable,
                 storeContract, warehouseContract, partyContract, productContract);
     }
 
     @AfterEach
     void tearDown() {
         CurrentUserContext.clear();
+    }
+
+    @Test
+    void listsReceiptsScopedToTheCurrentOrganization() {
+        when(readRepository.listReceipts(42L, 20, 0))
+                .thenReturn(List.of(new PurchasingDto.ReceiptRow(
+                        1L, 5L, 7L, 9L, 8L, "GR-1", "RECEIVED",
+                        new BigDecimal("0.00"),
+                        LocalDate.of(2026, 8, 20).atStartOfDay().atOffset(java.time.ZoneOffset.UTC),
+                        2L)));
+        when(readRepository.countReceipts(42L)).thenReturn(1L);
+
+        var page = service.listReceipts(0, 20);
+
+        assertThat(page.totalElements()).isEqualTo(1L);
+        assertThat(page.content()).hasSize(1);
+        assertThat(page.content().get(0).receiptNo()).isEqualTo("GR-1");
+        assertThat(page.content().get(0).lineCount()).isEqualTo(2L);
+    }
+
+    @Test
+    void listsInvoicesFilteredBySupplier() {
+        when(readRepository.listInvoices(42L, 9L, 20, 0))
+                .thenReturn(List.of(new PurchasingDto.InvoiceRow(
+                        1L, 5L, 9L, "INV-1", LocalDate.of(2026, 8, 1), null,
+                        new BigDecimal("500.00"), new BigDecimal("90.00"),
+                        new BigDecimal("590.00"), "UNPAID", 1L)));
+        when(readRepository.countInvoices(42L, 9L)).thenReturn(1L);
+
+        var page = service.listInvoices(9L, 0, 20);
+
+        assertThat(page.totalElements()).isEqualTo(1L);
+        assertThat(page.content().get(0).grandTotal()).isEqualByComparingTo("590.00");
+    }
+
+    @Test
+    void sumsSupplierPayableDocumentBalances() {
+        when(readRepository.findPayableDocuments(42L, 9L)).thenReturn(List.of(
+                new PurchasingDto.PayableDocument(1L, "PURCHASE_INVOICE", 2L,
+                        new BigDecimal("500.00"), BigDecimal.ZERO, new BigDecimal("500.00"),
+                        LocalDate.of(2026, 9, 1)),
+                new PurchasingDto.PayableDocument(2L, "SUPPLIER_PAYMENT", 3L,
+                        BigDecimal.ZERO, new BigDecimal("200.00"), new BigDecimal("-200.00"),
+                        null)));
+
+        var balance = service.supplierPayables(9L);
+
+        assertThat(balance.supplierId()).isEqualTo(9L);
+        assertThat(balance.balance()).isEqualByComparingTo("300.00");
+        assertThat(balance.documents()).hasSize(2);
+    }
+
+    @Test
+    void rejectsInvalidPageSizeForReceiptListing() {
+        assertThatThrownBy(() -> service.listReceipts(0, 0))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

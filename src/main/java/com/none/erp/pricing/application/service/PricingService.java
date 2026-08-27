@@ -258,6 +258,38 @@ public class PricingService {
         return toItemResponse(saved);
     }
 
+    /**
+     * Single-line price preview for POS barcode scans. Reuses the full calculate
+     * pipeline (price list precedence, customer-group price list/discount, active
+     * promotions) without a coupon, so the preview matches cart pricing.
+     */
+    @Transactional(readOnly = true)
+    public PricingDto.ResolveResponse resolve(PricingDto.ResolveRequest request) {
+        PricingDto.CalculateResponse response = calculate(new PricingDto.CalculateRequest(
+                request.storeId(),
+                null,
+                request.customerGroupId(),
+                List.of(new PricingDto.CalculateLine(
+                        request.line().productId(),
+                        request.line().productVariantId(),
+                        request.line().productUnitId(),
+                        request.line().quantity())),
+                request.at(),
+                null));
+        PricingDto.CalculatedLine line = response.lines().get(0);
+        return new PricingDto.ResolveResponse(
+                request.storeId(),
+                line.productId(),
+                line.productVariantId(),
+                line.productUnitId(),
+                line.quantity(),
+                line.unitPrice(),
+                line.discountAmount(),
+                line.netAmount(),
+                line.priceListId(),
+                response.trace());
+    }
+
     @Transactional(readOnly = true)
     public PricingDto.CalculateResponse calculate(PricingDto.CalculateRequest request) {
         Long organizationId = organizationId();

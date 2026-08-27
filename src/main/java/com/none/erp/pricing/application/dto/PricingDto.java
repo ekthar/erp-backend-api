@@ -40,4 +40,14 @@ public final class PricingDto {
     public record CalculatedLine(Long productId, Long productVariantId, Long productUnitId, BigDecimal quantity,
                                  BigDecimal unitPrice, BigDecimal grossAmount, BigDecimal discountAmount,
                                  BigDecimal netAmount, Long priceListId, List<String> trace) {}
+
+    /** Single-line price preview for POS barcode scans; resolves list price,
+        customer-group price list/discount, and applicable promotions for one line. */
+    public record ResolveRequest(@NotNull Long storeId, Long customerGroupId,
+                                 @NotNull @Valid ResolveLine line, OffsetDateTime at) {}
+    public record ResolveLine(@NotNull Long productId, Long productVariantId, @NotNull Long productUnitId,
+                              @NotNull @Positive BigDecimal quantity) {}
+    public record ResolveResponse(Long storeId, Long productId, Long productVariantId, Long productUnitId,
+                                  BigDecimal quantity, BigDecimal unitPrice, BigDecimal discountAmount,
+                                  BigDecimal netAmount, Long priceListId, List<String> trace) {}
 }
