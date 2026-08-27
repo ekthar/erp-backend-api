@@ -3,6 +3,7 @@ package com.none.erp.barcode.domain.repository;
 import com.none.erp.barcode.domain.model.Barcode;
 
 import java.time.OffsetDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -14,6 +15,8 @@ public interface BarcodeRepository {
 
     List<Barcode> findByProductId(Long productId, Long organizationId);
 
+    List<Barcode> findAllByOrganizationId(Long organizationId);
+
     Optional<Barcode> findByProductIdAndKind(
             Long productId,
             Long organizationId,
@@ -24,6 +27,10 @@ public interface BarcodeRepository {
             String barcode,
             Long organizationId
     );
+
+    boolean existsByValue(String barcode);
+
+    List<String> findExistingValues(Collection<String> candidateBarcodes);
 
     String nextAutoBarcode();
 

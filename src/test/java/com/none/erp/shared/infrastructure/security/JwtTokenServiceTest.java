@@ -20,7 +20,7 @@ class JwtTokenServiceTest {
                 42L,
                 "cashier@example.com",
                 List.of("CASHIER"),
-                List.of("sales:create"));
+                List.of("sales:create"),null);
 
         assertThat(service.validateToken(token)).isTrue();
         assertThat(service.extractUsername(token)).isEqualTo("cashier@example.com");

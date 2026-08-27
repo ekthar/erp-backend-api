@@ -60,7 +60,6 @@ public class StoreService {
     public PageResponse<StoreResponse> getAllStores(String search, int page, int size) {
         Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
         int offset = page * size;
-        System.out.println("offset:"+offset);
         ResponseDto.PageResult<Store> pageResult = storeRepository.findAllByOrganizationId(organizationId, search, size, offset);
 
         List<StoreResponse> list = pageResult.content().stream()

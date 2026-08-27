@@ -13,6 +13,7 @@ import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
 import java.util.List;
+import java.util.Optional;
 
 @Service
 public class JwtTokenService {
@@ -41,7 +42,8 @@ public class JwtTokenService {
             Long organizationId,
             String username,
             List<String> roles,
-            List<String> permissions) {
+            List<String> permissions,
+            Optional<Long> storeId) {
         Date issuedAt = new Date();
         Date expiresAt = new Date(issuedAt.getTime() + expirationInMs);
 
@@ -50,10 +52,20 @@ public class JwtTokenService {
                 .claim("userId", userId)
                 .claim("organizationId", organizationId)
                 .claim("roles", roles)
+                .claim("storeId", storeId == null ? null : storeId.orElse(null))
                 .issuedAt(issuedAt)
                 .expiration(expiresAt)
                 .signWith(key)
                 .compact();
+    }
+
+    public String generateAccessToken(
+            Long userId,
+            Long organizationId,
+            String username,
+            List<String> roles,
+            List<String> permissions) {
+        return generateAccessToken(userId, organizationId, username, roles, permissions, Optional.empty());
     }
 
     public boolean validateToken(String token) {

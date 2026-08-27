@@ -23,9 +23,11 @@ public class UserController {
 
     @PostMapping
     @PreAuthorize("hasAuthority('users:create')")
-    public ResponseEntity<UserResponse> create(@Valid @RequestBody CreateUserRequest request) {
+    public ResponseEntity<UserResponse> create(
+            @RequestHeader("X-Target-Organization-Id") Long targetOrganizationId,
+            @Valid @RequestBody CreateUserRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(userService.createUser(request));
+                .body(userService.createUser(request, targetOrganizationId));
     }
 
     @GetMapping("/{id}")
@@ -37,9 +39,10 @@ public class UserController {
     @GetMapping
     @PreAuthorize("hasAuthority('users:read')")
     public ResponseEntity<PageResponse<UserResponse>> getAll(
+            @RequestParam(required = false) String search,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        return ResponseEntity.ok(userService.getAllUsers(page, size));
+        return ResponseEntity.ok(userService.getAllUsers(search, page, size));
     }
 
     @PutMapping("/{id}")
@@ -53,9 +56,10 @@ public class UserController {
     @PatchMapping("/{id}/change-password")
     @PreAuthorize("hasAuthority('users:update')")
     public ResponseEntity<Void> changePassword(
+            @RequestHeader("X-Target-Organization-Id") Long targetOrganizationId,
             @PathVariable Long id,
             @Valid @RequestBody ChangePasswordRequest request) {
-        userService.changePassword(id, request);
+        userService.changePassword(id, request, targetOrganizationId);
         return ResponseEntity.noContent().build();
     }
 

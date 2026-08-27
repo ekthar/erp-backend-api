@@ -3,6 +3,9 @@ package com.none.erp.auth.presentation.rest;
 import com.none.erp.auth.application.dto.AuthTokenResponse;
 import com.none.erp.auth.application.dto.LoginRequest;
 import com.none.erp.auth.application.service.AuthenticationApplicationService;
+import com.none.erp.auth.application.service.PasswordResetService;
+import com.none.erp.auth.application.dto.PasswordManagementDto.ForgotPasswordRequest;
+import com.none.erp.auth.application.dto.PasswordManagementDto.ResetPasswordRequest;
 import com.none.erp.shared.infrastructure.util.NetworkUtils;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -22,9 +25,25 @@ import java.util.Map;
 public class AuthController {
 
     private final AuthenticationApplicationService authService;
+    private final PasswordResetService passwordResetService;
 
-    public AuthController(AuthenticationApplicationService authService) {
+    public AuthController(AuthenticationApplicationService authService,
+                          PasswordResetService passwordResetService) {
         this.authService = authService;
+        this.passwordResetService = passwordResetService;
+    }
+
+    @PostMapping("/forgot-password")
+    public ResponseEntity<Map<String, String>> forgotPassword(
+            @Valid @RequestBody ForgotPasswordRequest request) {
+        return ResponseEntity.ok(Map.of("message", passwordResetService.requestReset(request)));
+    }
+
+    @PostMapping("/reset-password")
+    public ResponseEntity<Void> resetPassword(
+            @Valid @RequestBody ResetPasswordRequest request) {
+        passwordResetService.resetPassword(request);
+        return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/login")

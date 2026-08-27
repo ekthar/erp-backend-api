@@ -9,6 +9,8 @@ public final class Product {
     private final String sku;
     private final String name;
     private final String description;
+    private final Long categoryId;
+    private final Long brandId;
     private final String productType;
     private final Boolean trackBatch;
     private final Boolean trackSerial;
@@ -23,6 +25,8 @@ public final class Product {
                    String sku,
                    String name,
                    String description,
+                   Long categoryId,
+                   Long brandId,
                    String productType,
                    Boolean trackBatch,
                    Boolean trackSerial,
@@ -36,6 +40,8 @@ public final class Product {
         this.sku = sku;
         this.name = name;
         this.description = description;
+        this.categoryId = categoryId;
+        this.brandId = brandId;
         this.productType = productType;
         this.trackBatch = trackBatch;
         this.trackSerial = trackSerial;
@@ -46,11 +52,30 @@ public final class Product {
         this.updatedAt = updatedAt;
     }
 
+    public Product(Long id,
+                   Long organizationId,
+                   String sku,
+                   String name,
+                   String description,
+                   String productType,
+                   Boolean trackBatch,
+                   Boolean trackSerial,
+                   Boolean trackExpiry,
+                   Boolean isActive,
+                   Long version,
+                   OffsetDateTime createdAt,
+                   OffsetDateTime updatedAt) {
+        this(id, organizationId, sku, name, description, null, null, productType,
+                trackBatch, trackSerial, trackExpiry, isActive, version, createdAt, updatedAt);
+    }
+
     public Long getId() { return id; }
     public Long getOrganizationId() { return organizationId; }
     public String getSku() { return sku; }
     public String getName() { return name; }
     public String getDescription() { return description; }
+    public Long getCategoryId() { return categoryId; }
+    public Long getBrandId() { return brandId; }
     public String getProductType() { return productType; }
     public Boolean isTrackBatch() { return trackBatch; }
     public Boolean isTrackSerial() { return trackSerial; }

@@ -8,6 +8,8 @@ public record TaxDocument(
         Long storeId,
         Long customerId,
         Long saleId,
+        Long registrationId,
+        String customerGstin,
         String documentType,
         String invoiceNumber,
         String placeOfSupplyState,

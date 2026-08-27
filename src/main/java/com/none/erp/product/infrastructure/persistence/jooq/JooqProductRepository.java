@@ -11,14 +11,21 @@ import org.springframework.stereotype.Repository;
 
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 
 import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.table;
 import static org.jooq.impl.DSL.lower;
+
 @Repository
 public class JooqProductRepository implements ProductRepository {
+
+    private static final int IN_CLAUSE_CHUNK = 1000;
 
     private final DSLContext dsl;
 
@@ -51,6 +58,15 @@ public class JooqProductRepository implements ProductRepository {
     }
 
     @Override
+    public List<Product> findAllForExport(Long organizationId, String search, Boolean active) {
+        return dsl.selectFrom(table("products"))
+                .where(buildFilter(organizationId, search, active))
+                .orderBy(field("id", Long.class).asc())
+                .fetch()
+                .map(this::mapRecordToProduct);
+    }
+
+    @Override
     public long countByOrganizationId(Long organizationId, String search, Boolean active) {
         Long count = dsl.selectCount()
                 .from(table("products"))
@@ -68,6 +84,40 @@ public class JooqProductRepository implements ProductRepository {
     }
 
     @Override
+    public List<String> findExistingSkuValues(Collection<String> candidateSkus) {
+        return matchingLowercasedValues(candidateSkus, chunk -> dsl.select(lower(field("sku", String.class)))
+                .from(table("products"))
+                .where(lower(field("sku", String.class)).in(chunk))
+                .fetch());
+    }
+
+    @Override
+    public List<String> findExistingNameValues(Long organizationId, Collection<String> candidateNames) {
+        return matchingLowercasedValues(candidateNames, chunk -> dsl.select(lower(field("name", String.class)))
+                .from(table("products"))
+                .where(field("organization_id", Long.class).eq(organizationId))
+                .and(lower(field("name", String.class)).in(chunk))
+                .fetch());
+    }
+
+    private List<String> matchingLowercasedValues(Collection<String> candidates,
+                                                  java.util.function.Function<List<String>, List<? extends Record>> query) {
+        List<String> normalized = candidates == null ? List.of() : candidates.stream()
+                .filter(Objects::nonNull)
+                .map(value -> value.toLowerCase(Locale.ROOT))
+                .distinct()
+                .toList();
+        List<String> found = new ArrayList<>();
+        for (int start = 0; start < normalized.size(); start += IN_CLAUSE_CHUNK) {
+            List<String> chunk = normalized.subList(start, Math.min(start + IN_CLAUSE_CHUNK, normalized.size()));
+            for (Record record : query.apply(chunk)) {
+                found.add(record.get(0, String.class));
+            }
+        }
+        return found;
+    }
+
+    @Override
     public Product create(Product product) {
         Record inserted;
         try {
@@ -76,6 +126,8 @@ public class JooqProductRepository implements ProductRepository {
                     .set(field("sku"), product.getSku())
                     .set(field("name"), product.getName())
                     .set(field("description"), product.getDescription())
+                    .set(field("category_id"), product.getCategoryId())
+                    .set(field("brand_id"), product.getBrandId())
                     .set(field("product_type"), product.getProductType())
                     .set(field("track_batch"), product.isTrackBatch())
                     .set(field("track_serial"), product.isTrackSerial())
@@ -102,6 +154,8 @@ public class JooqProductRepository implements ProductRepository {
                 product.getSku(),
                 product.getName(),
                 product.getDescription(),
+                product.getCategoryId(),
+                product.getBrandId(),
                 product.getProductType(),
                 product.isTrackBatch(),
                 product.isTrackSerial(),
@@ -117,9 +171,12 @@ public class JooqProductRepository implements ProductRepository {
     public Optional<Product> update(Product product, Long expectedVersion) {
         int updated = dsl.update(table("products"))
                 .set(field("name"), product.getName())
-                .set(field("description"), product.getDescription())
-                .set(field("product_type"), product.getProductType())
-                .set(field("track_batch"), product.isTrackBatch())
+                                    .set(field("description"), product.getDescription())
+                    .set(field("category_id"), product.getCategoryId())
+                    .set(field("brand_id"), product.getBrandId())
+                    .set(field("product_type"), product.getProductType())
+                    .set(field("track_batch"), product.isTrackBatch())
+
                 .set(field("track_serial"), product.isTrackSerial())
                 .set(field("track_expiry"), product.isTrackExpiry())
                 .set(field("is_active"), product.isActive())
@@ -178,6 +235,8 @@ public class JooqProductRepository implements ProductRepository {
                 record.get("sku", String.class),
                 record.get("name", String.class),
                 record.get("description", String.class),
+                record.get("category_id", Long.class),
+                record.get("brand_id", Long.class),
                 record.get("product_type", String.class),
                 record.get("track_batch", Boolean.class),
                 record.get("track_serial", Boolean.class),

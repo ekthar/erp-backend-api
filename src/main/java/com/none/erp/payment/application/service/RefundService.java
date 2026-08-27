@@ -28,7 +28,7 @@ public class RefundService {
     public RefundResponse createRefund(Long targetOrganizationId, CreateRefundRequest req) {
         Long organizationId = CurrentUserContext.resolveWriteOrganizationId(targetOrganizationId);
         // Validate constraints and calculate refund metadata
-        RefundCalculationResult calculation = refundValidationPolicy.validateAndCalculate(req);
+        RefundCalculationResult calculation = refundValidationPolicy.validateAndCalculate(req, organizationId);
 
         Refund refund = new Refund(
                 null,

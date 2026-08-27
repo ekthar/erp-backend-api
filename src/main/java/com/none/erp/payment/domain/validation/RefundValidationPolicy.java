@@ -4,6 +4,7 @@ import com.none.erp.payment.application.dto.PaymentRefundDto;
 import com.none.erp.payment.domain.repository.PaymentRepository;
 import com.none.erp.payment.domain.repository.RefundRepository;
 import com.none.erp.payment.domain.repository.SalexRepository;
+import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -25,11 +26,16 @@ public class RefundValidationPolicy {
     }
 
     public PaymentRefundDto.RefundCalculationResult validateAndCalculate(PaymentRefundDto.CreateRefundRequest request) {
+        return validateAndCalculate(request, CurrentUserContext.getEffectiveOrganizationId());
+    }
+
+    public PaymentRefundDto.RefundCalculationResult validateAndCalculate(
+            PaymentRefundDto.CreateRefundRequest request, Long organizationId) {
         boolean hasPendingRefund = request.paymentId() != null
                 ? refundRepository.existsByPaymentIdAndStatusIn(request.paymentId(), List.of(
-                PaymentRefundDto.RefundStatus.PENDING_AUTHORIZATION.name()))
+                PaymentRefundDto.RefundStatus.PENDING_AUTHORIZATION.name()), organizationId)
                 : refundRepository.existsBySaleIdAndStatusIn(request.saleId(), List.of(
-                PaymentRefundDto.RefundStatus.PENDING_AUTHORIZATION.name()));
+                PaymentRefundDto.RefundStatus.PENDING_AUTHORIZATION.name()), organizationId);
         if (hasPendingRefund) {
             throw new IllegalStateException("An active refund request is already being processed for this transaction.");
         }
@@ -38,14 +44,14 @@ public class RefundValidationPolicy {
         BigDecimal totalAlreadyRefunded;
 
         if (request.paymentId() != null) {
-            totalPaymentAmount = paymentRepository.findAmountById(request.paymentId())
+            totalPaymentAmount = paymentRepository.findAmountById(request.paymentId(), organizationId)
                     .orElseThrow(() -> new IllegalArgumentException("Payment not found with ID: " + request.paymentId()));
-            totalAlreadyRefunded = refundRepository.findTotalRefundedAmountByPaymentId(request.paymentId())
+            totalAlreadyRefunded = refundRepository.findTotalRefundedAmountByPaymentId(request.paymentId(), organizationId)
                     .orElse(BigDecimal.ZERO);
         } else {
-            totalPaymentAmount = salexRepository.findTotalAmountById(request.saleId())
+            totalPaymentAmount = salexRepository.findTotalAmountById(request.saleId(), organizationId)
                     .orElseThrow(() -> new IllegalArgumentException("Sale not found with ID: " + request.saleId()));
-            totalAlreadyRefunded = refundRepository.findTotalRefundedAmountBySaleId(request.saleId())
+            totalAlreadyRefunded = refundRepository.findTotalRefundedAmountBySaleId(request.saleId(), organizationId)
                     .orElse(BigDecimal.ZERO);
         }
 

@@ -4,9 +4,13 @@ import com.none.erp.register.domain.model.Register;
 import com.none.erp.register.domain.model.RegisterSession;
 import com.none.erp.register.domain.model.RegisterSession.UserSummary;
 import com.none.erp.register.domain.repository.RegisterSessionRepository;
+import com.none.erp.shared.application.dto.ResponseDto;
+import com.none.erp.shared.infrastructure.security.DataScopeEvaluator;
+import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.jooq.SelectOnConditionStep;
+import org.jooq.impl.DSL;
 import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
@@ -22,9 +26,11 @@ import static org.jooq.impl.DSL.table;
 public class JooqRegisterSessionRepository implements RegisterSessionRepository {
 
     private final DSLContext dsl;
+    private final DataScopeEvaluator dataScopeEvaluator;
 
-    public JooqRegisterSessionRepository(DSLContext dsl) {
+    public JooqRegisterSessionRepository(DSLContext dsl, DataScopeEvaluator dataScopeEvaluator) {
         this.dsl = dsl;
+        this.dataScopeEvaluator = dataScopeEvaluator;
     }
 
     @Override
@@ -37,14 +43,33 @@ public class JooqRegisterSessionRepository implements RegisterSessionRepository 
     }
 
     @Override
-    public List<RegisterSession> findAllByStoreId(Long storeId, int limit, int offset) {
-        return buildBaseQuery()
-                .where(field("r.store_id", Long.class).eq(storeId))
+    public ResponseDto.PageResult<RegisterSession> findAllByStoreId(Long organizationId, Long storeId, String search, int limit, int offset, DataScopeEvaluator.ScopeType evaluatedScope) {
+        Condition condition = dataScopeEvaluator.buildCondition(
+                DSL.field("r.organization_id", Long.class),
+                DSL.field("r.store_id", Long.class),
+                DSL.field("rs.created_by", Long.class),
+                null,
+                evaluatedScope
+        );
+        if (search != null && !search.trim().isEmpty()) {
+            String searchPattern = "%" + search.trim() + "%";
+            condition = condition.and(
+                    field("rs.status", String.class).likeIgnoreCase(searchPattern)
+                            .or(field("r.name", String.class).likeIgnoreCase(searchPattern))
+            );
+        }
+        List<RegisterSession> content = buildBaseQuery()
+                .where(condition)
                 .orderBy(field("rs.id", Long.class).desc())
                 .limit(limit)
                 .offset(offset)
-                .fetch()
-                .map(this::mapRecordToSession);
+                .fetch(this::mapRecordToSession);
+
+        long totalElements = dsl.fetchCount(
+                buildBaseQuery().where(condition)
+        );
+
+        return new ResponseDto.PageResult<>(content, totalElements);
     }
 
     @Override
@@ -122,6 +147,7 @@ public class JooqRegisterSessionRepository implements RegisterSessionRepository 
                         field("rs.updated_at", OffsetDateTime.class).as("rs_updated_at"),
 
                         // Register fields
+                        field("r.organization_id", String.class).as("r_organization_id"),
                         field("r.code", String.class).as("r_code"),
                         field("r.name", String.class).as("r_name"),
                         field("r.store_id", Long.class).as("r_store_id"),
@@ -130,6 +156,8 @@ public class JooqRegisterSessionRepository implements RegisterSessionRepository 
                         field("r.default_price_list_id", Long.class).as("r_default_price_list_id"),
                         field("r.device_id", String.class).as("r_device_id"),
                         field("r.is_active", Boolean.class).as("r_is_active"),
+                        field("r.created_by", Long.class).as("r_created_by"),
+                        field("r.updated_by", Long.class).as("r_updated_by"),
                         field("r.created_at", OffsetDateTime.class).as("r_created_at"),
                         field("r.updated_at", OffsetDateTime.class).as("r_updated_at"),
 
@@ -200,8 +228,24 @@ public class JooqRegisterSessionRepository implements RegisterSessionRepository 
                 .from(table("register_sessions").as("rs"))
                 .join(table("registers").as("r")).on(field("r.id", Long.class).eq(field("rs.register_id", Long.class)))
                 .where(field("r.store_id", Long.class).eq(storeId))
-                .and(field("register_id", Long.class).eq(registerId))
-                .and(field("status", String.class).eq("OPEN"))
+                .and(field("rs.register_id", Long.class).eq(registerId))
+                .and(field("rs.status", String.class).eq("OPEN"))
+                .fetchOne(0, Long.class);
+        return count != null ? count : 0L;
+    }
+
+    public Long findByOpenedUser(Long openedById, Long storeId, Long organizationId) {
+        Condition condition = field("r.store_id").eq(storeId);
+        if (organizationId != null) {
+            condition = condition.and(field("r.organization_id").eq(organizationId));
+        }
+        condition = condition.and(field("rs.status", String.class).eq("OPEN"));
+        condition = condition.and(field("rs.opened_by", Long.class).eq(openedById));
+
+        Long count = dsl.selectCount()
+                .from(table("register_sessions").as("rs"))
+                .join(table("registers").as("r")).on(field("r.id", Long.class).eq(field("rs.register_id", Long.class)))
+                .where(condition)
                 .fetchOne(0, Long.class);
         return count != null ? count : 0L;
     }

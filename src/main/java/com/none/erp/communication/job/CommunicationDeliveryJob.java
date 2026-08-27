@@ -1,0 +1,109 @@
+package com.none.erp.communication.job;
+
+import com.none.erp.communication.domain.model.CommunicationModels.Channel;
+import com.none.erp.communication.domain.model.CommunicationModels.DeliveryResult;
+import com.none.erp.communication.domain.model.CommunicationModels.EmailMessage;
+import com.none.erp.communication.domain.model.CommunicationOutboxMessage;
+import com.none.erp.communication.domain.port.CommunicationOutboxRepository;
+import com.none.erp.communication.domain.port.TransactionalEmailPort;
+import com.none.erp.communication.infrastructure.config.SesEmailProperties;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+import org.springframework.context.event.EventListener;
+
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+
+/**
+ * Always registered so its state is observable; it no-ops while SES is
+ * disabled or the maintenance switch is off. Claiming is filtered to the
+ * EMAIL channel: messages queued for other channels stay untouched until a
+ * worker for that channel exists, instead of being failed permanently here.
+ */
+@Component
+public class CommunicationDeliveryJob {
+    private static final Logger log = LoggerFactory.getLogger(CommunicationDeliveryJob.class);
+
+    private final CommunicationOutboxRepository outboxRepository;
+    private final ObjectProvider<TransactionalEmailPort> emailPortProvider;
+    private final SesEmailProperties properties;
+
+    public CommunicationDeliveryJob(CommunicationOutboxRepository outboxRepository,
+                                    ObjectProvider<TransactionalEmailPort> emailPortProvider,
+                                    SesEmailProperties properties) {
+        this.outboxRepository = outboxRepository;
+        this.emailPortProvider = emailPortProvider;
+        this.properties = properties;
+    }
+
+    @Scheduled(fixedDelayString = "${communications.email.worker-fixed-delay-ms:5000}")
+    public void deliverDueMessages() {
+        TransactionalEmailPort emailPort = emailPortProvider.getIfAvailable();
+        if (emailPort == null || !properties.isWorkerEnabled()) {
+            return;
+        }
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        OffsetDateTime staleBefore = now.minusMinutes(10);
+        for (CommunicationOutboxMessage message : outboxRepository.claimDue(Channel.EMAIL, 50, now, staleBefore)) {
+            try {
+                DeliveryResult result = emailPort.send(new EmailMessage(
+                        message.recipient(), message.subject(), message.bodyText(), message.bodyHtml()));
+                if (result.accepted()) {
+                    outboxRepository.markSent(message.id(), result.providerMessageId(), now);
+                } else {
+                    markFailure(message, result, now);
+                }
+            } catch (RuntimeException exception) {
+                log.error("Unexpected communication delivery failure for outbox id {}", message.id(), exception);
+                outboxRepository.markFailure(
+                        message.id(), true, "DELIVERY_WORKER_ERROR",
+                        "The delivery worker failed temporarily", now.plusSeconds(properties.getRetryDelaySeconds()),
+                        properties.getMaxAttempts(), now);
+            }
+        }
+    }
+
+    /**
+     * Terminal outbox rows keep full message bodies (password-reset links
+     * included), so they are purged after a bounded retention window instead
+     * of living in the database forever.
+     */
+    @Scheduled(fixedDelayString = "${communications.email.retention-sweep-delay-ms:600000}")
+    public void purgeExpiredMessages() {
+        int retentionHours = properties.getRetentionHours();
+        if (retentionHours <= 0) {
+            return;
+        }
+        int purged = outboxRepository.purgeTerminalBefore(
+                OffsetDateTime.now(ZoneOffset.UTC).minusHours(retentionHours));
+        if (purged > 0) {
+            log.info("Purged {} terminal communication outbox rows older than {}h", purged, retentionHours);
+        }
+    }
+
+    @EventListener(ApplicationReadyEvent.class)
+    public void reportDeliveryStatus() {
+        boolean active = emailPortProvider.getIfAvailable() != null && properties.isWorkerEnabled();
+        log.info("Transactional communication delivery active={} region={} workerEnabled={} retentionHours={}",
+                active, properties.getRegion(), properties.isWorkerEnabled(), properties.getRetentionHours());
+    }
+
+    private void markFailure(CommunicationOutboxMessage message, DeliveryResult result, OffsetDateTime now) {
+        OffsetDateTime nextAttempt = result.retryable()
+                ? now.plusSeconds(properties.getRetryDelaySeconds())
+                : null;
+        outboxRepository.markFailure(
+                message.id(),
+                result.retryable(),
+                result.errorCode(),
+                result.errorMessage(),
+                nextAttempt,
+                properties.getMaxAttempts(),
+                now
+        );
+    }
+}

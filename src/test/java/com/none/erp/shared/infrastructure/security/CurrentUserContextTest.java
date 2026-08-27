@@ -18,7 +18,7 @@ class CurrentUserContextTest {
 
     @Test
     void regularUserCannotWriteToAnotherOrganization() {
-        CurrentUserContext.set(7L, 42L, List.of("CASHIER"));
+        CurrentUserContext.set(7L, 42L, List.of("CASHIER"), null);
 
         assertThat(CurrentUserContext.getEffectiveOrganizationId()).isEqualTo(42L);
         assertThat(CurrentUserContext.resolveWriteOrganizationId(99L)).isEqualTo(42L);
@@ -26,7 +26,7 @@ class CurrentUserContextTest {
 
     @Test
     void superadminMaySelectExplicitTargetOrganizationForWrites() {
-        CurrentUserContext.set(1L, 42L, List.of(SecurityConstants.ROLE_SUPER_ADMIN));
+        CurrentUserContext.set(1L, 42L, List.of(SecurityConstants.ROLE_SUPER_ADMIN), null);
 
         assertThat(CurrentUserContext.isSuperAdmin()).isTrue();
         assertThat(CurrentUserContext.getEffectiveOrganizationId()).isNull();
@@ -35,7 +35,7 @@ class CurrentUserContextTest {
 
     @Test
     void superadminWriteRequiresTargetOrganization() {
-        CurrentUserContext.set(1L, 42L, List.of(SecurityConstants.ROLE_SUPER_ADMIN));
+        CurrentUserContext.set(1L, 42L, List.of(SecurityConstants.ROLE_SUPER_ADMIN), null);
 
         assertThatThrownBy(() -> CurrentUserContext.resolveWriteOrganizationId(null))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -44,7 +44,7 @@ class CurrentUserContextTest {
 
     @Test
     void clearRemovesAllContextValues() {
-        CurrentUserContext.set(7L, 42L, List.of("CASHIER"));
+        CurrentUserContext.set(7L, 42L, List.of("CASHIER"), null);
 
         CurrentUserContext.clear();
 

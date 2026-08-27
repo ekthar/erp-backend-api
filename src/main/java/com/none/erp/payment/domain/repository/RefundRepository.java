@@ -20,4 +20,21 @@ public interface RefundRepository {
     Optional<BigDecimal> findTotalRefundedAmountByPaymentId(Long paymentId);
     boolean existsBySaleIdAndStatusIn(Long saleId, List<String> statuses);
     boolean existsByPaymentIdAndStatusIn(Long paymentId, List<String> statuses);
+
+    boolean claimApprovedForProcessing(Long refundId, Long organizationId);
+    default Optional<BigDecimal> findTotalRefundedAmountBySaleId(Long saleId, Long organizationId) {
+        return findTotalRefundedAmountBySaleId(saleId);
+    }
+
+    default Optional<BigDecimal> findTotalRefundedAmountByPaymentId(Long paymentId, Long organizationId) {
+        return findTotalRefundedAmountByPaymentId(paymentId);
+    }
+
+    default boolean existsBySaleIdAndStatusIn(Long saleId, List<String> statuses, Long organizationId) {
+        return existsBySaleIdAndStatusIn(saleId, statuses);
+    }
+
+    default boolean existsByPaymentIdAndStatusIn(Long paymentId, List<String> statuses, Long organizationId) {
+        return existsByPaymentIdAndStatusIn(paymentId, statuses);
+    }
 }

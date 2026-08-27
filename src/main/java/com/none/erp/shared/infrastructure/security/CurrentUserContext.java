@@ -10,18 +10,24 @@ public final class CurrentUserContext {
     private static final ThreadLocal<Long> CURRENT_USER_ID = new ThreadLocal<>();
     private static final ThreadLocal<Long> CURRENT_ORGANIZATION_ID = new ThreadLocal<>();
     private static final ThreadLocal<List<String>> CURRENT_ROLE_CODES = new ThreadLocal<>();
+    private static final ThreadLocal<Long> CURRENT_ACTIVE_STORE_ID = new ThreadLocal<>();
 
     private CurrentUserContext() {
     }
 
     public static void set(Long userId, Long organizationId) {
-        set(userId, organizationId, List.of());
+        set(userId, organizationId, List.of(), null);
     }
 
     public static void set(Long userId, Long organizationId, List<String> roleCodes) {
+        set(userId, organizationId, roleCodes, null);
+    }
+
+    public static void set(Long userId, Long organizationId, List<String> roleCodes, Long activeStoreId) {
         CURRENT_USER_ID.set(userId);
         CURRENT_ORGANIZATION_ID.set(organizationId);
         CURRENT_ROLE_CODES.set(roleCodes == null ? List.of() : List.copyOf(roleCodes));
+        CURRENT_ACTIVE_STORE_ID.set(activeStoreId);
     }
 
     public static Optional<Long> getCurrentUserId() {
@@ -30,6 +36,10 @@ public final class CurrentUserContext {
 
     public static Optional<Long> getCurrentOrganizationId() {
         return Optional.ofNullable(CURRENT_ORGANIZATION_ID.get());
+    }
+
+    public static Optional<Long> getCurrentActiveStoreId() {
+        return Optional.ofNullable(CURRENT_ACTIVE_STORE_ID.get());
     }
 
     public static boolean isSuperAdmin() {
@@ -67,9 +77,28 @@ public final class CurrentUserContext {
         return organizationId;
     }
 
+    /**
+     * Resolves the target store ID for write operations. Regular users are forced to use
+     * their active store context; super admins or org admins can explicitly override the target store.
+     */
+    public static Long resolveWriteStoreId(Long targetStoreId) {
+        Optional<Long> activeStore = getCurrentActiveStoreId();
+        if (activeStore.isPresent()) {
+            return activeStore.get();
+        }
+        // Fallback for OrgAdmins / SuperAdmins who operate outside a specific store context
+        if (targetStoreId != null) {
+            return targetStoreId;
+        }
+        throw new IllegalArgumentException(
+                "Target store ID must be provided when operating outside an active store context."
+        );
+    }
+
     public static void clear() {
         CURRENT_USER_ID.remove();
         CURRENT_ORGANIZATION_ID.remove();
         CURRENT_ROLE_CODES.remove();
+        CURRENT_ACTIVE_STORE_ID.remove();
     }
 }

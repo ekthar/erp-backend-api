@@ -2,8 +2,13 @@ package com.none.erp.register.infrastructure.persistence.jooq;
 
 import com.none.erp.register.domain.model.Register;
 import com.none.erp.register.domain.repository.RegisterRepository;
+import com.none.erp.shared.application.dto.ResponseDto;
+import com.none.erp.shared.infrastructure.security.DataScopeEvaluator;
+import com.none.erp.store.domain.model.Store;
+import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record;
+import org.jooq.impl.DSL;
 import org.springframework.stereotype.Repository;
 
 import java.time.OffsetDateTime;
@@ -17,9 +22,11 @@ import static org.jooq.impl.DSL.table;
 public class JooqRegisterRepository implements RegisterRepository {
 
     private final DSLContext dsl;
+    private final DataScopeEvaluator dataScopeEvaluator;
 
-    public JooqRegisterRepository(DSLContext dsl) {
+    public JooqRegisterRepository(DSLContext dsl, DataScopeEvaluator dataScopeEvaluator) {
         this.dsl = dsl;
+        this.dataScopeEvaluator = dataScopeEvaluator;
     }
 
     @Override
@@ -41,14 +48,35 @@ public class JooqRegisterRepository implements RegisterRepository {
     }
 
     @Override
-    public List<Register> findAllByStoreId(Long storeId, int limit, int offset) {
-        return dsl.selectFrom(table("registers"))
-                .where(field("store_id", Long.class).eq(storeId))
+    public ResponseDto.PageResult<Register> findAllByStoreId(Long organizationId, Long storeId, String search, int limit, int offset, DataScopeEvaluator.ScopeType evaluatedScope) {
+        Condition condition = dataScopeEvaluator.buildCondition(
+                DSL.field("organization_id", Long.class),
+                DSL.field("store_id", Long.class),
+                DSL.field("created_by", Long.class),
+                null,
+                evaluatedScope
+        );
+
+        if (search != null && !search.trim().isEmpty()) {
+            String searchPattern = "%" + search.trim() + "%";
+            condition = condition.and(
+                    field("code", String.class).likeIgnoreCase(searchPattern)
+                            .or(field("name", String.class).likeIgnoreCase(searchPattern))
+            );
+        }
+
+        List<Register> content = dsl.selectFrom(table("registers"))
+                .where(condition)
                 .orderBy(field("id", Long.class).desc())
                 .limit(limit)
                 .offset(offset)
-                .fetch()
-                .map(this::mapRecordToRegister);
+                .fetch(this::mapRecordToRegister);
+
+        long totalElements = dsl.fetchCount(
+                dsl.select(field("id")).from(table("registers")).where(condition)
+        );
+
+        return new ResponseDto.PageResult<>(content, totalElements);
     }
 
     @Override
@@ -76,7 +104,7 @@ public class JooqRegisterRepository implements RegisterRepository {
             Record resultRecord =null;
             try {
                 resultRecord = dsl.insertInto(table("registers"))
-                        .set(field("organization_id"), register.getOrganizationIdId())
+                        .set(field("organization_id"), register.getOrganizationId())
                         .set(field("store_id"), register.getStoreId())
                         .set(field("code"), register.getCode())
                         .set(field("name"), register.getName())
@@ -103,7 +131,7 @@ public class JooqRegisterRepository implements RegisterRepository {
 
             return new Register(
                     generatedId,
-                    register.getOrganizationIdId(),
+                    register.getOrganizationId(),
                     register.getStoreId(),
                     null,
                     register.getCode(),
@@ -166,5 +194,19 @@ public class JooqRegisterRepository implements RegisterRepository {
                 r.get("created_at", OffsetDateTime.class),
                 r.get("updated_at", OffsetDateTime.class)
         );
+    }
+
+    @Override
+    public Optional<Register> findByIdAndStoreIdOrgId(Long id, Long storeId, Long organizationId) {
+        Condition condition = field("id").eq(id);
+        if (organizationId != null) {
+            condition = condition.and(field("organization_id").eq(organizationId));
+        }
+        condition = condition.and(field("store_id").eq(storeId));
+
+        return dsl.selectFrom(table("registers"))
+                .where(condition)
+                .fetchOptional()
+                .map(this::mapRecordToRegister);
     }
 }

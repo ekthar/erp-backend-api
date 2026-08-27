@@ -42,7 +42,7 @@ public class Register {
     }
 
     public Long getId() { return id; }
-    public Long getOrganizationIdId() { return organizationId; }
+    public Long getOrganizationId() { return organizationId; }
     public Long getStoreId() { return storeId; }
     public Store getStore() { return store; }
     public String getCode() { return code; }

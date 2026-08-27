@@ -11,15 +11,22 @@ import org.springframework.stereotype.Repository;
 
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 
 import static org.jooq.impl.DSL.field;
+import static org.jooq.impl.DSL.lower;
 import static org.jooq.impl.DSL.select;
 import static org.jooq.impl.DSL.table;
 
 @Repository
 public class JooqBarcodeRepository implements BarcodeRepository {
+
+    private static final int IN_CLAUSE_CHUNK = 1000;
 
     private final DSLContext dsl;
 
@@ -56,6 +63,15 @@ public class JooqBarcodeRepository implements BarcodeRepository {
     }
 
     @Override
+    public List<Barcode> findAllByOrganizationId(Long organizationId) {
+        return dsl.selectFrom(table("product_barcodes"))
+                .where(organizationProductCondition(field("product_id", Long.class), organizationId))
+                .orderBy(field("product_id", Long.class).asc(), field("id", Long.class).asc())
+                .fetch()
+                .map(this::mapRecordToBarcode);
+    }
+
+    @Override
     public Optional<Barcode> findByProductIdAndKind(
             Long productId,
             Long organizationId,
@@ -79,6 +95,32 @@ public class JooqBarcodeRepository implements BarcodeRepository {
                 .and(organizationProductCondition(field("product_id", Long.class), organizationId))
                 .fetchOptional()
                 .map(this::mapRecordToBarcode);
+    }
+
+    @Override
+    public boolean existsByValue(String barcode) {
+        return dsl.fetchExists(
+                dsl.selectFrom(table("product_barcodes"))
+                        .where(field("barcode", String.class).eq(barcode)));
+    }
+
+    @Override
+    public List<String> findExistingValues(Collection<String> candidateBarcodes) {
+        List<String> normalized = candidateBarcodes == null ? List.of() : candidateBarcodes.stream()
+                .filter(Objects::nonNull)
+                .map(value -> value.toLowerCase(Locale.ROOT))
+                .distinct()
+                .toList();
+        List<String> found = new ArrayList<>();
+        for (int start = 0; start < normalized.size(); start += IN_CLAUSE_CHUNK) {
+            found.addAll(dsl.select(lower(field("barcode", String.class)))
+                    .from(table("product_barcodes"))
+                    .where(lower(field("barcode", String.class)).in(
+                            normalized.subList(start, Math.min(start + IN_CLAUSE_CHUNK, normalized.size()))))
+                    .fetch()
+                    .map(record -> record.get(0, String.class)));
+        }
+        return found;
     }
 
     @Override

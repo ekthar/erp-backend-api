@@ -7,6 +7,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.jooq.exception.IntegrityConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -249,6 +250,26 @@ public class GlobalExceptionHandler {
     ) {
         return ResponseEntity.status(status).body(
                 ApiErrorResponse.of(status.value(), status.getReasonPhrase(), message, path)
+        );
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ApiErrorResponse> handleDataIntegrityViolationException(
+            DataIntegrityViolationException exception,
+            HttpServletRequest request
+    ) {
+        log.error("Database constraint violation at {}: {}", request.getRequestURI(), exception.getMostSpecificCause().getMessage());
+
+        String userMessage = "The operation could not be completed because it violates a database constraint.";
+        // Optional: Extract specific foreign key or unique constraint context
+        String causeMessage = exception.getMostSpecificCause().getMessage();
+        if (causeMessage != null && causeMessage.toLowerCase().contains("foreign key constraint")) {
+            userMessage = "The referenced resource or record does not exist, or it is currently linked to other active records.";
+        }
+        return response(
+                HttpStatus.CONFLICT,
+                userMessage,
+                request.getRequestURI()
         );
     }
 }
