@@ -16,4 +16,6 @@ public interface PaymentRepository {
     void update(Long id, Payment payment);
     void deleteById(Long id);
     Optional<BigDecimal> findAmountById(Long id);
+    /** Targeted status transition used by gateway webhook confirmations. */
+    void updateStatus(Long id, String status);
 }

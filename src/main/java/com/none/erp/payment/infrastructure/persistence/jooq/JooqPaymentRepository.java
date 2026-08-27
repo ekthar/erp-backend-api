@@ -150,6 +150,15 @@ public class JooqPaymentRepository implements PaymentRepository {
                 .execute();
     }
 
+    @Override
+    @Transactional
+    public void updateStatus(Long id, String status) {
+        dsl.update(PAYMENTS)
+                .set(field("status"), status)
+                .where(field("id").eq(id))
+                .execute();
+    }
+
     private Payment mapRecordToPayment(Record record) {
         return new Payment(
                 record.get(field("id"), Long.class),

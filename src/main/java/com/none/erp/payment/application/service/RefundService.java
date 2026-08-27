@@ -6,6 +6,8 @@ import com.none.erp.payment.domain.model.Refund;
 import com.none.erp.payment.domain.repository.RefundRepository;
 import com.none.erp.shared.application.dto.PageResponse;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -15,13 +17,18 @@ import com.none.erp.payment.domain.validation.RefundValidationPolicy;
 @Service
 public class RefundService {
 
+    private static final Logger log = LoggerFactory.getLogger(RefundService.class);
+
     private final RefundRepository refundRepository;
     private final RefundValidationPolicy refundValidationPolicy;
+    private final PaymentGatewayService paymentGatewayService;
 
     public RefundService(RefundRepository refundRepository,
-                         RefundValidationPolicy refundValidationPolicy) {
+                         RefundValidationPolicy refundValidationPolicy,
+                         PaymentGatewayService paymentGatewayService) {
         this.refundRepository = refundRepository;
         this.refundValidationPolicy = refundValidationPolicy;
+        this.paymentGatewayService = paymentGatewayService;
     }
 
     @Transactional
@@ -133,6 +140,18 @@ public class RefundService {
         );
 
         refundRepository.update(id, updated);
+
+        if (approved && updated.getPaymentId() != null) {
+            try {
+                paymentGatewayService.initiateGatewayRefund(
+                                updated.getPaymentId(), updated.getAmount(), updated.getRefundNo(), reason)
+                        .ifPresent(gatewayRefundId -> refundRepository.updateGatewayRefundId(id, gatewayRefundId));
+            } catch (RuntimeException exception) {
+                // A gateway outage must not lose the approval; manual follow-up applies.
+                log.warn("Gateway refund could not be initiated for refund {}; manual follow-up required", id, exception);
+            }
+        }
+
         return getRefundById(id);
     }
 

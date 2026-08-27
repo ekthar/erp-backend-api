@@ -128,6 +128,39 @@ public class JooqPaymentTransactionRepository implements PaymentTransactionRepos
         return new PageResult<>(content, totalElements);
     }
 
+    @Override
+    public Optional<PaymentTransaction> findLatestByProviderAndTransactionId(String provider, String transactionId) {
+        return dsl.selectFrom(TRANSACTIONS)
+                .where(field("provider", String.class).eq(provider))
+                .and(field("provider_transaction_id", String.class).eq(transactionId))
+                .orderBy(field("id", Long.class).desc())
+                .limit(1)
+                .fetchOptional(this::mapRecordToTransaction);
+    }
+
+    @Override
+    public boolean existsByProviderAndTransactionIdAndStatus(String provider, String transactionId, String status) {
+        return dsl.fetchExists(
+                dsl.selectOne()
+                        .from(TRANSACTIONS)
+                        .where(field("provider", String.class).eq(provider))
+                        .and(field("provider_transaction_id", String.class).eq(transactionId))
+                        .and(field("status", String.class).eq(status))
+        );
+    }
+
+    @Override
+    public Optional<PaymentTransaction> findLatestByProviderAndPaymentIdAndStatus(
+            String provider, Long paymentId, String status) {
+        return dsl.selectFrom(TRANSACTIONS)
+                .where(field("provider", String.class).eq(provider))
+                .and(field("payment_id", Long.class).eq(paymentId))
+                .and(field("status", String.class).eq(status))
+                .orderBy(field("id", Long.class).desc())
+                .limit(1)
+                .fetchOptional(this::mapRecordToTransaction);
+    }
+
     private PaymentTransaction mapRecordToTransaction(Record record) {
         return new PaymentTransaction(
                 record.get(field("id"), Long.class),

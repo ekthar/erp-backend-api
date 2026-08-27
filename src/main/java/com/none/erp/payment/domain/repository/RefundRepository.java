@@ -20,4 +20,8 @@ public interface RefundRepository {
     Optional<BigDecimal> findTotalRefundedAmountByPaymentId(Long paymentId);
     boolean existsBySaleIdAndStatusIn(Long saleId, List<String> statuses);
     boolean existsByPaymentIdAndStatusIn(Long paymentId, List<String> statuses);
+    /** Targeted gateway-support updates; avoid full-row rewrites from webhook flows. */
+    void updateStatus(Long id, String status);
+    void updateGatewayRefundId(Long id, String gatewayRefundId);
+    Optional<Refund> findByGatewayRefundId(String gatewayRefundId);
 }

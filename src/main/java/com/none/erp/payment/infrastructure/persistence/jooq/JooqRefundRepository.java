@@ -228,4 +228,32 @@ public class JooqRefundRepository implements RefundRepository {
         );
     }
 
+    @Override
+    @Transactional
+    public void updateStatus(Long id, String status) {
+        dsl.update(REFUNDS)
+                .set(statusField, status)
+                .where(field("id").eq(id))
+                .execute();
+    }
+
+    @Override
+    @Transactional
+    public void updateGatewayRefundId(Long id, String gatewayRefundId) {
+        dsl.update(REFUNDS)
+                .set(field("gateway_refund_id", String.class), gatewayRefundId)
+                .where(field("id").eq(id))
+                .execute();
+    }
+
+    @Override
+    public Optional<Refund> findByGatewayRefundId(String gatewayRefundId) {
+        if (gatewayRefundId == null || gatewayRefundId.isBlank()) {
+            return Optional.empty();
+        }
+        return dsl.selectFrom(REFUNDS)
+                .where(field("gateway_refund_id", String.class).eq(gatewayRefundId))
+                .fetchOptional(this::mapRecordToRefund);
+    }
+
 }
