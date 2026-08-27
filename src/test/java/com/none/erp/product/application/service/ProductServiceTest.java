@@ -14,6 +14,8 @@ import com.none.erp.shared.application.dto.PageResponse;
 import com.none.erp.shared.infrastructure.audit.AuditLogWriter;
 import com.none.erp.shared.infrastructure.exception.MissingOrganizationContextException;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
+import com.none.erp.shared.infrastructure.constant.SecurityConstants;
+
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -202,6 +204,23 @@ class ProductServiceTest {
         assertThat(response.isActive()).isFalse();
         verify(productRepository).update(any(Product.class), eq(3L));
         verify(auditLogWriter).write(eq(42L), eq(7L), eq("PRODUCT"), eq(100L), eq("DEACTIVATE"), any(String.class), any(String.class));
+    }
+
+    @Test
+    void superadminCanUpdateProductFromAnotherOrganization() {
+        CurrentUserContext.set(1L, 42L, List.of(SecurityConstants.ROLE_SUPER_ADMIN), null);
+        Product existing = product(100L, 99L, 3L);
+        Product saved = product(100L, 99L, 4L);
+        when(productRepository.findByIdAndOrganizationId(100L, null)).thenReturn(Optional.of(existing));
+        when(productRepository.update(any(Product.class), eq(3L))).thenReturn(Optional.of(saved));
+
+        ProductResponse response = productService.updateProduct(100L,
+                new UpdateProductRequest("Updated", null, "STOCK", null, null, null, true, 3L));
+
+        assertThat(response.organizationId()).isEqualTo(99L);
+        verify(productRepository).findByIdAndOrganizationId(100L, null);
+        verify(productRepository).update(any(Product.class), eq(3L));
+        verify(auditLogWriter).write(eq(99L), eq(1L), eq("PRODUCT"), eq(100L), eq("UPDATE"), any(), any());
     }
 
     @Test
