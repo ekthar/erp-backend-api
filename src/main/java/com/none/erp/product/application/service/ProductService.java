@@ -14,6 +14,8 @@ import com.none.erp.product.domain.exception.ProductNotFoundException;
 import com.none.erp.product.domain.exception.ProductVersionConflictException;
 import com.none.erp.product.domain.model.Product;
 import com.none.erp.product.domain.repository.ProductRepository;
+import com.none.erp.product.event.ProductUpdatedEvent;
+import com.none.erp.outbox.application.OutboxEventAppender;
 import com.none.erp.shared.application.dto.PageResponse;
 import com.none.erp.shared.infrastructure.audit.AuditLogWriter;
 import com.none.erp.shared.infrastructure.exception.MissingOrganizationContextException;
@@ -38,19 +40,22 @@ public class ProductService {
     private final BrandRepository brandRepository;
     private final AuditLogWriter auditLogWriter;
     private final ObjectMapper objectMapper;
+    private final OutboxEventAppender outboxEventAppender;
 
     public ProductService(ProductRepository productRepository,
                           BarcodeService barcodeService,
                           CategoryRepository categoryRepository,
                           BrandRepository brandRepository,
                           AuditLogWriter auditLogWriter,
-                          ObjectMapper objectMapper) {
+                          ObjectMapper objectMapper,
+                          OutboxEventAppender outboxEventAppender) {
         this.productRepository = productRepository;
         this.barcodeService = barcodeService;
         this.categoryRepository = categoryRepository;
         this.brandRepository = brandRepository;
         this.auditLogWriter = auditLogWriter;
         this.objectMapper = objectMapper;
+        this.outboxEventAppender = outboxEventAppender;
     }
 
     @Transactional
@@ -183,6 +188,12 @@ public class ProductService {
                 toAuditJson(existing),
                 toAuditJson(saved)
         );
+
+        outboxEventAppender.append(new ProductUpdatedEvent(
+                saved.getOrganizationId(), saved.getId(), saved.getSku(), saved.getName(), saved.getDescription(),
+                saved.getCategoryId(), saved.getBrandId(), saved.getProductType(), saved.isTrackBatch(),
+                saved.isTrackSerial(), saved.isTrackExpiry(), saved.isActive(), saved.getVersion(),
+                saved.getUpdatedAt()));
         return mapToResponse(saved);
     }
 

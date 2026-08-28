@@ -52,6 +52,9 @@ class ProductServiceTest {
     @Spy
     private ObjectMapper objectMapper = new ObjectMapper();
 
+    @Mock
+    private com.none.erp.outbox.application.OutboxEventAppender outboxEventAppender;
+
     @InjectMocks
     private ProductService productService;
 
