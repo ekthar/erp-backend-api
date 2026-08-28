@@ -1,6 +1,7 @@
 package com.none.erp.payment.domain.validation;
 
 import com.none.erp.payment.application.dto.PaymentRefundDto;
+import com.none.erp.payment.domain.enums.RefundStatus;
 import com.none.erp.payment.domain.repository.PaymentRepository;
 import com.none.erp.payment.domain.repository.RefundRepository;
 import com.none.erp.payment.domain.repository.SalexRepository;
@@ -33,9 +34,9 @@ public class RefundValidationPolicy {
             PaymentRefundDto.CreateRefundRequest request, Long organizationId) {
         boolean hasPendingRefund = request.paymentId() != null
                 ? refundRepository.existsByPaymentIdAndStatusIn(request.paymentId(), List.of(
-                PaymentRefundDto.RefundStatus.PENDING_AUTHORIZATION.name()), organizationId)
+                RefundStatus.PENDING_AUTHORIZATION.code()), organizationId)
                 : refundRepository.existsBySaleIdAndStatusIn(request.saleId(), List.of(
-                PaymentRefundDto.RefundStatus.PENDING_AUTHORIZATION.name()), organizationId);
+                RefundStatus.PENDING_AUTHORIZATION.code()), organizationId);
         if (hasPendingRefund) {
             throw new IllegalStateException("An active refund request is already being processed for this transaction.");
         }

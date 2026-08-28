@@ -3,20 +3,25 @@ package com.none.erp.payment.application.service;
 import com.none.erp.payment.application.dto.PaymentDto.*;
 import com.none.erp.payment.domain.model.Payment;
 import com.none.erp.payment.domain.repository.PaymentRepository;
+import com.none.erp.payment.event.PaymentCapturedEvent;
+import com.none.erp.outbox.application.OutboxEventAppender;
 import com.none.erp.shared.application.dto.PageResponse;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 
 @Service
 public class PaymentService {
 
     private final PaymentRepository paymentRepository;
+    private final OutboxEventAppender outboxEventAppender;
 
-    public PaymentService(PaymentRepository paymentRepository) {
+    public PaymentService(PaymentRepository paymentRepository, OutboxEventAppender outboxEventAppender) {
         this.paymentRepository = paymentRepository;
+        this.outboxEventAppender = outboxEventAppender;
     }
 
     @Transactional
@@ -38,6 +43,10 @@ public class PaymentService {
         );
 
         Payment saved = paymentRepository.save(payment);
+        outboxEventAppender.append(new PaymentCapturedEvent(
+                saved.getOrganizationId(), saved.getId(), saved.getSaleId(), saved.getPaymentMethodId(),
+                saved.getAmount(), saved.getCurrency(), saved.getReferenceNo(), saved.getStatus(),
+                saved.getPaidAt(), OffsetDateTime.now()));
         return mapToResponse(saved);
     }
 

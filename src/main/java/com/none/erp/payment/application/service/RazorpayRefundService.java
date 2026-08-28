@@ -1,5 +1,6 @@
 package com.none.erp.payment.application.service;
 
+import com.none.erp.payment.domain.enums.RefundStatus;
 import com.none.erp.payment.domain.model.Payment;
 import com.none.erp.payment.domain.model.Refund;
 import com.none.erp.payment.domain.repository.PaymentGatewayOrderRepository;
@@ -46,11 +47,12 @@ public class RazorpayRefundService {
                 .orElseThrow(() -> new IllegalArgumentException("Organization context is required"));
         Refund refund = refundRepository.findByIdAndOrganizationId(refundId, organizationId)
                 .orElseThrow(() -> new IllegalArgumentException("Refund not found"));
-        if ("PROCESSED".equalsIgnoreCase(refund.getStatus())) return;
-        if ("PROCESSING".equalsIgnoreCase(refund.getStatus())) {
+        RefundStatus currentStatus = RefundStatus.fromCode(refund.getStatus());
+        if (currentStatus == RefundStatus.PROCESSED) return;
+        if (currentStatus == RefundStatus.PROCESSING) {
             throw new IllegalStateException("Refund is already being processed");
         }
-        if (!"APPROVED".equalsIgnoreCase(refund.getStatus())) {
+        if (currentStatus != RefundStatus.APPROVED) {
             throw new IllegalStateException("Only an approved refund can be sent to Razorpay");
         }
         if (refund.getPaymentId() == null) {
@@ -81,7 +83,7 @@ public class RazorpayRefundService {
             finalizer.recordSuccess(refundId, refund, PROVIDER,
                     result.refundId(), result.status(), refund.getRefundNo(), now);
         } catch (RuntimeException exception) {
-            refundRepository.update(refundId, withStatus(refund, "FAILED", OffsetDateTime.now()));
+            refundRepository.update(refundId, withStatus(refund, RefundStatus.FAILED.code(), OffsetDateTime.now()));
             throw exception;
         }
     }

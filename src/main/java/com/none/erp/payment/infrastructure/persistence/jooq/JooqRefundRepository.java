@@ -1,7 +1,7 @@
 package com.none.erp.payment.infrastructure.persistence.jooq;
 
 import com.none.erp.payment.application.dto.PaymentDto.PageResult;
-import com.none.erp.payment.application.dto.PaymentRefundDto;
+import com.none.erp.payment.domain.enums.RefundStatus;
 import com.none.erp.payment.domain.model.Refund;
 import com.none.erp.payment.domain.repository.RefundRepository;
 import org.jooq.*;
@@ -179,7 +179,7 @@ public class JooqRefundRepository implements RefundRepository {
         BigDecimal total = dsl.select(DSL.coalesce(DSL.sum(amountField), BigDecimal.ZERO))
                 .from(REFUNDS)
                 .where(saleIdField.eq(saleId))
-                .and(statusField.eq(PaymentRefundDto.RefundStatus.APPROVED.name()))
+                .and(statusField.eq(RefundStatus.APPROVED.code()))
                 .fetchOne(0, BigDecimal.class);
 
         return Optional.of(total != null ? total : BigDecimal.ZERO);
@@ -194,7 +194,7 @@ public class JooqRefundRepository implements RefundRepository {
         BigDecimal total = dsl.select(DSL.coalesce(DSL.sum(amountField), BigDecimal.ZERO))
                 .from(REFUNDS)
                 .where(paymentIdField.eq(paymentId))
-                .and(statusField.eq(PaymentRefundDto.RefundStatus.APPROVED.name()))
+                .and(statusField.eq(RefundStatus.APPROVED.code()))
                 .fetchOne(0, BigDecimal.class);
 
         return Optional.of(total != null ? total : BigDecimal.ZERO);
@@ -234,7 +234,7 @@ public class JooqRefundRepository implements RefundRepository {
                 .from(REFUNDS)
                 .where(saleIdField.eq(saleId))
                 .and(DSL.field("organization_id", Long.class).eq(organizationId))
-                .and(statusField.eq(PaymentRefundDto.RefundStatus.APPROVED.name()))
+                .and(statusField.eq(RefundStatus.APPROVED.code()))
                 .fetchOne(0, BigDecimal.class);
         return Optional.of(total != null ? total : BigDecimal.ZERO);
     }
@@ -246,7 +246,7 @@ public class JooqRefundRepository implements RefundRepository {
                 .from(REFUNDS)
                 .where(paymentIdField.eq(paymentId))
                 .and(DSL.field("organization_id", Long.class).eq(organizationId))
-                .and(statusField.eq(PaymentRefundDto.RefundStatus.APPROVED.name()))
+                .and(statusField.eq(RefundStatus.APPROVED.code()))
                 .fetchOne(0, BigDecimal.class);
         return Optional.of(total != null ? total : BigDecimal.ZERO);
     }
@@ -273,10 +273,10 @@ public class JooqRefundRepository implements RefundRepository {
     @Transactional
     public boolean claimApprovedForProcessing(Long refundId, Long organizationId) {
         return dsl.update(REFUNDS)
-                .set(statusField, "PROCESSING")
+                .set(statusField, RefundStatus.PROCESSING.code())
                 .where(field("id", Long.class).eq(refundId))
                 .and(DSL.field("organization_id", Long.class).eq(organizationId))
-                .and(statusField.eq(PaymentRefundDto.RefundStatus.APPROVED.name()))
+                .and(statusField.eq(RefundStatus.APPROVED.code()))
                 .execute() == 1;
     }
 }

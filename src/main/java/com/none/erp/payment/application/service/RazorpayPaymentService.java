@@ -7,6 +7,7 @@ import com.none.erp.payment.domain.repository.PaymentGatewayOrderRepository;
 import com.none.erp.payment.domain.repository.PaymentGatewayOrderRepository.GatewayOrder;
 import com.none.erp.sale.domain.repository.SaleRepository;
 import com.none.erp.sale.domain.model.Sale;
+import com.none.erp.sale.domain.model.SaleStatus;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
@@ -42,7 +43,7 @@ public class RazorpayPaymentService {
                 .orElseThrow(() -> new IllegalArgumentException("Organization context is required"));
         Sale sale = saleRepository.findById(request.saleId(), organizationId)
                 .orElseThrow(() -> new IllegalArgumentException("Sale not found with ID: " + request.saleId()));
-        if (!"DRAFT".equalsIgnoreCase(sale.getStatus()) && !"PAYMENT_FAILED".equalsIgnoreCase(sale.getStatus())) {
+        if (!SaleStatus.fromCode(sale.getStatus()).acceptsPaymentInitiation()) {
             throw new IllegalStateException("A Razorpay order can only be created for an unpaid sale");
         }
         orderRepository.lockIdempotencyKey(organizationId, PROVIDER, request.idempotencyKey());

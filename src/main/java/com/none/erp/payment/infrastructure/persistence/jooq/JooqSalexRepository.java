@@ -1,7 +1,7 @@
 package com.none.erp.payment.infrastructure.persistence.jooq;
 
-import com.none.erp.payment.application.dto.PaymentRefundDto;
 import com.none.erp.payment.domain.enums.PaymentStatus;
+import com.none.erp.payment.domain.enums.RefundStatus;
 import com.none.erp.payment.domain.repository.SalexRepository;
 import org.jooq.DSLContext;
 import org.jooq.Field;
@@ -34,7 +34,7 @@ public class JooqSalexRepository implements SalexRepository {
         BigDecimal total = dsl.select(DSL.coalesce(DSL.sum(amountField), BigDecimal.ZERO))
                 .from(SALES)
                 .where(saleIdField.eq(saleId))
-                .and(statusField.ne(PaymentRefundDto.RefundStatus.APPROVED.name()))
+                .and(statusField.ne(RefundStatus.APPROVED.code()))
                 .fetchOne(0, BigDecimal.class);
 
         return Optional.of(total != null ? total : BigDecimal.ZERO);

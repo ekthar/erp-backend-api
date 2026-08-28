@@ -2,8 +2,11 @@ package com.none.erp.payment.application.service;
 
 import com.none.erp.payment.application.dto.PaymentDto.PageResult;
 import com.none.erp.payment.application.dto.PaymentRefundDto.*;
+import com.none.erp.payment.domain.enums.RefundStatus;
 import com.none.erp.payment.domain.model.Refund;
 import com.none.erp.payment.domain.repository.RefundRepository;
+import com.none.erp.payment.event.PaymentRefundedEvent;
+import com.none.erp.outbox.application.OutboxEventAppender;
 import com.none.erp.shared.application.dto.PageResponse;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import org.slf4j.Logger;
@@ -11,6 +14,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 
 import com.none.erp.payment.domain.validation.RefundValidationPolicy;
@@ -21,11 +25,14 @@ public class RefundService {
 
     private final RefundRepository refundRepository;
     private final RefundValidationPolicy refundValidationPolicy;
+    private final OutboxEventAppender outboxEventAppender;
 
     public RefundService(RefundRepository refundRepository,
-                         RefundValidationPolicy refundValidationPolicy) {
+                         RefundValidationPolicy refundValidationPolicy,
+                         OutboxEventAppender outboxEventAppender) {
         this.refundRepository = refundRepository;
         this.refundValidationPolicy = refundValidationPolicy;
+        this.outboxEventAppender = outboxEventAppender;
     }
 
     @Transactional
@@ -42,11 +49,15 @@ public class RefundService {
                 req.refundNo(),
                 req.amount(),
                 req.reason(),
-                RefundStatus.PENDING_AUTHORIZATION.name(),
+                RefundStatus.PENDING_AUTHORIZATION.code(),
                 req.refundedAt()
         );
 
         Refund saved = refundRepository.save(refund);
+        outboxEventAppender.append(new PaymentRefundedEvent(
+                saved.getOrganizationId(), saved.getId(), saved.getSaleId(), saved.getPaymentId(),
+                saved.getRefundNo(), saved.getAmount(), saved.getReason(), saved.getStatus(),
+                saved.getRefundedAt(), OffsetDateTime.now()));
         return mapToResponse(saved);
     }
 
@@ -132,7 +143,7 @@ public class RefundService {
                 refund.getRefundNo(),
                 refund.getAmount(),
                 reason,
-                approved ? RefundStatus.APPROVED.name() : RefundStatus.REJECTED.name(),
+                approved ? RefundStatus.APPROVED.code() : RefundStatus.REJECTED.code(),
                 refund.getRefundedAt()
         );
 

@@ -41,14 +41,6 @@ public class PaymentRefundDto {
             OffsetDateTime refundedAt
     ) {}
 
-    public enum RefundStatus {
-        PENDING_AUTHORIZATION,
-        APPROVED,
-        REJECTED,
-        PROCESSED,
-        FAILED
-    }
-
     public record AuthorizeRefundRequest(
             @NotNull(message = "Approval status (approved) must be specified")
             Boolean approved,
