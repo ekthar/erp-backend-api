@@ -12,29 +12,65 @@ import org.springframework.stereotype.Service;
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
+/**
+ * Issues and validates access tokens. Beyond the signature it now asserts the issuer and audience,
+ * stamps a unique token id ({@code jti}) so individual tokens can be revoked, and resolves the
+ * signing key by key id ({@code kid}) so the signing secret can be rotated without invalidating
+ * every live token at once.
+ *
+ * <p>Key rotation: the active secret signs new tokens and its {@code kid} is written into the header.
+ * An optional previous secret is kept for verification only, so tokens signed just before a rotation
+ * keep validating until they expire. Verification selects the key named by the token's {@code kid}.
+ */
 @Service
 public class JwtTokenService {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(JwtTokenService.class);
     private static final int MINIMUM_SECRET_LENGTH = 32;
+    private static final String ACTIVE_KID = "active";
+    private static final String PREVIOUS_KID = "previous";
 
-    private final SecretKey key;
+    private final Map<String, SecretKey> verificationKeys = new LinkedHashMap<>();
+    private final SecretKey signingKey;
+    private final String activeKid;
     private final long expirationInMs;
+    private final String issuer;
+    private final String audience;
 
     public JwtTokenService(
             @Value("${jwt.secret}") String secret,
-            @Value("${jwt.expiration-ms:900000}") long expirationInMs) {
+            @Value("${jwt.expiration-ms:900000}") long expirationInMs,
+            @Value("${jwt.previous-secret:}") String previousSecret,
+            @Value("${jwt.issuer:none-erp}") String issuer,
+            @Value("${jwt.audience:none-erp-api}") String audience) {
         if (secret == null || secret.length() < MINIMUM_SECRET_LENGTH) {
             throw new IllegalStateException("JWT_SECRET must contain at least 32 characters");
         }
         if (expirationInMs <= 0) {
             throw new IllegalStateException("JWT expiration must be positive");
         }
-        this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+        this.signingKey = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+        this.activeKid = ACTIVE_KID;
         this.expirationInMs = expirationInMs;
+        this.issuer = issuer;
+        this.audience = audience;
+
+        this.verificationKeys.put(ACTIVE_KID, this.signingKey);
+        if (previousSecret != null && previousSecret.length() >= MINIMUM_SECRET_LENGTH) {
+            this.verificationKeys.put(PREVIOUS_KID,
+                    Keys.hmacShaKeyFor(previousSecret.getBytes(StandardCharsets.UTF_8)));
+        }
+    }
+
+    /** Convenience constructor for tests and simple deployments: single key, default issuer/audience. */
+    public JwtTokenService(String secret, long expirationInMs) {
+        this(secret, expirationInMs, "", "none-erp", "none-erp-api");
     }
 
     public String generateAccessToken(
@@ -48,6 +84,10 @@ public class JwtTokenService {
         Date expiresAt = new Date(issuedAt.getTime() + expirationInMs);
 
         return Jwts.builder()
+                .header().keyId(activeKid).and()
+                .id(UUID.randomUUID().toString())
+                .issuer(issuer)
+                .audience().add(audience).and()
                 .subject(username)
                 .claim("userId", userId)
                 .claim("organizationId", organizationId)
@@ -55,7 +95,7 @@ public class JwtTokenService {
                 .claim("storeId", storeId == null ? null : storeId.orElse(null))
                 .issuedAt(issuedAt)
                 .expiration(expiresAt)
-                .signWith(key)
+                .signWith(signingKey)
                 .compact();
     }
 
@@ -70,10 +110,7 @@ public class JwtTokenService {
 
     public boolean validateToken(String token) {
         try {
-            Jwts.parser()
-                    .verifyWith(key)
-                    .build()
-                    .parseSignedClaims(token);
+            parse(token);
             return true;
         } catch (JwtException | IllegalArgumentException exception) {
             LOGGER.debug("JWT validation failed: {}", exception.getMessage());
@@ -82,11 +119,11 @@ public class JwtTokenService {
     }
 
     public Claims extractAllClaims(String token) {
-        return Jwts.parser()
-                .verifyWith(key)
-                .build()
-                .parseSignedClaims(token)
-                .getPayload();
+        return parse(token).getPayload();
+    }
+
+    public String extractTokenId(String token) {
+        return extractAllClaims(token).getId();
     }
 
     public String extractUsername(String token) {
@@ -110,5 +147,30 @@ public class JwtTokenService {
 
     public long getExpirationInSeconds() {
         return expirationInMs / 1000;
+    }
+
+    /**
+     * Parses and fully validates a token: signature, issuer, and audience. During a rotation two
+     * signing secrets are trusted at once (the active one and the previous verify-only one), so the
+     * token is checked against each known key until one produces a valid signature. The issuer and
+     * audience are always required, so the assertions live in exactly one place. A token that no key
+     * can verify — or whose issuer/audience does not match — is rejected.
+     */
+    private io.jsonwebtoken.Jws<Claims> parse(String token) {
+        JwtException lastFailure = null;
+        for (SecretKey key : verificationKeys.values()) {
+            try {
+                return Jwts.parser()
+                        .verifyWith(key)
+                        .requireIssuer(issuer)
+                        .requireAudience(audience)
+                        .build()
+                        .parseSignedClaims(token);
+            } catch (io.jsonwebtoken.security.SignatureException signatureMismatch) {
+                // Wrong key during rotation: try the next trusted key before giving up.
+                lastFailure = signatureMismatch;
+            }
+        }
+        throw lastFailure != null ? lastFailure : new JwtException("Token could not be verified by any known key");
     }
 }

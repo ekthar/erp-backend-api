@@ -30,14 +30,17 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtTokenService jwtTokenService;
     private final UserPermissionCacheService permissionCacheService;
+    private final TokenDenylistService tokenDenylistService;
     private final HandlerExceptionResolver exceptionResolver;
 
     public JwtAuthenticationFilter(
             JwtTokenService jwtTokenService,
             UserPermissionCacheService permissionCacheService,
+            TokenDenylistService tokenDenylistService,
             @Qualifier("handlerExceptionResolver") HandlerExceptionResolver exceptionResolver) {
         this.jwtTokenService = jwtTokenService;
         this.permissionCacheService = permissionCacheService;
+        this.tokenDenylistService = tokenDenylistService;
         this.exceptionResolver = exceptionResolver;
     }
 
@@ -61,7 +64,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         try {
-            if (jwtTokenService.validateToken(token)) {
+            if (jwtTokenService.validateToken(token) && !isRevoked(token)) {
                 authenticate(request, token);
             }
             filterChain.doFilter(request, response);
@@ -72,6 +75,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             CurrentUserContext.clear();
             SecurityContextHolder.clearContext();
         }
+    }
+
+    private boolean isRevoked(String token) {
+        String tokenId = jwtTokenService.extractTokenId(token);
+        return tokenDenylistService.isRevoked(tokenId);
     }
 
     private void authenticate(HttpServletRequest request, String token) {
