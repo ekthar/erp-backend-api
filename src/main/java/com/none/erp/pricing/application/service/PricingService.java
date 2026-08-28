@@ -11,6 +11,8 @@ import com.none.erp.pricing.domain.model.PromotionModels.Reward;
 import com.none.erp.pricing.domain.model.PromotionModels.Rule;
 import com.none.erp.pricing.domain.repository.PricingRepository;
 import com.none.erp.pricing.domain.repository.PromotionRepository;
+import com.none.erp.pricing.event.PriceChangedEvent;
+import com.none.erp.outbox.application.OutboxEventAppender;
 import com.none.erp.shared.application.dto.PageResponse;
 import com.none.erp.shared.infrastructure.audit.AuditLogWriter;
 import com.none.erp.shared.infrastructure.exception.MissingOrganizationContextException;
@@ -36,16 +38,19 @@ public class PricingService {
     private final PromotionRepository promotionRepository;
     private final CouponRepository couponRepository;
     private final AuditLogWriter auditLogWriter;
+    private final OutboxEventAppender outboxEventAppender;
 
-    public PricingService(PricingRepository repository, AuditLogWriter auditLogWriter) {
-        this(repository, null, null, auditLogWriter);
+    public PricingService(PricingRepository repository, AuditLogWriter auditLogWriter,
+                          OutboxEventAppender outboxEventAppender) {
+        this(repository, null, null, auditLogWriter, outboxEventAppender);
     }
 
     public PricingService(
             PricingRepository repository,
             PromotionRepository promotionRepository,
-            AuditLogWriter auditLogWriter) {
-        this(repository, promotionRepository, null, auditLogWriter);
+            AuditLogWriter auditLogWriter,
+            OutboxEventAppender outboxEventAppender) {
+        this(repository, promotionRepository, null, auditLogWriter, outboxEventAppender);
     }
 
     @Autowired
@@ -53,11 +58,13 @@ public class PricingService {
             PricingRepository repository,
             PromotionRepository promotionRepository,
             CouponRepository couponRepository,
-            AuditLogWriter auditLogWriter) {
+            AuditLogWriter auditLogWriter,
+            OutboxEventAppender outboxEventAppender) {
         this.repository = repository;
         this.promotionRepository = promotionRepository;
         this.couponRepository = couponRepository;
         this.auditLogWriter = auditLogWriter;
+        this.outboxEventAppender = outboxEventAppender;
     }
 
     @Transactional
@@ -255,6 +262,10 @@ public class PricingService {
                         changed,
                         request.expectedVersion())
                 .orElseThrow(() -> new PricingExceptions.VersionConflict(itemId));
+        outboxEventAppender.append(new PriceChangedEvent(
+                organizationId, saved.id(), saved.priceListId(), saved.productId(), saved.productVariantId(),
+                saved.productUnitId(), saved.productBatchId(), existing.price(), saved.price(),
+                saved.minQty(), saved.maxQty(), OffsetDateTime.now()));
         return toItemResponse(saved);
     }
 

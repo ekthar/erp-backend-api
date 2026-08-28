@@ -25,8 +25,9 @@ import static org.mockito.Mockito.*;
 class PricingServiceTest {
     @Mock PricingRepository repository;
     @Mock AuditLogWriter auditLogWriter;
+    @Mock com.none.erp.outbox.application.OutboxEventAppender outboxEventAppender;
     private PricingService service;
-    @BeforeEach void setUp() { CurrentUserContext.set(7L, 42L); service = new PricingService(repository, auditLogWriter); }
+    @BeforeEach void setUp() { CurrentUserContext.set(7L, 42L); service = new PricingService(repository, auditLogWriter, outboxEventAppender); }
     @AfterEach void tearDown() { CurrentUserContext.clear(); }
 
     @Test void rejectsCouponWhenProviderIsNotConfigured() {
