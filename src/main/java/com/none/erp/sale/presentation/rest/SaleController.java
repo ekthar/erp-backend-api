@@ -65,6 +65,14 @@ public class SaleController {
         return saleService.voidSale(id, request);
     }
 
+    @PostMapping("/{id}/recalculate")
+    @Operation(summary = "Recalculate and persist authoritative totals and taxes for a draft sale")
+    @PreAuthorize("hasAuthority('sales:recalculate')")
+    public SaleDto.SaleResponse recalculate(@PathVariable Long id,
+                                            @Valid @RequestBody SaleDto.RecalculateRequest request) {
+        return saleService.recalculate(id, request.expectedVersion());
+    }
+
     @GetMapping("/{id}")
     @Operation(summary = "Get a POS sale")
     @PreAuthorize("hasAuthority('sales:read')")

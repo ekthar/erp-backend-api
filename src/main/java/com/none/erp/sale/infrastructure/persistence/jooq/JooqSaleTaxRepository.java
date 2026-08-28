@@ -10,6 +10,7 @@ import java.math.BigDecimal;
 import java.util.List;
 
 import static org.jooq.impl.DSL.field;
+import static org.jooq.impl.DSL.selectOne;
 import static org.jooq.impl.DSL.table;
 
 @Repository
@@ -33,5 +34,25 @@ public class JooqSaleTaxRepository implements SaleTaxRepository {
                     .set(field("tax_amount", BigDecimal.class), tax.taxAmount())
                     .execute();
         }
+    }
+
+    @Override
+    @Transactional
+    public void deleteBySaleId(Long saleId) {
+        dsl.deleteFrom(table("sale_taxes"))
+                .where(field("sale_id", Long.class).eq(saleId))
+                .execute();
+    }
+
+    @Override
+    @Transactional
+    public void replaceAll(Long saleId, Long organizationId, List<SaleTax> taxes) {
+        dsl.deleteFrom(table("sale_taxes"))
+                .where(field("sale_id", Long.class).eq(saleId))
+                .andExists(selectOne().from(table("sales"))
+                        .where(field("sales.id", Long.class).eq(saleId))
+                        .and(field("sales.organization_id", Long.class).eq(organizationId)))
+                .execute();
+        createAll(saleId, taxes);
     }
 }

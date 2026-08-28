@@ -10,8 +10,11 @@ import com.none.erp.sale.domain.model.Sale;
 import com.none.erp.sale.domain.model.SaleLine;
 import com.none.erp.sale.domain.model.SaleReturn;
 import com.none.erp.sale.domain.model.SaleReturnLine;
-import com.none.erp.sale.domain.repository.SaleOutboxRepository;
+import com.none.erp.sale.domain.model.SaleReturnStatus;
+import com.none.erp.sale.domain.model.SaleStatus;
 import com.none.erp.sale.domain.repository.SaleRepository;
+import com.none.erp.sale.event.SaleReturnedEvent;
+import com.none.erp.outbox.application.OutboxEventAppender;
 import com.none.erp.sale.domain.repository.SaleReturnRepository;
 import com.none.erp.register.domain.model.RegisterSession;
 import com.none.erp.register.domain.repository.RegisterSessionRepository;
@@ -34,14 +37,13 @@ import java.util.UUID;
 
 @Service
 public class SaleReturnService {
-    private static final String COMPLETED = "COMPLETED";
 
     private final SaleRepository saleRepository;
     private final SaleReturnRepository returnRepository;
     private final RegisterSessionRepository sessionRepository;
     private final ObjectProvider<SalePaymentPort> paymentPortProvider;
     private final InventoryMovementService inventoryMovementService;
-    private final SaleOutboxRepository outboxRepository;
+    private final OutboxEventAppender outboxEventAppender;
     private final AuditLogWriter auditLogWriter;
     private final ObjectMapper objectMapper;
 
@@ -50,7 +52,7 @@ public class SaleReturnService {
                              RegisterSessionRepository sessionRepository,
                              ObjectProvider<SalePaymentPort> paymentPortProvider,
                              InventoryMovementService inventoryMovementService,
-                             SaleOutboxRepository outboxRepository,
+                             OutboxEventAppender outboxEventAppender,
                              AuditLogWriter auditLogWriter,
                              ObjectMapper objectMapper) {
         this.saleRepository = saleRepository;
@@ -58,7 +60,7 @@ public class SaleReturnService {
         this.sessionRepository = sessionRepository;
         this.paymentPortProvider = paymentPortProvider;
         this.inventoryMovementService = inventoryMovementService;
-        this.outboxRepository = outboxRepository;
+        this.outboxEventAppender = outboxEventAppender;
         this.auditLogWriter = auditLogWriter;
         this.objectMapper = objectMapper;
     }
@@ -80,7 +82,7 @@ public class SaleReturnService {
         saleRepository.lockForUpdate(saleId, organizationId);
         Sale sale = saleRepository.findById(saleId, organizationId)
                 .orElseThrow(() -> new SaleExceptions.NotFound(saleId));
-        if (!COMPLETED.equals(sale.getStatus())) {
+        if (SaleStatus.fromCode(sale.getStatus()) != SaleStatus.COMPLETED) {
             throw new SaleExceptions.InvalidState(saleId, sale.getStatus());
         }
 
@@ -143,7 +145,7 @@ public class SaleReturnService {
         }
 
         SaleReturn saleReturn = new SaleReturn(null, organizationId, saleId,
-                returnNo, request.reason().trim(), COMPLETED, now, now, idempotencyKey, refundAmount, returnLines);
+                returnNo, request.reason().trim(), SaleReturnStatus.COMPLETED.code(), now, now, idempotencyKey, refundAmount, returnLines);
         SaleReturn saved = returnRepository.create(saleReturn);
 
         RegisterWarehouseContext warehouse = warehouseFor(sale);
@@ -158,8 +160,14 @@ public class SaleReturnService {
                     "sale-return:" + saved.getId() + ":line:" + line.originalSaleLineId()));
         }
 
-        outboxRepository.append(organizationId, "SALE_RETURN", saved.getId(), "SALE_RETURNED", 1,
-                toEventJson(saved, sale.getCurrency()), saved.getReturnedAt());
+        List<SaleReturnedEvent.Line> eventLines = saved.getLines().stream()
+                .map(line -> new SaleReturnedEvent.Line(line.id(), line.originalSaleLineId(), line.productId(),
+                        line.productBatchId(), line.productUnitId(), line.quantity(), line.refundAmount()))
+                .toList();
+        outboxEventAppender.append(new SaleReturnedEvent(
+                organizationId, saved.getId(), saved.getSaleId(), saved.getReturnNo(), saved.getReason(),
+                saved.getStatus(), saved.getRefundAmount(), sale.getCurrency(), eventLines,
+                saved.getReturnedAt(), saved.getReturnedAt()));
         auditLogWriter.write(organizationId, userId, "SALE_RETURN", saved.getId(), "CREATE", null,
                 toAuditJson(saved));
         return mapToResponse(saved);
@@ -198,17 +206,6 @@ public class SaleReturnService {
         snapshot.put("refundAmount", saleReturn.getRefundAmount());
         snapshot.put("idempotencyKey", saleReturn.getIdempotencyKey());
         return serialize(snapshot);
-    }
-
-    private String toEventJson(SaleReturn saleReturn, String currency) {
-        Map<String, Object> event = new LinkedHashMap<>();
-        event.put("eventType", "SALE_RETURNED");
-        event.put("returnId", saleReturn.getId());
-        event.put("saleId", saleReturn.getSaleId());
-        event.put("refundAmount", saleReturn.getRefundAmount());
-        event.put("currency", currency);
-        event.put("lines", saleReturn.getLines());
-        return serialize(event);
     }
 
     private String serialize(Object value) {

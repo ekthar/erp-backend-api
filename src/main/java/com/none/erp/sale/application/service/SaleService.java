@@ -6,22 +6,28 @@ import com.none.erp.inventory.application.dto.InventoryDto;
 import com.none.erp.inventory.application.service.InventoryMovementService;
 import com.none.erp.inventory.domain.repository.InventoryMovementRepository;
 import com.none.erp.register.domain.model.RegisterSession;
+import com.none.erp.register.domain.model.RegisterSessionStatus;
 import com.none.erp.register.domain.repository.RegisterSessionRepository;
 import com.none.erp.sale.application.dto.SaleDto;
 import com.none.erp.sale.domain.exception.SaleExceptions;
 import com.none.erp.sale.domain.model.Sale;
 import com.none.erp.sale.domain.model.SaleLine;
+import com.none.erp.sale.domain.model.SaleStatus;
 import com.none.erp.sale.domain.model.SaleTax;
+import com.none.erp.shared.domain.status.StatusTransitions;
 import com.none.erp.sale.domain.repository.SaleNumberRepository;
 import com.none.erp.sale.domain.repository.SaleOutboxRepository;
 import com.none.erp.sale.domain.repository.SalePriceRepository;
 import com.none.erp.sale.domain.repository.SaleRepository;
 import com.none.erp.sale.domain.repository.SaleTaxRepository;
+import com.none.erp.sale.event.SaleCompletedEvent;
 import com.none.erp.shared.application.dto.PageResponse;
+import com.none.erp.shared.event.DomainEventPublisher;
 import com.none.erp.shared.infrastructure.audit.AuditLogWriter;
 import com.none.erp.shared.infrastructure.exception.MissingOrganizationContextException;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -37,10 +43,6 @@ import java.util.Map;
 @Service
 public class SaleService {
     private static final int MAX_PAGE_SIZE = 100;
-    private static final String DRAFT = "DRAFT";
-    private static final String COMPLETED = "COMPLETED";
-    private static final String PAYMENT_FAILED = "PAYMENT_FAILED";
-    private static final String VOIDED = "VOIDED";
 
     private final SaleRepository saleRepository;
     private final SaleTaxRepository saleTaxRepository;
@@ -54,6 +56,12 @@ public class SaleService {
     private final ObjectMapper objectMapper;
     private final ObjectProvider<SalePaymentPort> paymentPortProvider;
     private final SaleFailureStateService saleFailureStateService;
+    private final SaleCalculator saleCalculator;
+    private final SaleTaxContextResolver taxContextResolver;
+    private final SaleRecalculationService recalculationService;
+    private final DomainEventPublisher domainEventPublisher;
+    @Autowired(required = false)
+    private SalePricingSnapshotWriter pricingSnapshotWriter;
 
     public SaleService(SaleRepository saleRepository,
                        SaleTaxRepository saleTaxRepository,
@@ -66,7 +74,11 @@ public class SaleService {
                        AuditLogWriter auditLogWriter,
                        ObjectMapper objectMapper,
                        ObjectProvider<SalePaymentPort> paymentPortProvider,
-                       SaleFailureStateService saleFailureStateService) {
+                       SaleFailureStateService saleFailureStateService,
+                       SaleCalculator saleCalculator,
+                       SaleTaxContextResolver taxContextResolver,
+                       SaleRecalculationService recalculationService,
+                       DomainEventPublisher domainEventPublisher) {
         this.saleRepository = saleRepository;
         this.saleTaxRepository = saleTaxRepository;
         this.saleNumberRepository = saleNumberRepository;
@@ -79,6 +91,22 @@ public class SaleService {
         this.objectMapper = objectMapper;
         this.paymentPortProvider = paymentPortProvider;
         this.saleFailureStateService = saleFailureStateService;
+        this.saleCalculator = saleCalculator;
+        this.taxContextResolver = taxContextResolver;
+        this.recalculationService = recalculationService;
+        this.domainEventPublisher = domainEventPublisher;
+    }
+
+    /**
+     * Recalculates and persists authoritative totals/taxes for a DRAFT sale, then returns
+     * the refreshed sale. Delegates the org-scoped, version-checked, audited persistence to
+     * {@link SaleRecalculationService} and only maps the response here.
+     */
+    @Transactional
+    public SaleDto.SaleResponse recalculate(Long id, Long expectedVersion) {
+        Long organizationId = requiredOrganizationId();
+        recalculationService.recalculateAndPersist(id, expectedVersion);
+        return mapToResponse(getSale(id, organizationId));
     }
 
     @Transactional
@@ -92,14 +120,19 @@ public class SaleService {
         }
 
         RegisterSession session = validateSession(request.storeId(), request.registerId(), request.registerSessionId(), request.businessDate());
-        List<SaleLine> lines = buildLines(request.lines());
-        validateLineReferences(lines, organizationId);
-        validateDraftPrices(request, organizationId);
-        List<SaleTax> taxes = buildTaxes(request.taxes());
-        Totals totals = totals(lines);
-        validateTaxTotal(totals.tax(), taxes);
         OffsetDateTime now = OffsetDateTime.now();
         LocalDate saleBusinessDate = request.businessDate() == null ? session.getBusinessDate() : request.businessDate();
+
+        List<SaleLine> rawLines = buildRawLines(request.lines(), now);
+        validateLineReferences(rawLines, organizationId);
+        validateDraftPrices(request, organizationId);
+
+        SaleCalculator.Result calculation = computeAuthoritativeTotals(
+                organizationId, request, rawLines, saleBusinessDate);
+        List<SaleLine> lines = applyServerAmounts(rawLines, calculation, now);
+        List<SaleTax> taxes = calculation.taxes();
+        Totals totals = toTotals(calculation.totals());
+        reconcileClientTotals(request, totals, taxes);
         LocalDate financialYearStart = financialYearStart(saleBusinessDate);
         long sequence = saleNumberRepository.nextNumber(organizationId, request.storeId(), financialYearStart);
         String saleNo = "SL-" + sequence;
@@ -111,7 +144,7 @@ public class SaleService {
                 request.registerSessionId(),
                 saleNo,
                 normalize(request.saleType()),
-                DRAFT,
+                SaleStatus.DRAFT.code(),
                 request.customerId(),
                 request.employeeId(),
                 saleBusinessDate,
@@ -131,6 +164,9 @@ public class SaleService {
         );
         Sale saved = saleRepository.create(draft);
         saleTaxRepository.createAll(saved.getId(), taxes);
+        if (pricingSnapshotWriter != null) {
+            pricingSnapshotWriter.capture(saved);
+        }
         reserveDraftStock(session, lines);
         auditLogWriter.write(organizationId, currentUserId(), "SALE", saved.getId(), "CREATE", null, toAuditJson(saved));
         return mapToResponse(saved);
@@ -141,7 +177,8 @@ public class SaleService {
         Long organizationId = requiredOrganizationId();
         Long userId = requiredUserId();
         Sale sale = saleRepository.findById(id, organizationId).orElseThrow(() -> new SaleExceptions.NotFound(id));
-        if (COMPLETED.equals(sale.getStatus())) {
+        SaleStatus currentStatus = SaleStatus.fromCode(sale.getStatus());
+        if (currentStatus == SaleStatus.COMPLETED) {
             SalePaymentPort paymentPort = paymentPortProvider.getIfAvailable();
             if (paymentPort != null) {
                 var previousCapture = paymentPort.findCapture(organizationId, sale.getId(), completionKey(sale));
@@ -152,9 +189,8 @@ public class SaleService {
             }
             return new SaleDto.CompletionResponse(mapToResponse(sale), sale.getGrandTotal(), BigDecimal.ZERO.setScale(2));
         }
-        if (!DRAFT.equals(sale.getStatus()) && !PAYMENT_FAILED.equals(sale.getStatus())) {
-            throw new SaleExceptions.InvalidState(id, sale.getStatus());
-        }
+        StatusTransitions.require(currentStatus, SaleStatus.COMPLETED,
+                () -> new SaleExceptions.InvalidState(id, sale.getStatus()));
         RegisterSession session = validateSession(sale.getStoreId(), sale.getRegisterId(),
                 sale.getRegisterSessionId(), sale.getBusinessDate());
         Long warehouseId = session.getRegister().getWarehouseId();
@@ -220,10 +256,11 @@ public class SaleService {
             ));
         }
         Sale completed = saleRepository.updateStatus(
-                        sale.getId(), organizationId, COMPLETED, request.expectedVersion(), OffsetDateTime.now())
+                        sale.getId(), organizationId, SaleStatus.COMPLETED.code(), request.expectedVersion(), OffsetDateTime.now())
                 .orElseThrow(() -> new SaleExceptions.VersionConflict(id));
         outboxRepository.append(organizationId, "SALE", completed.getId(), "SALE_COMPLETED", 1,
                 toSaleEventJson(completed), completed.getSoldAt());
+        domainEventPublisher.publish(toSaleCompletedEvent(completed));
         auditLogWriter.write(organizationId, userId, "SALE", id, "COMPLETE", toAuditJson(sale), toAuditJson(completed));
         return new SaleDto.CompletionResponse(mapToResponse(completed), settlement.tenderedAmount(), settlement.changeAmount());
     }
@@ -233,20 +270,18 @@ public class SaleService {
         Long organizationId = requiredOrganizationId();
         Long userId = requiredUserId();
         Sale sale = saleRepository.findById(id, organizationId).orElseThrow(() -> new SaleExceptions.NotFound(id));
-        if (VOIDED.equals(sale.getStatus())) {
+        SaleStatus currentStatus = SaleStatus.fromCode(sale.getStatus());
+        if (currentStatus == SaleStatus.VOIDED) {
             return mapToResponse(sale);
         }
-        if (!DRAFT.equals(sale.getStatus()) && !PAYMENT_FAILED.equals(sale.getStatus())) {
-            throw new SaleExceptions.InvalidState(id, sale.getStatus());
-        }
+        StatusTransitions.require(currentStatus, SaleStatus.VOIDED,
+                () -> new SaleExceptions.InvalidState(id, sale.getStatus()));
 
-        if (DRAFT.equals(sale.getStatus()) || PAYMENT_FAILED.equals(sale.getStatus())) {
-            RegisterSession session = loadSession(sale);
-            releaseDraftStock(session, sale.getLines());
-        }
+        RegisterSession session = loadSession(sale);
+        releaseDraftStock(session, sale.getLines());
 
         Sale voided = saleRepository.updateStatus(
-                        sale.getId(), organizationId, VOIDED, request.expectedVersion(), OffsetDateTime.now())
+                        sale.getId(), organizationId, SaleStatus.VOIDED.code(), request.expectedVersion(), OffsetDateTime.now())
                 .orElseThrow(() -> new SaleExceptions.VersionConflict(id));
         auditLogWriter.write(organizationId, userId, "SALE", id, "VOID", toAuditJson(sale), toAuditJson(voided));
         return mapToResponse(voided);
@@ -304,7 +339,7 @@ public class SaleService {
         if (!registerId.equals(session.getRegisterId())) {
             throw new SaleExceptions.Conflict("Register session does not belong to register " + registerId);
         }
-        if (!"OPEN".equals(session.getStatus())) {
+        if (!RegisterSessionStatus.fromCode(session.getStatus()).isOpen()) {
             throw new SaleExceptions.SessionClosed(sessionId);
         }
         if (businessDate != null && !businessDate.equals(session.getBusinessDate())) {
@@ -313,46 +348,107 @@ public class SaleService {
         return session;
     }
 
-    private List<SaleLine> buildLines(List<SaleDto.CreateSaleLineRequest> requests) {
-        return requests.stream().map(request -> {
-            BigDecimal gross = request.quantity().multiply(request.unitPrice()).setScale(2, RoundingMode.HALF_UP);
-            if (request.discountAmount().compareTo(gross) > 0) {
-                throw new SaleExceptions.InvalidLine("Discount cannot exceed gross amount for line " + request.lineNo());
+    /**
+     * Builds draft sale lines carrying only the client-provided quantities, prices,
+     * discounts and cost. Taxable/tax/net/margin are intentionally left zero here and
+     * are overwritten authoritatively by {@link #applyServerAmounts} after the server
+     * computes them, so client tax values are never persisted as-is.
+     */
+    private List<SaleLine> buildRawLines(List<SaleDto.CreateSaleLineRequest> requests, OffsetDateTime createdAt) {
+        return requests.stream().map(request -> new SaleLine(
+                null, null, request.lineNo(), request.productId(), request.productVariantId(),
+                request.productBatchId(), request.productUnitId(), request.barcode(), request.quantity(),
+                request.freeQuantity(), request.unitPrice(), BigDecimal.ZERO.setScale(2), request.discountAmount(),
+                BigDecimal.ZERO.setScale(2), BigDecimal.ZERO.setScale(2), BigDecimal.ZERO.setScale(2),
+                request.costAmount(), BigDecimal.ZERO.setScale(2), createdAt)).toList();
+    }
+
+    /**
+     * Computes authoritative per-line amounts, totals and tax snapshots on the server
+     * by resolving the tax context (rates/states) and delegating to {@link SaleCalculator}.
+     */
+    private SaleCalculator.Result computeAuthoritativeTotals(Long organizationId,
+                                                             SaleDto.CreateSaleRequest request,
+                                                             List<SaleLine> rawLines,
+                                                             LocalDate saleBusinessDate) {
+        Sale context = transientSaleForResolution(organizationId, request, rawLines, saleBusinessDate);
+        SaleCalculator.Input input = taxContextResolver.resolve(organizationId, context);
+        return saleCalculator.calculate(input);
+    }
+
+    private Sale transientSaleForResolution(Long organizationId, SaleDto.CreateSaleRequest request,
+                                            List<SaleLine> rawLines, LocalDate saleBusinessDate) {
+        BigDecimal zero = BigDecimal.ZERO.setScale(2);
+        return new Sale(null, organizationId, request.storeId(), request.registerId(), request.registerSessionId(),
+                null, normalize(request.saleType()), SaleStatus.DRAFT.code(), request.customerId(), request.employeeId(),
+                saleBusinessDate, null, zero, zero, zero, zero, zero,
+                request.currency().trim().toUpperCase(Locale.ROOT), null, request.idempotencyKey().trim(), 0L,
+                null, null, rawLines);
+    }
+
+    /**
+     * Replaces the client-provided (zeroed) tax fields with the authoritative,
+     * server-computed gross/taxable/tax/net/margin for each line.
+     */
+    private List<SaleLine> applyServerAmounts(List<SaleLine> rawLines, SaleCalculator.Result calculation,
+                                              OffsetDateTime createdAt) {
+        Map<Integer, SaleCalculator.LineResult> byLineNo = new LinkedHashMap<>();
+        for (SaleCalculator.LineResult line : calculation.lines()) {
+            byLineNo.put(line.lineNo(), line);
+        }
+        return rawLines.stream().map(raw -> {
+            SaleCalculator.LineResult computed = byLineNo.get(raw.getLineNo());
+            if (computed == null) {
+                throw new SaleExceptions.Conflict("Server calculation did not produce line " + raw.getLineNo());
             }
-            BigDecimal expectedTaxable = gross.subtract(request.discountAmount()).setScale(2, RoundingMode.HALF_UP);
-            if (expectedTaxable.compareTo(request.taxableAmount().setScale(2, RoundingMode.HALF_UP)) != 0) {
-                throw new SaleExceptions.InvalidLine("Taxable amount does not reconcile for line " + request.lineNo());
-            }
-            BigDecimal net = request.taxableAmount().add(request.taxAmount()).setScale(2, RoundingMode.HALF_UP);
-            BigDecimal margin = net.subtract(request.costAmount()).setScale(2, RoundingMode.HALF_UP);
-            return new SaleLine(null, null, request.lineNo(), request.productId(), request.productVariantId(),
-                    request.productBatchId(), request.productUnitId(), request.barcode(), request.quantity(),
-                    request.freeQuantity(), request.unitPrice(), gross, request.discountAmount(),
-                    request.taxableAmount(), request.taxAmount(), net, request.costAmount(), margin,
-                    OffsetDateTime.now());
+            return new SaleLine(raw.getId(), raw.getSaleId(), raw.getLineNo(), raw.getProductId(),
+                    raw.getProductVariantId(), raw.getProductBatchId(), raw.getProductUnitId(), raw.getBarcode(),
+                    raw.getQuantity(), raw.getFreeQuantity(), raw.getUnitPrice(), computed.grossAmount(),
+                    computed.discountAmount(), computed.taxableAmount(), computed.taxAmount(), computed.netAmount(),
+                    computed.costAmount(), computed.marginAmount(), createdAt);
         }).toList();
     }
 
-    private List<SaleTax> buildTaxes(List<SaleDto.TaxSnapshotRequest> requests) {
-        if (requests == null) {
-            return List.of();
-        }
-        return requests.stream().map(tax -> new SaleTax(
-                tax.taxCode().trim().toUpperCase(Locale.ROOT),
-                tax.taxComponent().trim().toUpperCase(Locale.ROOT),
-                tax.rate(),
-                tax.taxableAmount().setScale(2, RoundingMode.HALF_UP),
-                tax.taxAmount().setScale(2, RoundingMode.HALF_UP)
-        )).toList();
+    private Totals toTotals(SaleCalculator.Totals totals) {
+        return new Totals(totals.subtotal(), totals.discount(), totals.tax(), totals.grandTotal());
     }
 
-    private void validateTaxTotal(BigDecimal saleTax, List<SaleTax> taxes) {
-        BigDecimal snapshotTax = taxes.stream().map(SaleTax::taxAmount)
-                .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, RoundingMode.HALF_UP);
-        if (snapshotTax.compareTo(saleTax.setScale(2, RoundingMode.HALF_UP)) != 0) {
-            throw new SaleExceptions.Conflict("Tax snapshots must equal the sale tax total");
+    /**
+     * Guards against silently accepting divergent client tax: when the client sends
+     * per-line taxable/tax or tax snapshots, they must reconcile with the server-computed
+     * authoritative totals or the request is rejected. Absent client tax is accepted since
+     * the server is the source of truth.
+     */
+    private void reconcileClientTotals(SaleDto.CreateSaleRequest request, Totals serverTotals,
+                                       List<SaleTax> serverTaxes) {
+        BigDecimal clientLineTax = request.lines().stream()
+                .map(SaleDto.CreateSaleLineRequest::taxAmount)
+                .filter(amount -> amount != null)
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .setScale(2, RoundingMode.HALF_UP);
+        if (clientLineTax.signum() != 0
+                && clientLineTax.compareTo(serverTotals.tax()) != 0) {
+            throw new SaleExceptions.Conflict(
+                    "Client-supplied tax (" + clientLineTax + ") does not reconcile with server-computed tax ("
+                            + serverTotals.tax() + ")");
+        }
+        if (request.taxes() != null && !request.taxes().isEmpty()) {
+            BigDecimal clientSnapshotTax = request.taxes().stream()
+                    .map(SaleDto.TaxSnapshotRequest::taxAmount)
+                    .filter(amount -> amount != null)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add)
+                    .setScale(2, RoundingMode.HALF_UP);
+            BigDecimal serverSnapshotTax = serverTaxes.stream().map(SaleTax::taxAmount)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, RoundingMode.HALF_UP);
+            if (clientSnapshotTax.signum() != 0 && clientSnapshotTax.compareTo(serverSnapshotTax) != 0) {
+                throw new SaleExceptions.Conflict(
+                        "Client-supplied tax snapshots (" + clientSnapshotTax
+                                + ") do not reconcile with server-computed tax (" + serverSnapshotTax + ")");
+            }
         }
     }
+
+
 
     private LocalDate financialYearStart(LocalDate businessDate) {
         return businessDate.getMonthValue() >= 4
@@ -399,14 +495,6 @@ public class SaleService {
                 throw new SaleExceptions.InvalidLine("Product batch does not belong to product: " + line.getProductBatchId());
             }
         }
-    }
-
-    private Totals totals(List<SaleLine> lines) {
-        BigDecimal subtotal = lines.stream().map(SaleLine::getGrossAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal discount = lines.stream().map(SaleLine::getDiscountAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal tax = lines.stream().map(SaleLine::getTaxAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal grand = lines.stream().map(SaleLine::getNetAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
-        return new Totals(subtotal.setScale(2), discount.setScale(2), tax.setScale(2), grand.setScale(2));
     }
 
     private void validatePaymentTotal(BigDecimal grandTotal, List<SaleDto.PaymentAllocationRequest> payments) {
@@ -537,6 +625,18 @@ public class SaleService {
         } catch (JsonProcessingException exception) {
             throw new IllegalStateException("Unable to serialize sale completion event", exception);
         }
+    }
+
+    private SaleCompletedEvent toSaleCompletedEvent(Sale sale) {
+        List<SaleCompletedEvent.Line> lines = sale.getLines().stream()
+                .map(line -> new SaleCompletedEvent.Line(
+                        line.getLineNo(), line.getProductId(), line.getQuantity(),
+                        line.getTaxableAmount(), line.getTaxAmount(), line.getNetAmount()))
+                .toList();
+        return new SaleCompletedEvent(
+                sale.getId(), sale.getSaleNo(), sale.getOrganizationId(), sale.getStoreId(), sale.getCustomerId(),
+                sale.getBusinessDate(), sale.getCurrency(), sale.getSubtotal(), sale.getDiscountAmount(),
+                sale.getTaxAmount(), sale.getGrandTotal(), lines, sale.getSoldAt());
     }
 
     private SaleDto.SaleResponse mapToResponse(Sale sale) {

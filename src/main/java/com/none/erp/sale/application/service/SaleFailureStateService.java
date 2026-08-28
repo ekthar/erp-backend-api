@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.none.erp.sale.domain.exception.SaleExceptions;
 import com.none.erp.sale.domain.model.Sale;
+import com.none.erp.sale.domain.model.SaleStatus;
 import com.none.erp.sale.domain.repository.SaleRepository;
 import com.none.erp.shared.infrastructure.audit.AuditLogWriter;
 import org.springframework.stereotype.Service;
@@ -28,7 +29,7 @@ public class SaleFailureStateService {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Sale markPaymentFailed(Sale sale, Long organizationId, Long userId, Long expectedVersion, String message) {
-        Sale failed = saleRepository.updateStatus(sale.getId(), organizationId, "PAYMENT_FAILED",
+        Sale failed = saleRepository.updateStatus(sale.getId(), organizationId, SaleStatus.PAYMENT_FAILED.code(),
                         expectedVersion, OffsetDateTime.now())
                 .orElseThrow(() -> new SaleExceptions.VersionConflict(sale.getId()));
         auditLogWriter.write(organizationId, userId, "SALE", sale.getId(), "PAYMENT_FAILED",

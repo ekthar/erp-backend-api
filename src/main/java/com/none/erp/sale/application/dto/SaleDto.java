@@ -52,8 +52,8 @@ public final class SaleDto {
             @NotNull @DecimalMin(value = "0.0") @Digits(integer = 12, fraction = 6) BigDecimal freeQuantity,
             @NotNull @DecimalMin(value = "0.0") @Digits(integer = 12, fraction = 6) BigDecimal unitPrice,
             @NotNull @DecimalMin(value = "0.0") @Digits(integer = 16, fraction = 2) BigDecimal discountAmount,
-            @NotNull @DecimalMin(value = "0.0") @Digits(integer = 16, fraction = 2) BigDecimal taxableAmount,
-            @NotNull @DecimalMin(value = "0.0") @Digits(integer = 16, fraction = 2) BigDecimal taxAmount,
+            @DecimalMin(value = "0.0") @Digits(integer = 16, fraction = 2) BigDecimal taxableAmount,
+            @DecimalMin(value = "0.0") @Digits(integer = 16, fraction = 2) BigDecimal taxAmount,
             @NotNull @DecimalMin(value = "0.0") @Digits(integer = 16, fraction = 2) BigDecimal costAmount
     ) {}
 
@@ -117,6 +117,10 @@ public final class SaleDto {
 
     public record VoidRequest(
             @NotBlank @Size(max = 500) String reason,
+            @NotNull @PositiveOrZero Long expectedVersion
+    ) {}
+
+    public record RecalculateRequest(
             @NotNull @PositiveOrZero Long expectedVersion
     ) {}
 

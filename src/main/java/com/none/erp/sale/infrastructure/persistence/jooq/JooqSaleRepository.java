@@ -144,6 +144,26 @@ public class JooqSaleRepository implements SaleRepository {
     }
 
     @Override
+    @Transactional
+    public Optional<Sale> updateTotals(Long id, Long organizationId, BigDecimal subtotal,
+                                       BigDecimal discountAmount, BigDecimal taxAmount,
+                                       BigDecimal grandTotal, Long expectedVersion,
+                                       OffsetDateTime updatedAt) {
+        int updated = dsl.update(SALES)
+                .set(field("subtotal", BigDecimal.class), subtotal)
+                .set(field("discount_amount", BigDecimal.class), discountAmount)
+                .set(field("tax_amount", BigDecimal.class), taxAmount)
+                .set(field("grand_total", BigDecimal.class), grandTotal)
+                .set(field("updated_at", OffsetDateTime.class), updatedAt)
+                .set(field("version", Long.class), field("version", Long.class).add(1L))
+                .where(field("id", Long.class).eq(id))
+                .and(field("organization_id", Long.class).eq(organizationId))
+                .and(field("version", Long.class).eq(expectedVersion))
+                .execute();
+        return updated == 0 ? Optional.empty() : findById(id, organizationId);
+    }
+
+    @Override
     public List<Sale> findAll(Long organizationId, String status, Long storeId, Long registerId,
                               Long employeeId, LocalDate businessDate, String search,
                               int limit, int offset) {
