@@ -11,7 +11,10 @@ public record OutboxRelayProperties(
         @DefaultValue("100") int batchSize,
         @DefaultValue("8") int maxAttempts,
         @DefaultValue("300") long claimTimeoutSeconds,
-        @DefaultValue("erp:outbox:events") String streamKey
+        @DefaultValue("erp:outbox:events") String streamKey,
+        @DefaultValue("30") long backoffBaseSeconds,
+        @DefaultValue("2.0") double backoffMultiplier,
+        @DefaultValue("3600") long backoffMaxSeconds
 ) {
     public OutboxRelayProperties {
         if (fixedDelayMs <= 0) throw new IllegalArgumentException("erp.outbox.relay.fixed-delay-ms must be positive");
@@ -20,6 +23,11 @@ public record OutboxRelayProperties(
         if (claimTimeoutSeconds <= 0) throw new IllegalArgumentException("erp.outbox.relay.claim-timeout-seconds must be positive");
         if (streamKey == null || streamKey.isBlank()) {
             throw new IllegalArgumentException("erp.outbox.relay.stream-key must not be blank");
+        }
+        if (backoffBaseSeconds <= 0) throw new IllegalArgumentException("erp.outbox.relay.backoff-base-seconds must be positive");
+        if (backoffMultiplier < 1.0) throw new IllegalArgumentException("erp.outbox.relay.backoff-multiplier must be >= 1.0");
+        if (backoffMaxSeconds < backoffBaseSeconds) {
+            throw new IllegalArgumentException("erp.outbox.relay.backoff-max-seconds must be >= backoff-base-seconds");
         }
     }
 }

@@ -1,31 +1,33 @@
 package com.none.erp.outbox.application.service;
 
+import com.none.erp.outbox.application.OutboxBackoffPolicy;
 import com.none.erp.outbox.application.OutboxRelayProperties;
 import com.none.erp.outbox.domain.model.OutboxEvent;
 import com.none.erp.outbox.domain.repository.OutboxEventRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.data.redis.connection.stream.StreamRecords;
-import org.springframework.data.redis.connection.stream.StringRecord;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
-import java.util.HashMap;
+import java.time.OffsetDateTime;
 import java.util.List;
-import java.util.Map;
 
 /**
  * Relay worker for the transactional outbox. Periodically picks unpublished
- * events from {@code outbox_events} and publishes each one to a Redis Stream,
- * marking it {@code PUBLISHED} on success. Failed attempts increment the
- * retry counter; once {@code maxAttempts} is exhausted the event is marked
- * {@code FAILED} (terminal, for manual replay/inspection).
+ * events from {@code outbox_events} and publishes each one through an
+ * {@link OutboxMessagePublisher}, marking it {@code PUBLISHED} on success.
  *
- * <p>Delivery is at-least-once: if the relay crashes between the Redis write
- * and the status update, the event is published again on the next cycle.
- * Consumers must therefore deduplicate using the {@code eventId} stream field.</p>
+ * <p>On a publish failure the event is rescheduled with an exponential capped
+ * backoff (see {@link OutboxBackoffPolicy}) into the transient {@code FAILED}
+ * state via {@code next_attempt_at}. Once the attempt count reaches
+ * {@code maxAttempts} the event is moved to the terminal {@code DEAD_LETTER}
+ * state, capturing the last error and failure time for inspection and manual
+ * re-drive.</p>
+ *
+ * <p>Delivery is at-least-once: if the relay crashes between the broker write and
+ * the status update, the event is published again on the next cycle. Consumers
+ * must therefore deduplicate using the {@code eventId} stream field.</p>
  *
  * <p>Rows are claimed as {@code PROCESSING} with {@code FOR UPDATE SKIP LOCKED}
  * before publishing, so multiple application instances running the relay never
@@ -35,28 +37,22 @@ import java.util.Map;
 @Component
 public class OutboxRelay {
 
-    static final String FIELD_EVENT_ID = "eventId";
-    static final String FIELD_ORGANIZATION_ID = "organizationId";
-    static final String FIELD_AGGREGATE_TYPE = "aggregateType";
-    static final String FIELD_AGGREGATE_ID = "aggregateId";
-    static final String FIELD_EVENT_TYPE = "eventType";
-    static final String FIELD_EVENT_VERSION = "eventVersion";
-    static final String FIELD_PAYLOAD = "payload";
-    static final String FIELD_OCCURRED_AT = "occurredAt";
-
     private static final Logger log = LoggerFactory.getLogger(OutboxRelay.class);
 
     private final OutboxEventRepository outboxEventRepository;
-    private final StringRedisTemplate redisTemplate;
+    private final OutboxMessagePublisher messagePublisher;
+    private final OutboxBackoffPolicy backoffPolicy;
     private final OutboxRelayProperties properties;
 
     public OutboxRelay(
             OutboxEventRepository outboxEventRepository,
-            StringRedisTemplate redisTemplate,
+            OutboxMessagePublisher messagePublisher,
+            OutboxBackoffPolicy backoffPolicy,
             OutboxRelayProperties properties
     ) {
         this.outboxEventRepository = outboxEventRepository;
-        this.redisTemplate = redisTemplate;
+        this.messagePublisher = messagePublisher;
+        this.backoffPolicy = backoffPolicy;
         this.properties = properties;
     }
 
@@ -82,47 +78,59 @@ public class OutboxRelay {
 
     private void relayOne(OutboxEvent event) {
         try {
-            publish(event);
-            outboxEventRepository.markPublished(event.getId());
+            messagePublisher.publish(event);
+            int updated = outboxEventRepository.markPublished(event.getId());
+            warnIfClaimLost(event, updated, "published");
         } catch (RuntimeException exception) {
-            String nextStatus = event.getRetryCount() + 1 >= properties.maxAttempts()
-                    ? "FAILED"
-                    : "PENDING";
-            outboxEventRepository.markFailed(event.getId(), nextStatus);
-            if ("FAILED".equals(nextStatus)) {
+            int attemptsAfterThisFailure = event.getRetryCount() + 1;
+            if (attemptsAfterThisFailure >= properties.maxAttempts()) {
+                int updated = outboxEventRepository.markDeadLetter(event.getId(), describe(exception));
                 log.error(
-                        "Outbox event {} ({}) marked FAILED after {} attempts",
+                        "Outbox event {} ({}) moved to DEAD_LETTER after {} attempts",
                         event.getId(),
                         event.getEventType(),
-                        properties.maxAttempts(),
+                        attemptsAfterThisFailure,
                         exception
                 );
+                warnIfClaimLost(event, updated, "dead-letter");
             } else {
+                OffsetDateTime nextAttemptAt =
+                        backoffPolicy.nextAttemptAt(OffsetDateTime.now(), event.getRetryCount());
+                int updated = outboxEventRepository.markRetry(event.getId(), nextAttemptAt, describe(exception));
                 log.warn(
-                        "Outbox event {} ({}) publication attempt {} failed; will retry",
+                        "Outbox event {} ({}) publication attempt {} failed; next attempt at {}",
                         event.getId(),
                         event.getEventType(),
-                        event.getRetryCount() + 1,
+                        attemptsAfterThisFailure,
+                        nextAttemptAt,
                         exception
                 );
+                warnIfClaimLost(event, updated, "retry");
             }
         }
     }
 
-    private void publish(OutboxEvent event) {
-        Map<String, String> fields = new HashMap<>();
-        fields.put(FIELD_EVENT_ID, String.valueOf(event.getId()));
-        fields.put(FIELD_ORGANIZATION_ID, String.valueOf(event.getOrganizationId()));
-        fields.put(FIELD_AGGREGATE_TYPE, event.getAggregateType());
-        fields.put(FIELD_AGGREGATE_ID, String.valueOf(event.getAggregateId()));
-        fields.put(FIELD_EVENT_TYPE, event.getEventType());
-        fields.put(FIELD_EVENT_VERSION, String.valueOf(event.getEventVersion()));
-        fields.put(FIELD_PAYLOAD, event.getPayload());
-        fields.put(FIELD_OCCURRED_AT, event.getOccurredAt().toString());
+    /**
+     * The status writes guard on {@code status = PROCESSING} so they only settle the row
+     * this worker still holds. A publish that outlives {@code claimTimeout} can have its
+     * row reclaimed by the stale-PROCESSING recovery in {@code claimPending}, in which case
+     * the status write matches zero rows. Delivery stays at-least-once (the row re-enters
+     * the claim pool), but the recorded outcome is dropped, so surface it for observability.
+     */
+    private void warnIfClaimLost(OutboxEvent event, int updated, String operation) {
+        if (updated == 0) {
+            log.warn(
+                    "Outbox event {} ({}) {} status write was not applied because the claim was no longer held; "
+                            + "the row was likely reclaimed after the claim timeout and will be relayed again",
+                    event.getId(),
+                    event.getEventType(),
+                    operation
+            );
+        }
+    }
 
-        StringRecord record = StreamRecords.newRecord()
-                .in(properties.streamKey())
-                .ofStrings(fields);
-        redisTemplate.opsForStream().add(record);
+    private static String describe(RuntimeException exception) {
+        String message = exception.getMessage();
+        return exception.getClass().getName() + (message == null ? "" : ": " + message);
     }
 }

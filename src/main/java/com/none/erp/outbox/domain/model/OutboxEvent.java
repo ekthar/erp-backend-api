@@ -17,6 +17,9 @@ public class OutboxEvent {
     private final int retryCount;
     private final OffsetDateTime publishedAt;
     private final OffsetDateTime claimedAt;
+    private final OffsetDateTime nextAttemptAt;
+    private final String lastError;
+    private final OffsetDateTime failedAt;
 
     public OutboxEvent(
             Long id,
@@ -30,7 +33,10 @@ public class OutboxEvent {
             String status,
             int retryCount,
             OffsetDateTime publishedAt,
-            OffsetDateTime claimedAt
+            OffsetDateTime claimedAt,
+            OffsetDateTime nextAttemptAt,
+            String lastError,
+            OffsetDateTime failedAt
     ) {
         this.id = id;
         this.organizationId = organizationId;
@@ -44,6 +50,9 @@ public class OutboxEvent {
         this.retryCount = retryCount;
         this.publishedAt = publishedAt;
         this.claimedAt = claimedAt;
+        this.nextAttemptAt = nextAttemptAt;
+        this.lastError = lastError;
+        this.failedAt = failedAt;
     }
 
     public Long getId() { return id; }
@@ -58,4 +67,7 @@ public class OutboxEvent {
     public int getRetryCount() { return retryCount; }
     public OffsetDateTime getPublishedAt() { return publishedAt; }
     public OffsetDateTime getClaimedAt() { return claimedAt; }
+    public OffsetDateTime getNextAttemptAt() { return nextAttemptAt; }
+    public String getLastError() { return lastError; }
+    public OffsetDateTime getFailedAt() { return failedAt; }
 }
