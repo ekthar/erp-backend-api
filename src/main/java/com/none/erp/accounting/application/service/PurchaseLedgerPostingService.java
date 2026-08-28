@@ -1,5 +1,6 @@
-package com.none.erp.purchasing.application.service;
+package com.none.erp.accounting.application.service;
 
+import com.none.erp.accounting.application.contract.AccountingPostingContract;
 import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.jooq.Table;
@@ -14,19 +15,39 @@ import java.util.UUID;
 
 import static org.jooq.impl.DSL.*;
 
+/**
+ * Accounting-owned implementation of {@link AccountingPostingContract}. Posts purchase invoices
+ * and purchase-return reversals into the journal/accounts-payable ledgers.
+ *
+ * <p>The {@code purchase_ledger_mappings} lookup is a purchasing-owned configuration table, but it
+ * drives accounting account resolution; the read stays here (documented in the boundary allowlist)
+ * so the posting behaviour is identical to the prior purchasing-side implementation.
+ */
 @Service
-public class PayablePostingService {
+public class PurchaseLedgerPostingService implements AccountingPostingContract {
+
     private static final Table<Record> M = table("purchase_ledger_mappings");
     private final DSLContext dsl;
 
-    public PayablePostingService(DSLContext dsl) {
+    public PurchaseLedgerPostingService(DSLContext dsl) {
         this.dsl = dsl;
     }
 
+    @Override
     @Transactional
-    public void post(Long organizationId, Long storeId, Long supplierId, Long invoiceId,
-                     BigDecimal subtotal, BigDecimal cgst, BigDecimal sgst, BigDecimal igst,
-                     BigDecimal cess, BigDecimal total, LocalDate invoiceDate) {
+    public void postPurchaseInvoice(PurchaseInvoicePosting posting) {
+        Long organizationId = posting.organizationId();
+        Long storeId = posting.storeId();
+        Long supplierId = posting.supplierId();
+        Long invoiceId = posting.invoiceId();
+        BigDecimal subtotal = posting.subtotal();
+        BigDecimal cgst = posting.cgst();
+        BigDecimal sgst = posting.sgst();
+        BigDecimal igst = posting.igst();
+        BigDecimal cess = posting.cess();
+        BigDecimal total = posting.total();
+        LocalDate invoiceDate = posting.invoiceDate();
+
         BigDecimal payable = total.setScale(2, RoundingMode.HALF_UP);
         BigDecimal debits = subtotal.add(cgst).add(sgst).add(igst).add(cess).setScale(2, RoundingMode.HALF_UP);
         if (debits.compareTo(payable) != 0) {
@@ -83,10 +104,21 @@ public class PayablePostingService {
                 .execute();
     }
 
+    @Override
     @Transactional
-    public void postReturnReversal(Long organizationId, Long storeId, Long supplierId, Long returnId,
-                                   BigDecimal subtotal, BigDecimal cgst, BigDecimal sgst, BigDecimal igst,
-                                   BigDecimal cess, BigDecimal total, LocalDate returnDate) {
+    public void postPurchaseReturnReversal(PurchaseReturnPosting posting) {
+        Long organizationId = posting.organizationId();
+        Long storeId = posting.storeId();
+        Long supplierId = posting.supplierId();
+        Long returnId = posting.returnId();
+        BigDecimal subtotal = posting.subtotal();
+        BigDecimal cgst = posting.cgst();
+        BigDecimal sgst = posting.sgst();
+        BigDecimal igst = posting.igst();
+        BigDecimal cess = posting.cess();
+        BigDecimal total = posting.total();
+        LocalDate returnDate = posting.returnDate();
+
         BigDecimal inventoryValue = subtotal.setScale(2, RoundingMode.HALF_UP);
         BigDecimal payableValue = total.setScale(2, RoundingMode.HALF_UP);
         BigDecimal debits = payableValue;
