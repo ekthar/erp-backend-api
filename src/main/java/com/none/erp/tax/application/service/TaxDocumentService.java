@@ -1,5 +1,6 @@
 package com.none.erp.tax.application.service;
 
+import com.none.erp.sale.domain.model.SaleStatus;
 import com.none.erp.shared.infrastructure.audit.AuditLogWriter;
 import com.none.erp.shared.infrastructure.exception.MissingOrganizationContextException;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
@@ -70,7 +71,7 @@ public class TaxDocumentService {
         if (sale == null) {
             throw new TaxExceptions.ValidationFailed("Sale not found: " + request.saleId());
         }
-        if (!"COMPLETED".equals(sale.get(field("status", String.class)))) {
+        if (SaleStatus.fromCode(sale.get(field("status", String.class))) != SaleStatus.COMPLETED) {
             throw new TaxExceptions.InvalidDocumentState("A tax document can only be created for a completed sale");
         }
 
