@@ -6,9 +6,14 @@ import com.none.erp.purchasing.application.dto.PurchasingDto;
 import com.none.erp.purchasing.domain.exception.PurchasingExceptions;
 import com.none.erp.purchasing.domain.model.PurchaseOrder;
 import com.none.erp.purchasing.domain.model.PurchaseOrderLine;
+import com.none.erp.purchasing.domain.model.PurchaseOrderStatus;
+import com.none.erp.shared.domain.status.StatusTransitions;
 import com.none.erp.purchasing.domain.repository.PurchasingRepository;
 import com.none.erp.purchasing.domain.repository.PurchasingReadRepository;
 import com.none.erp.purchasing.domain.repository.PurchasingWorkflowRepository;
+import com.none.erp.accounting.application.contract.AccountingPostingContract;
+import com.none.erp.purchasing.event.PurchaseReceivedEvent;
+import com.none.erp.outbox.application.OutboxEventAppender;
 import com.none.erp.customer.contract.PartyContract;
 import com.none.erp.product.contract.ProductContract;
 import com.none.erp.store.contract.StoreContract;
@@ -33,11 +38,12 @@ public class PurchasingService {
     private final PurchasingWorkflowRepository workflowRepository;
     private final PurchasingReadRepository readRepository;
     private final InventoryMovementService inventoryMovementService;
-    private final PayablePostingService payablePostingService;
+    private final AccountingPostingContract accountingPostingContract;
     private final StoreContract storeContract;
     private final WarehouseContract warehouseContract;
     private final PartyContract partyContract;
     private final ProductContract productContract;
+    private final OutboxEventAppender outboxEventAppender;
 
     public PurchasingService(
             PurchasingRepository repository,
@@ -45,21 +51,23 @@ public class PurchasingService {
             PurchasingWorkflowRepository workflowRepository,
             PurchasingReadRepository readRepository,
             InventoryMovementService inventoryMovementService,
-            PayablePostingService payablePostingService,
+            AccountingPostingContract accountingPostingContract,
             StoreContract storeContract,
             WarehouseContract warehouseContract,
             PartyContract partyContract,
-            ProductContract productContract) {
+            ProductContract productContract,
+            OutboxEventAppender outboxEventAppender) {
         this.repository = repository;
         this.auditLogWriter = auditLogWriter;
         this.workflowRepository = workflowRepository;
         this.readRepository = readRepository;
         this.inventoryMovementService = inventoryMovementService;
-        this.payablePostingService = payablePostingService;
+        this.accountingPostingContract = accountingPostingContract;
         this.storeContract = storeContract;
         this.warehouseContract = warehouseContract;
         this.partyContract = partyContract;
         this.productContract = productContract;
+        this.outboxEventAppender = outboxEventAppender;
     }
 
     private static final int MAX_PAGE_SIZE = 100;
@@ -143,7 +151,7 @@ public class PurchasingService {
                 request.supplierId(),
                 request.warehouseId(),
                 orderNumber,
-                "DRAFT",
+                PurchaseOrderStatus.DRAFT.code(),
                 0L,
                 request.orderDate(),
                 request.expectedDate(),
@@ -165,9 +173,8 @@ public class PurchasingService {
         Long organizationId = organizationId();
         PurchaseOrder current = repository.find(organizationId, orderId)
                 .orElseThrow(() -> new PurchasingExceptions.OrderNotFound(orderId));
-        if (!"DRAFT".equals(current.status())) {
-            throw new PurchasingExceptions.InvalidOrderState("Only draft purchase orders can be approved");
-        }
+        StatusTransitions.require(PurchaseOrderStatus.fromCode(current.status()), PurchaseOrderStatus.APPROVED,
+                () -> new PurchasingExceptions.InvalidOrderState("Only draft purchase orders can be approved"));
         if (!repository.approve(organizationId, orderId)) {
             throw new PurchasingExceptions.VersionConflict(orderId);
         }
@@ -237,6 +244,14 @@ public class PurchasingService {
                 "CREATE",
                 null,
                 request.toString());
+
+        List<PurchaseReceivedEvent.Line> eventLines = request.lines().stream()
+                .map(line -> new PurchaseReceivedEvent.Line(
+                        line.productId(), line.productUnitId(), line.batchId(), line.quantity(), line.unitCost()))
+                .toList();
+        outboxEventAppender.append(new PurchaseReceivedEvent(
+                organizationId, receiptId, order.id(), order.storeId(), order.supplierId(),
+                order.warehouseId(), overage, eventLines, OffsetDateTime.now()));
         return receiptId;
     }
 
@@ -289,7 +304,7 @@ public class PurchasingService {
         BigDecimal sgst = request.lines().stream().map(line -> amount(line.sgstAmount())).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, java.math.RoundingMode.HALF_UP);
         BigDecimal igst = request.lines().stream().map(line -> amount(line.igstAmount())).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, java.math.RoundingMode.HALF_UP);
         BigDecimal cess = request.lines().stream().map(line -> amount(line.cessAmount())).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, java.math.RoundingMode.HALF_UP);
-        payablePostingService.post(
+        accountingPostingContract.postPurchaseInvoice(new AccountingPostingContract.PurchaseInvoicePosting(
                 organizationId,
                 order.storeId(),
                 request.supplierId(),
@@ -300,7 +315,7 @@ public class PurchasingService {
                 igst,
                 cess,
                 total,
-                request.invoiceDate());
+                request.invoiceDate()));
 
         for (var line : request.lines()) {
             BigDecimal inventoryUnitCost = workflowRepository
@@ -348,7 +363,7 @@ public class PurchasingService {
         Long returnId = workflowRepository.createReturn(organizationId, storeId, request);
         var returnAmounts = workflowRepository.findReturnAmounts(organizationId, returnId)
                 .orElseThrow(() -> new IllegalStateException("Purchase return totals were not created"));
-        payablePostingService.postReturnReversal(
+        accountingPostingContract.postPurchaseReturnReversal(new AccountingPostingContract.PurchaseReturnPosting(
                 organizationId,
                 storeId,
                 request.supplierId(),
@@ -359,7 +374,7 @@ public class PurchasingService {
                 returnAmounts.igst(),
                 returnAmounts.cess(),
                 returnAmounts.total(),
-                LocalDate.now());
+                LocalDate.now()));
         for (var line : request.lines()) {
             inventoryMovementService.post(new InventoryDto.CreateMovementRequest(
                     warehouseId,
@@ -443,7 +458,7 @@ public class PurchasingService {
     }
 
     private void requireApproved(PurchaseOrder order) {
-        if (!"APPROVED".equals(order.status())) {
+        if (PurchaseOrderStatus.fromCode(order.status()) != PurchaseOrderStatus.APPROVED) {
             throw new PurchasingExceptions.InvalidOrderState("Purchase order must be approved before this operation");
         }
     }

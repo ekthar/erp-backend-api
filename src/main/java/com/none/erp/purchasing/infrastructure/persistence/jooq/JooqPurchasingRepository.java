@@ -2,6 +2,7 @@ package com.none.erp.purchasing.infrastructure.persistence.jooq;
 
 import com.none.erp.purchasing.domain.model.PurchaseOrder;
 import com.none.erp.purchasing.domain.model.PurchaseOrderLine;
+import com.none.erp.purchasing.domain.model.PurchaseOrderStatus;
 import com.none.erp.purchasing.domain.repository.PurchasingRepository;
 import org.jooq.DSLContext;
 import org.jooq.Record;
@@ -73,7 +74,7 @@ public class JooqPurchasingRepository implements PurchasingRepository {
                 .set(field("order_no", String.class), order.orderNo())
                 .set(field("order_date", LocalDate.class), order.orderDate())
                 .set(field("expected_date", LocalDate.class), order.expectedDate())
-                .set(field("status", String.class), "DRAFT")
+                .set(field("status", String.class), PurchaseOrderStatus.DRAFT.code())
                 .set(field("version", Long.class), 0L)
                 .returning(field("id", Long.class))
                 .fetchOne();
@@ -100,11 +101,11 @@ public class JooqPurchasingRepository implements PurchasingRepository {
     @Transactional
     public boolean approve(Long organizationId, Long orderId) {
         return dsl.update(PURCHASE_ORDERS)
-                .set(field("status", String.class), "APPROVED")
+                .set(field("status", String.class), PurchaseOrderStatus.APPROVED.code())
                 .set(field("version", Long.class), field("version", Long.class).add(1L))
                 .where(field("organization_id", Long.class).eq(organizationId))
                 .and(field("id", Long.class).eq(orderId))
-                .and(field("status", String.class).eq("DRAFT"))
+                .and(field("status", String.class).eq(PurchaseOrderStatus.DRAFT.code()))
                 .execute() == 1;
     }
 

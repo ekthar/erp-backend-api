@@ -8,6 +8,7 @@ import com.none.erp.purchasing.domain.model.PurchaseOrderLine;
 import com.none.erp.purchasing.domain.repository.PurchasingRepository;
 import com.none.erp.purchasing.domain.repository.PurchasingReadRepository;
 import com.none.erp.purchasing.domain.repository.PurchasingWorkflowRepository;
+import com.none.erp.accounting.application.contract.AccountingPostingContract;
 import com.none.erp.customer.contract.PartyContract;
 import com.none.erp.product.contract.ProductContract;
 import com.none.erp.store.contract.StoreContract;
@@ -55,7 +56,7 @@ class PurchasingServiceTest {
     private AuditLogWriter audit;
 
     @Mock
-    private PayablePostingService payable;
+    private AccountingPostingContract payable;
 
     @Mock
     private StoreContract storeContract;
@@ -69,13 +70,16 @@ class PurchasingServiceTest {
     @Mock
     private ProductContract productContract;
 
+    @Mock
+    private com.none.erp.outbox.application.OutboxEventAppender outboxEventAppender;
+
     private PurchasingService service;
 
     @BeforeEach
     void setUp() {
         CurrentUserContext.set(7L, 42L);
         service = new PurchasingService(repository, audit, workflow, readRepository, inventory, payable,
-                storeContract, warehouseContract, partyContract, productContract);
+                storeContract, warehouseContract, partyContract, productContract, outboxEventAppender);
     }
 
     @AfterEach
