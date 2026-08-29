@@ -25,11 +25,17 @@ public class OptionalErpService {
     @Transactional
     public OptionalErpDto.ServiceJobResponse createJob(OptionalErpDto.CreateServiceJobRequest request) {
         Long org = requiredOrg();
+        String jobNo = "JOB-" + System.currentTimeMillis();
+        String desc = request.description().trim();
+        OffsetDateTime now = OffsetDateTime.now();
         Long id = dsl.insertInto(table("service_jobs"))
                 .set(field("organization_id", Long.class), org)
                 .set(field("customer_id", Long.class), request.customerId())
-                .set(field("job_no", String.class), "JOB-" + System.currentTimeMillis())
-                .set(field("description", String.class), request.description().trim())
+                .set(field("job_no", String.class), jobNo)
+                .set(field("description", String.class), desc)
+                .set(field("complaint", String.class), desc)
+                .set(field("opened_at", OffsetDateTime.class), now)
+                .set(field("received_at", OffsetDateTime.class), now)
                 .returning(field("id", Long.class)).fetchOne(field("id", Long.class));
         if (id == null) throw new IllegalStateException("Service job was not created");
         return job(load("service_jobs", id, org));
@@ -68,10 +74,27 @@ public class OptionalErpService {
                 .where(field("id", Long.class).eq(request.tableId())).and(field("organization_id", Long.class).eq(org)))) {
             throw new IllegalArgumentException("Restaurant table does not belong to the organization");
         }
+        String orderNo = "RO-" + System.currentTimeMillis();
+        // Derive store_id from the table when possible — restaurant_tables is owned by optional (allowed).
+        // Do NOT query cross-module registers/register_sessions; V509 makes those columns nullable.
+        Long storeId = null;
+        if (request.tableId() != null) {
+            try {
+                Record t = dsl.select(field("store_id", Long.class)).from(table("restaurant_tables"))
+                        .where(field("id", Long.class).eq(request.tableId())).fetchOne();
+                if (t != null) storeId = t.get("store_id", Long.class);
+            } catch (Exception ignored) { storeId = null; }
+        }
+        OffsetDateTime now = OffsetDateTime.now();
         Record row = dsl.insertInto(table("restaurant_orders"))
-                .set(field("organization_id", Long.class), org).set(field("table_id", Long.class), request.tableId())
-                .set(field("order_no", String.class), "RO-" + System.currentTimeMillis())
-                .set(field("total", BigDecimal.class), request.total()).set(field("created_by", Long.class), currentUser())
+                .set(field("organization_id", Long.class), org)
+                .set(field("store_id", Long.class), storeId)
+                .set(field("table_id", Long.class), request.tableId())
+                .set(field("order_no", String.class), orderNo)
+                .set(field("token_no", String.class), orderNo)
+                .set(field("total", BigDecimal.class), request.total())
+                .set(field("opened_at", OffsetDateTime.class), now)
+                .set(field("created_by", Long.class), currentUser())
                 .returning().fetchOne();
         if (row == null) throw new IllegalStateException("Restaurant order was not created");
         if (request.tableId() != null) dsl.update(table("restaurant_tables"))
