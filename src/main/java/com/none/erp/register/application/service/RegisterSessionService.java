@@ -4,6 +4,7 @@ import com.none.erp.register.application.dto.RegisterDto.RegisterResponse;
 import com.none.erp.register.application.dto.RegisterSessionDto.*;
 import com.none.erp.register.domain.model.Register;
 import com.none.erp.register.domain.model.RegisterSession;
+import com.none.erp.register.domain.model.RegisterSessionStatus;
 import com.none.erp.register.domain.repository.RegisterSessionRepository;
 import com.none.erp.register.infrastructure.persistence.jooq.JooqRegisterRepository;
 import com.none.erp.shared.application.dto.PageResponse;
@@ -83,7 +84,7 @@ public class RegisterSessionService {
                 null,
                 null,
                 null,
-                "OPEN",
+                RegisterSessionStatus.OPEN.code(),
                 request.businessDate(),
                 now,
                 now
@@ -108,8 +109,11 @@ public class RegisterSessionService {
                         String.format("Register session %d not found for store %d", sessionId, effectiveStoreId)
                 ));
 
-        // 3. State Check: Prevent duplicate closes
-        if ("CLOSED".equalsIgnoreCase(existing.getStatus())) {
+        // 3. State Check: Prevent duplicate closes. Mirror the original semantics exactly:
+        // throw only when the session is already CLOSED and otherwise proceed, keeping the
+        // same domain IllegalStateException (and message) rather than rejecting every
+        // non-OPEN state or surfacing fromCode's IllegalArgumentException.
+        if (RegisterSessionStatus.fromCode(existing.getStatus()).isClosed()) {
             throw new IllegalStateException("Session is already closed.");
         }
 
@@ -141,7 +145,7 @@ public class RegisterSessionService {
                 expected,
                 request.closingCash(),
                 variance,
-                "CLOSED",
+                RegisterSessionStatus.CLOSED.code(),
                 existing.getBusinessDate(),
                 existing.getCreatedAt(),
                 now
