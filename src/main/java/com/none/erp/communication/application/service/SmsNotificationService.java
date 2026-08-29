@@ -91,6 +91,7 @@ public class SmsNotificationService {
 
     private boolean isSecurityNotification(NotificationType notificationType) {
         return notificationType == NotificationType.PASSWORD_RESET_REQUESTED
-                || notificationType == NotificationType.LOGIN_SECURITY_ALERT;
+                || notificationType == NotificationType.LOGIN_SECURITY_ALERT
+                || notificationType == NotificationType.TWO_FACTOR_OTP;
     }
 }

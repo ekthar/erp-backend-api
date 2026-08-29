@@ -16,7 +16,8 @@ public final class CommunicationModels {
         PASSWORD_RESET_REQUESTED,
         LOGIN_SECURITY_ALERT,
         EMAIL_VERIFICATION,
-        SECURITY_ALERT
+        SECURITY_ALERT,
+        TWO_FACTOR_OTP
     }
 
     public enum DeliveryStatus {

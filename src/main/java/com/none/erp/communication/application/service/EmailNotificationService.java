@@ -56,6 +56,24 @@ public class EmailNotificationService {
                 "PASSWORD_RESET:" + userId + ":" + UUID.randomUUID());
     }
 
+    public Long enqueueTwoFactorOtp(Long organizationId,
+                                    Long userId,
+                                    String email,
+                                    String username,
+                                    String code) {
+        String text = "Your ERP verification code is " + code + ".\n\n"
+                + "Enter this code to complete your sign-in for " + username + ".\n"
+                + "This code can be used only once and expires shortly.\n"
+                + "If you did not attempt to sign in, contact your administrator.";
+        String html = "<p>Your ERP verification code is <strong>" + escapeHtml(code) + "</strong>.</p>"
+                + "<p>Enter this code to complete your sign-in for <strong>" + escapeHtml(username) + "</strong>.</p>"
+                + "<p>This code can be used only once and expires shortly.</p>"
+                + "<p>If you did not attempt to sign in, contact your administrator.</p>";
+        return enqueue(organizationId, NotificationType.TWO_FACTOR_OTP, email,
+                "Your ERP verification code", text, html,
+                "TWO_FACTOR_OTP:" + userId + ":" + UUID.randomUUID());
+    }
+
     private Long enqueue(Long organizationId,
                          NotificationType notificationType,
                          String email,
