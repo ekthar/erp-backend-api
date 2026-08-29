@@ -1,5 +1,6 @@
 package com.none.erp.report.service;
 
+import com.none.erp.shared.domain.security.DataScopeType;
 import com.none.erp.report.domain.Aggregation;
 import com.none.erp.report.domain.DimensionSpec;
 import com.none.erp.report.domain.FilterOperator;
@@ -218,7 +219,7 @@ public class ReportQueryBuilder {
                 .map(dim -> DSL.field(DSL.name(dim.column()), Long.class))
                 .orElse(null);
         Condition scope = dataScopeEvaluator.buildCondition(
-                orgColumn, storeColumn, null, null, DataScopeEvaluator.ScopeType.ORGANIZATION);
+                orgColumn, storeColumn, null, null, DataScopeType.ORGANIZATION);
         condition = condition.and(scope);
 
         // (3) Client filters - whitelisted field + parameterized values only.

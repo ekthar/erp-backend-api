@@ -1,5 +1,6 @@
 package com.none.erp.user.infrastructure.persistence.jooq;
 
+import com.none.erp.shared.domain.security.DataScopeType;
 import com.none.erp.register.domain.model.RegisterSession;
 import com.none.erp.shared.application.dto.ResponseDto;
 import com.none.erp.shared.infrastructure.persistence.JooqConditions;
@@ -61,7 +62,7 @@ public class JooqUsersRepository implements UserRepository {
     }
 
     @Override
-    public ResponseDto.PageResult<User> findAllByOrganizationId(Long organizationId, String search, int limit, int offset, DataScopeEvaluator.ScopeType evaluatedScope) {
+    public ResponseDto.PageResult<User> findAllByOrganizationId(Long organizationId, String search, int limit, int offset, DataScopeType evaluatedScope) {
         Condition condition = this.dataScopeEvaluator.buildCondition(
                 DSL.field("organization_id", Long.class),
                 null,

@@ -1,5 +1,6 @@
 package com.none.erp.register.application.service;
 
+import com.none.erp.shared.domain.security.DataScopeType;
 import com.none.erp.register.application.dto.RegisterDto.RegisterResponse;
 import com.none.erp.register.application.dto.RegisterSessionDto.*;
 import com.none.erp.register.domain.model.Register;
@@ -10,7 +11,6 @@ import com.none.erp.register.infrastructure.persistence.jooq.JooqRegisterReposit
 import com.none.erp.shared.application.dto.PageResponse;
 import com.none.erp.shared.application.dto.ResponseDto;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
-import com.none.erp.shared.infrastructure.security.DataScopeEvaluator;
 import com.none.erp.shared.infrastructure.security.SecurityUtils;
 import com.none.erp.store.domain.repository.StoreRepository;
 import org.springframework.stereotype.Service;
@@ -168,7 +168,7 @@ public class RegisterSessionService {
         storeRepository.findByIdAndOrganizationId(storeId, organizationId)
                 .orElseThrow(() -> new IllegalArgumentException("Invalid store or access denied."));
 
-        DataScopeEvaluator.ScopeType evaluatedScope = this.securityUtils.resolveDataScopeForPermission("register-sessions:read");
+        DataScopeType evaluatedScope = this.securityUtils.resolveDataScopeForPermission("register-sessions:read");
 
         int offset = page * size;
         ResponseDto.PageResult<RegisterSession> pageResult = sessionRepository.findAllByStoreId(organizationId, storeId, search, size, offset, evaluatedScope);

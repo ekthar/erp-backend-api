@@ -1,12 +1,12 @@
 package com.none.erp.register.application.service;
 
+import com.none.erp.shared.domain.security.DataScopeType;
 import com.none.erp.register.application.dto.RegisterDto.CreateRegisterRequest;
 import com.none.erp.register.application.dto.RegisterDto.UpdateRegisterRequest;
 import com.none.erp.register.domain.model.Register;
 import com.none.erp.register.domain.repository.RegisterRepository;
 import com.none.erp.shared.application.dto.PageResponse;
 import com.none.erp.shared.application.dto.ResponseDto;
-import com.none.erp.shared.infrastructure.security.DataScopeEvaluator;
 import com.none.erp.shared.infrastructure.security.SecurityUtils;
 import com.none.erp.store.domain.repository.StoreRepository;
 import com.none.erp.support.CurrentUserContextSupport;
@@ -127,15 +127,15 @@ class RegisterServiceTest {
         when(storeRepository.findByIdAndOrganizationId(STORE_ID, ORG_ID))
                 .thenReturn(Optional.of(DomainFixtures.store(STORE_ID, ORG_ID)));
         when(securityUtils.resolveDataScopeForPermission("registers:read"))
-                .thenReturn(DataScopeEvaluator.ScopeType.ORGANIZATION);
+                .thenReturn(DataScopeType.ORGANIZATION);
         var pageResult = new ResponseDto.PageResult<>(List.of(DomainFixtures.register(1L, ORG_ID, STORE_ID)), 1L);
-        when(registerRepository.findAllByStoreId(ORG_ID, STORE_ID, "re", 10, 20, DataScopeEvaluator.ScopeType.ORGANIZATION))
+        when(registerRepository.findAllByStoreId(ORG_ID, STORE_ID, "re", 10, 20, DataScopeType.ORGANIZATION))
                 .thenReturn(pageResult);
 
         PageResponse<?> page = service.getAllRegisters(STORE_ID, "re", 2, 10);
 
         assertThat(page.totalElements()).isEqualTo(1L);
-        verify(registerRepository).findAllByStoreId(ORG_ID, STORE_ID, "re", 10, 20, DataScopeEvaluator.ScopeType.ORGANIZATION);
+        verify(registerRepository).findAllByStoreId(ORG_ID, STORE_ID, "re", 10, 20, DataScopeType.ORGANIZATION);
     }
 
     @Test

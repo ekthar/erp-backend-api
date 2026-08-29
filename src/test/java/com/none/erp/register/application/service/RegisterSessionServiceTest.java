@@ -1,5 +1,6 @@
 package com.none.erp.register.application.service;
 
+import com.none.erp.shared.domain.security.DataScopeType;
 import com.none.erp.register.application.dto.RegisterSessionDto.CloseSessionRequest;
 import com.none.erp.register.application.dto.RegisterSessionDto.OpenSessionRequest;
 import com.none.erp.register.domain.model.RegisterSession;
@@ -7,7 +8,6 @@ import com.none.erp.register.domain.repository.RegisterSessionRepository;
 import com.none.erp.register.infrastructure.persistence.jooq.JooqRegisterRepository;
 import com.none.erp.shared.application.dto.PageResponse;
 import com.none.erp.shared.application.dto.ResponseDto;
-import com.none.erp.shared.infrastructure.security.DataScopeEvaluator;
 import com.none.erp.shared.infrastructure.security.SecurityUtils;
 import com.none.erp.store.domain.repository.StoreRepository;
 import com.none.erp.support.CurrentUserContextSupport;
@@ -230,15 +230,15 @@ class RegisterSessionServiceTest {
         when(storeRepository.findByIdAndOrganizationId(STORE_ID, ORG_ID))
                 .thenReturn(Optional.of(DomainFixtures.store(STORE_ID, ORG_ID)));
         when(securityUtils.resolveDataScopeForPermission("register-sessions:read"))
-                .thenReturn(DataScopeEvaluator.ScopeType.ORGANIZATION);
+                .thenReturn(DataScopeType.ORGANIZATION);
         var pageResult = new ResponseDto.PageResult<>(
                 List.of(DomainFixtures.openSession(1L, REGISTER_ID, USER_ID)), 1L);
-        when(sessionRepository.findAllByStoreId(ORG_ID, STORE_ID, "s", 10, 20, DataScopeEvaluator.ScopeType.ORGANIZATION))
+        when(sessionRepository.findAllByStoreId(ORG_ID, STORE_ID, "s", 10, 20, DataScopeType.ORGANIZATION))
                 .thenReturn(pageResult);
 
         PageResponse<?> page = service.getAllSessions(2, 10, STORE_ID, "s");
 
         assertThat(page.totalElements()).isEqualTo(1L);
-        verify(sessionRepository).findAllByStoreId(ORG_ID, STORE_ID, "s", 10, 20, DataScopeEvaluator.ScopeType.ORGANIZATION);
+        verify(sessionRepository).findAllByStoreId(ORG_ID, STORE_ID, "s", 10, 20, DataScopeType.ORGANIZATION);
     }
 }

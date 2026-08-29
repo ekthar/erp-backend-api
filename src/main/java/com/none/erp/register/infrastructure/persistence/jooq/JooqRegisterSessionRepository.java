@@ -1,5 +1,6 @@
 package com.none.erp.register.infrastructure.persistence.jooq;
 
+import com.none.erp.shared.domain.security.DataScopeType;
 import com.none.erp.register.domain.model.Register;
 import com.none.erp.register.domain.model.RegisterSession;
 import com.none.erp.register.domain.model.RegisterSession.UserSummary;
@@ -43,7 +44,7 @@ public class JooqRegisterSessionRepository implements RegisterSessionRepository 
     }
 
     @Override
-    public ResponseDto.PageResult<RegisterSession> findAllByStoreId(Long organizationId, Long storeId, String search, int limit, int offset, DataScopeEvaluator.ScopeType evaluatedScope) {
+    public ResponseDto.PageResult<RegisterSession> findAllByStoreId(Long organizationId, Long storeId, String search, int limit, int offset, DataScopeType evaluatedScope) {
         Condition condition = dataScopeEvaluator.buildCondition(
                 DSL.field("r.organization_id", Long.class),
                 DSL.field("r.store_id", Long.class),

@@ -1,9 +1,9 @@
 package com.none.erp.user.application.service;
 
+import com.none.erp.shared.domain.security.DataScopeType;
 import com.none.erp.communication.application.service.EmailNotificationService;
 import com.none.erp.shared.application.dto.PageResponse;
 import com.none.erp.shared.application.dto.ResponseDto;
-import com.none.erp.shared.infrastructure.security.DataScopeEvaluator;
 import com.none.erp.shared.infrastructure.security.SecurityUtils;
 import com.none.erp.support.CurrentUserContextSupport;
 import com.none.erp.support.DomainFixtures;
@@ -148,16 +148,16 @@ class UserServiceTest {
     void getAllUsersResolvesDataScopeAndUsesOffsetAndOrgScope() {
         CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
         when(securityUtils.resolveDataScopeForPermission("users:read"))
-                .thenReturn(DataScopeEvaluator.ScopeType.ORGANIZATION);
+                .thenReturn(DataScopeType.ORGANIZATION);
         var pageResult = new ResponseDto.PageResult<>(List.of(DomainFixtures.user(1L, ORG_ID)), 1L);
-        when(userRepository.findAllByOrganizationId(ORG_ID, "al", 10, 20, DataScopeEvaluator.ScopeType.ORGANIZATION))
+        when(userRepository.findAllByOrganizationId(ORG_ID, "al", 10, 20, DataScopeType.ORGANIZATION))
                 .thenReturn(pageResult);
 
         PageResponse<?> page = service.getAllUsers("al", 2, 10);
 
         assertThat(page.totalElements()).isEqualTo(1L);
         verify(securityUtils).resolveDataScopeForPermission("users:read");
-        verify(userRepository).findAllByOrganizationId(ORG_ID, "al", 10, 20, DataScopeEvaluator.ScopeType.ORGANIZATION);
+        verify(userRepository).findAllByOrganizationId(ORG_ID, "al", 10, 20, DataScopeType.ORGANIZATION);
     }
 
     @Test

@@ -5,7 +5,6 @@ import com.none.erp.payment.domain.enums.RefundStatus;
 import com.none.erp.payment.domain.repository.PaymentRepository;
 import com.none.erp.payment.domain.repository.RefundRepository;
 import com.none.erp.payment.domain.repository.SalexRepository;
-import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -24,10 +23,6 @@ public class RefundValidationPolicy {
         this.paymentRepository = paymentRepository;
         this.salexRepository = salexRepository;
         this.refundRepository = refundRepository;
-    }
-
-    public PaymentRefundDto.RefundCalculationResult validateAndCalculate(PaymentRefundDto.CreateRefundRequest request) {
-        return validateAndCalculate(request, CurrentUserContext.getEffectiveOrganizationId());
     }
 
     public PaymentRefundDto.RefundCalculationResult validateAndCalculate(

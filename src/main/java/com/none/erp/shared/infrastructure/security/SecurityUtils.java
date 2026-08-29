@@ -1,6 +1,6 @@
 package com.none.erp.shared.infrastructure.security;
 
-import com.none.erp.shared.infrastructure.security.DataScopeEvaluator.ScopeType;
+import com.none.erp.shared.domain.security.DataScopeType;
 import org.jooq.DSLContext;
 import org.springframework.stereotype.Component;
 
@@ -20,23 +20,23 @@ public class SecurityUtils {
     }
 
     /**
-     * Resolves the highest hierarchy ScopeType for the current user and given permission.
+     * Resolves the highest hierarchy DataScopeType for the current user and given permission.
      * Hierarchy: ALL > ORGANIZATION > DEPARTMENT > CREATED_OR_ASSIGNED > ASSIGNED_TO > CREATED_BY
      *
      * @param permissionCode E.g., "registers:read", "payments:process"
-     * @return Resolved ScopeType for database filtering
+     * @return Resolved DataScopeType for database filtering
      */
-    public ScopeType resolveDataScopeForPermission(String permissionCode) {
+    public DataScopeType resolveDataScopeForPermission(String permissionCode) {
         // 1. Super Admin always bypasses to ALL
         if (CurrentUserContext.isSuperAdmin()) {
-            return ScopeType.ALL;
+            return DataScopeType.ALL;
         }
 
         Optional<Long> userIdOpt = CurrentUserContext.getCurrentUserId();
         Optional<Long> orgIdOpt = CurrentUserContext.getCurrentOrganizationId();
 
         if (userIdOpt.isEmpty() || orgIdOpt.isEmpty()) {
-            return ScopeType.CREATED_BY; // Conservative fallback for unauthenticated/missing context
+            return DataScopeType.CREATED_BY; // Conservative fallback for unauthenticated/missing context
         }
 
         Long userId = userIdOpt.get();
@@ -59,26 +59,26 @@ public class SecurityUtils {
         return determineHighestScope(scopeCodes);
     }
 
-    private ScopeType determineHighestScope(List<String> scopeCodes) {
+    private DataScopeType determineHighestScope(List<String> scopeCodes) {
         if (scopeCodes.contains("ALL")) {
-            return ScopeType.ALL;
+            return DataScopeType.ALL;
         }
         if (scopeCodes.contains("ORGANIZATION")) {
-            return ScopeType.ORGANIZATION;
+            return DataScopeType.ORGANIZATION;
         }
         if (scopeCodes.contains("DEPARTMENT")) {
-            return ScopeType.DEPARTMENT;
+            return DataScopeType.DEPARTMENT;
         }
         if (scopeCodes.contains("CREATED_OR_ASSIGNED")) {
-            return ScopeType.CREATED_OR_ASSIGNED;
+            return DataScopeType.CREATED_OR_ASSIGNED;
         }
         if (scopeCodes.contains("ASSIGNED_TO")) {
-            return ScopeType.ASSIGNED_TO;
+            return DataScopeType.ASSIGNED_TO;
         }
         if (scopeCodes.contains("CREATED_BY")) {
-            return ScopeType.CREATED_BY;
+            return DataScopeType.CREATED_BY;
         }
         // Fallback default if role assignment has no explicit data scope bound
-        return ScopeType.CREATED_BY;
+        return DataScopeType.CREATED_BY;
     }
 }

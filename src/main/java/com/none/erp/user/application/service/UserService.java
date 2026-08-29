@@ -1,5 +1,6 @@
 package com.none.erp.user.application.service;
 
+import com.none.erp.shared.domain.security.DataScopeType;
 import com.none.erp.register.application.dto.RegisterSessionDto;
 import com.none.erp.register.domain.model.RegisterSession;
 import com.none.erp.shared.application.dto.ResponseDto;
@@ -82,7 +83,7 @@ public class UserService {
         Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
 
         int offset = page * size;
-        DataScopeEvaluator.ScopeType evaluatedScope = this.securityUtils.resolveDataScopeForPermission("users:read");
+        DataScopeType evaluatedScope = this.securityUtils.resolveDataScopeForPermission("users:read");
 
         ResponseDto.PageResult<User> pageResult = userRepository.findAllByOrganizationId(organizationId, search, size, offset, evaluatedScope);
 

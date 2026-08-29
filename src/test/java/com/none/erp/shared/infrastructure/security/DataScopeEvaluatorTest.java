@@ -1,5 +1,6 @@
 package com.none.erp.shared.infrastructure.security;
 
+import com.none.erp.shared.domain.security.DataScopeType;
 import org.jooq.Condition;
 import org.jooq.Field;
 import org.jooq.impl.DSL;
@@ -25,7 +26,7 @@ class DataScopeEvaluatorTest {
         CurrentUserContext.set(7L, 42L);
 
         Condition condition = evaluator.buildCondition(organizationId, storeId, createdBy, assignedTo,
-                DataScopeEvaluator.ScopeType.ORGANIZATION);
+                DataScopeType.ORGANIZATION);
 
         assertThat(condition.toString()).contains("organization_id").contains("42");
     }
@@ -35,7 +36,7 @@ class DataScopeEvaluatorTest {
         CurrentUserContext.set(7L, 42L, List.of("CASHIER"), 9L);
 
         Condition condition = evaluator.buildCondition(organizationId, storeId, createdBy, assignedTo,
-                DataScopeEvaluator.ScopeType.DEPARTMENT);
+                DataScopeType.DEPARTMENT);
 
         assertThat(condition.toString()).contains("organization_id").contains("store_id").contains("9");
     }
@@ -45,7 +46,7 @@ class DataScopeEvaluatorTest {
         CurrentUserContext.set(7L, 42L);
 
         Condition condition = evaluator.buildCondition(organizationId, storeId, createdBy, assignedTo,
-                DataScopeEvaluator.ScopeType.CREATED_OR_ASSIGNED);
+                DataScopeType.CREATED_OR_ASSIGNED);
 
         assertThat(condition.toString()).contains("organization_id").contains("created_by").contains("assigned_to");
     }
@@ -55,7 +56,7 @@ class DataScopeEvaluatorTest {
         CurrentUserContext.set(7L, 42L);
 
         Condition condition = evaluator.buildCondition(organizationId, storeId, createdBy, assignedTo,
-                DataScopeEvaluator.ScopeType.DEPARTMENT);
+                DataScopeType.DEPARTMENT);
 
         assertThat(condition).isEqualTo(DSL.falseCondition());
     }
@@ -65,7 +66,7 @@ class DataScopeEvaluatorTest {
         CurrentUserContext.set(1L, 42L, List.of("SUPERADMIN"), null);
 
         Condition condition = evaluator.buildCondition(organizationId, storeId, createdBy, assignedTo,
-                DataScopeEvaluator.ScopeType.CREATED_BY);
+                DataScopeType.CREATED_BY);
 
         assertThat(condition).isEqualTo(DSL.trueCondition());
     }
@@ -73,7 +74,7 @@ class DataScopeEvaluatorTest {
     @Test
     void missingUserContextDeniesAccess() {
         Condition condition = evaluator.buildCondition(organizationId, storeId, createdBy, assignedTo,
-                DataScopeEvaluator.ScopeType.ORGANIZATION);
+                DataScopeType.ORGANIZATION);
 
         assertThat(condition).isEqualTo(DSL.falseCondition());
     }
