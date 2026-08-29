@@ -1,5 +1,6 @@
 package com.none.erp.tax.application.service;
 
+import java.math.RoundingMode;
 import com.none.erp.shared.infrastructure.exception.MissingOrganizationContextException;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import com.none.erp.store.contract.StoreContract;
@@ -112,7 +113,7 @@ public class TaxConfigurationService {
         }
 
         TaxRate rate = rateRepository.create(request.categoryId(), component,
-                request.rate().setScale(4), request.validFrom(), request.validTo());
+                request.rate().setScale(4, RoundingMode.HALF_UP), request.validFrom(), request.validTo());
         return mapRate(rate);
     }
 

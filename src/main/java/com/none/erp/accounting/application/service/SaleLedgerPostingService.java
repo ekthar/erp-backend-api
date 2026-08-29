@@ -77,7 +77,7 @@ public class SaleLedgerPostingService {
                     .set(field("document_type", String.class), "SALE_INVOICE")
                     .set(field("document_id", Long.class), sale.saleId())
                     .set(field("debit", BigDecimal.class), money(sale.grandTotal()))
-                    .set(field("credit", BigDecimal.class), BigDecimal.ZERO.setScale(2))
+                    .set(field("credit", BigDecimal.class), BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP))
                     .set(field("balance", BigDecimal.class), money(sale.grandTotal()))
                     .set(field("due_date"), sale.businessDate()).execute();
         }

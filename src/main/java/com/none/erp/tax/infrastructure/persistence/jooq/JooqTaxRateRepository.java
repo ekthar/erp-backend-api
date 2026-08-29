@@ -9,6 +9,7 @@ import org.jooq.Record;
 import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -30,7 +31,7 @@ public class JooqTaxRateRepository implements TaxRateRepository {
         Record record = dsl.insertInto(table("tax_rates"))
                 .set(field("tax_category_id", Long.class), categoryId)
                 .set(field("component", String.class), component)
-                .set(field("rate", BigDecimal.class), rate.setScale(4))
+                .set(field("rate", BigDecimal.class), rate.setScale(4, RoundingMode.HALF_UP))
                 .set(field("valid_from", LocalDate.class), validFrom)
                 .set(field("valid_to", LocalDate.class), validTo)
                 .set(field("version", Long.class), 0L)

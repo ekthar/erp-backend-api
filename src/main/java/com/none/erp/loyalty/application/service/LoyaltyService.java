@@ -36,7 +36,7 @@ public class LoyaltyService {
                 ? "LOY-" + UUID.randomUUID().toString().replace("-", "").substring(0, 20).toUpperCase(Locale.ROOT)
                 : request.accountNo().trim().toUpperCase(Locale.ROOT);
         OffsetDateTime now = OffsetDateTime.now();
-        LoyaltyAccount saved = repository.createAccount(new LoyaltyAccount(null, customerId, accountNo, BigDecimal.ZERO.setScale(4), BigDecimal.ZERO.setScale(2), "ACTIVE", 0L, now, now));
+        LoyaltyAccount saved = repository.createAccount(new LoyaltyAccount(null, customerId, accountNo, BigDecimal.ZERO.setScale(4, RoundingMode.HALF_UP), BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP), "ACTIVE", 0L, now, now));
         auditLogWriter.write(organizationId, currentUserId(), "LOYALTY_ACCOUNT", saved.id(), "CREATE", null, saved.toString());
         return accountResponse(saved);
     }

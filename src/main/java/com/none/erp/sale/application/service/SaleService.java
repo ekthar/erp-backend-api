@@ -27,7 +27,6 @@ import com.none.erp.shared.infrastructure.audit.AuditLogWriter;
 import com.none.erp.shared.infrastructure.exception.MissingOrganizationContextException;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -60,8 +59,7 @@ public class SaleService {
     private final SaleTaxContextResolver taxContextResolver;
     private final SaleRecalculationService recalculationService;
     private final DomainEventPublisher domainEventPublisher;
-    @Autowired(required = false)
-    private SalePricingSnapshotWriter pricingSnapshotWriter;
+    private final ObjectProvider<SalePricingSnapshotWriter> pricingSnapshotWriterProvider;
 
     public SaleService(SaleRepository saleRepository,
                        SaleTaxRepository saleTaxRepository,
@@ -78,7 +76,8 @@ public class SaleService {
                        SaleCalculator saleCalculator,
                        SaleTaxContextResolver taxContextResolver,
                        SaleRecalculationService recalculationService,
-                       DomainEventPublisher domainEventPublisher) {
+                       DomainEventPublisher domainEventPublisher,
+                       ObjectProvider<SalePricingSnapshotWriter> pricingSnapshotWriterProvider) {
         this.saleRepository = saleRepository;
         this.saleTaxRepository = saleTaxRepository;
         this.saleNumberRepository = saleNumberRepository;
@@ -95,6 +94,7 @@ public class SaleService {
         this.taxContextResolver = taxContextResolver;
         this.recalculationService = recalculationService;
         this.domainEventPublisher = domainEventPublisher;
+        this.pricingSnapshotWriterProvider = pricingSnapshotWriterProvider;
     }
 
     /**
@@ -152,7 +152,7 @@ public class SaleService {
                 totals.subtotal(),
                 totals.discount(),
                 totals.tax(),
-                BigDecimal.ZERO.setScale(2),
+                BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),
                 totals.grandTotal(),
                 request.currency().trim().toUpperCase(Locale.ROOT),
                 null,
@@ -164,6 +164,7 @@ public class SaleService {
         );
         Sale saved = saleRepository.create(draft);
         saleTaxRepository.createAll(saved.getId(), taxes);
+        SalePricingSnapshotWriter pricingSnapshotWriter = pricingSnapshotWriterProvider.getIfAvailable();
         if (pricingSnapshotWriter != null) {
             pricingSnapshotWriter.capture(saved);
         }
@@ -187,7 +188,7 @@ public class SaleService {
                     return new SaleDto.CompletionResponse(mapToResponse(sale), result.tenderedAmount(), result.changeAmount());
                 }
             }
-            return new SaleDto.CompletionResponse(mapToResponse(sale), sale.getGrandTotal(), BigDecimal.ZERO.setScale(2));
+            return new SaleDto.CompletionResponse(mapToResponse(sale), sale.getGrandTotal(), BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
         }
         StatusTransitions.require(currentStatus, SaleStatus.COMPLETED,
                 () -> new SaleExceptions.InvalidState(id, sale.getStatus()));
@@ -358,9 +359,9 @@ public class SaleService {
         return requests.stream().map(request -> new SaleLine(
                 null, null, request.lineNo(), request.productId(), request.productVariantId(),
                 request.productBatchId(), request.productUnitId(), request.barcode(), request.quantity(),
-                request.freeQuantity(), request.unitPrice(), BigDecimal.ZERO.setScale(2), request.discountAmount(),
-                BigDecimal.ZERO.setScale(2), BigDecimal.ZERO.setScale(2), BigDecimal.ZERO.setScale(2),
-                request.costAmount(), BigDecimal.ZERO.setScale(2), createdAt)).toList();
+                request.freeQuantity(), request.unitPrice(), BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP), request.discountAmount(),
+                BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP), BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP), BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),
+                request.costAmount(), BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP), createdAt)).toList();
     }
 
     /**
@@ -378,7 +379,7 @@ public class SaleService {
 
     private Sale transientSaleForResolution(Long organizationId, SaleDto.CreateSaleRequest request,
                                             List<SaleLine> rawLines, LocalDate saleBusinessDate) {
-        BigDecimal zero = BigDecimal.ZERO.setScale(2);
+        BigDecimal zero = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         return new Sale(null, organizationId, request.storeId(), request.registerId(), request.registerSessionId(),
                 null, normalize(request.saleType()), SaleStatus.DRAFT.code(), request.customerId(), request.employeeId(),
                 saleBusinessDate, null, zero, zero, zero, zero, zero,
@@ -531,8 +532,8 @@ public class SaleService {
                                                         List<SaleDto.PaymentAllocationRequest> payments,
                                                         SalePaymentPort paymentPort, Long userId) {
         BigDecimal remaining = grandTotal.setScale(2, RoundingMode.HALF_UP);
-        BigDecimal tendered = BigDecimal.ZERO.setScale(2);
-        BigDecimal change = BigDecimal.ZERO.setScale(2);
+        BigDecimal tendered = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal change = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         List<SalePaymentPort.PaymentAllocation> applied = new java.util.ArrayList<>();
 
         for (SaleDto.PaymentAllocationRequest payment : payments) {

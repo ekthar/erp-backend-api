@@ -321,7 +321,7 @@ public class PricingService {
         BigDecimal subtotal = calculateSubtotal(request.lines(), items);
         List<PricingDto.CalculatedLine> calculatedLines = new ArrayList<>();
         List<String> trace = new ArrayList<>();
-        BigDecimal totalDiscount = BigDecimal.ZERO.setScale(2);
+        BigDecimal totalDiscount = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
 
         for (int index = 0; index < request.lines().size(); index++) {
             PricingDto.CalculateLine line = request.lines().get(index);
@@ -417,7 +417,7 @@ public class PricingService {
     private BigDecimal calculateSubtotal(
             List<PricingDto.CalculateLine> lines,
             List<PriceItem> items) {
-        BigDecimal subtotal = BigDecimal.ZERO.setScale(2);
+        BigDecimal subtotal = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         for (int index = 0; index < lines.size(); index++) {
             BigDecimal quantity = scaleQuantity(lines.get(index).quantity());
             subtotal = subtotal.add(money(items.get(index).price().multiply(quantity)));

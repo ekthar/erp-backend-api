@@ -6,6 +6,7 @@ import com.none.erp.purchasing.application.dto.PurchasingDto;
 import com.none.erp.purchasing.domain.model.PurchaseOrder;
 import com.none.erp.purchasing.domain.repository.PurchasingWorkflowRepository;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -364,8 +365,8 @@ public class JooqPurchasingWorkflowRepository implements PurchasingWorkflowRepos
   @Override
   @Transactional
   public Long createReturn(Long org, Long storeId, PurchasingDto.ReturnRequest request) {
-    BigDecimal subtotal = BigDecimal.ZERO.setScale(2);
-    BigDecimal taxTotal = BigDecimal.ZERO.setScale(2);
+    BigDecimal subtotal = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+    BigDecimal taxTotal = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
     Long invoiceId = null;
     List<ReturnTaxSnapshot> snapshots = new ArrayList<>();
     for (var line : request.lines()) {

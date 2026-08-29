@@ -99,7 +99,7 @@ public final class GstCalculator {
     }
 
     private BigDecimal zero() {
-        return BigDecimal.ZERO.setScale(2);
+        return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
     }
 
     /**

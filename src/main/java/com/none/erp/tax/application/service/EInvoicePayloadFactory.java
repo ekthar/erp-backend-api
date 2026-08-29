@@ -318,7 +318,7 @@ public class EInvoicePayloadFactory {
     }
 
     private BigDecimal moneyZero() {
-        return BigDecimal.ZERO.setScale(2);
+        return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
     }
 
     private boolean blank(String value) {

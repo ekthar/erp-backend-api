@@ -11,6 +11,7 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -67,7 +68,7 @@ public class JooqSaleReturnRepository implements SaleReturnRepository {
                 .and(field("r.organization_id", Long.class).eq(organizationId))
                 .and(field("r.status", String.class).eq("COMPLETED"))
                 .fetchOne(total);
-        return value == null ? BigDecimal.ZERO.setScale(2) : value.setScale(2);
+        return value == null ? BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP) : value.setScale(2, RoundingMode.HALF_UP);
     }
 
     @Override

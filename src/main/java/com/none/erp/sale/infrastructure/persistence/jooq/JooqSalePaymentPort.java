@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Locale;
@@ -58,11 +59,11 @@ public class JooqSalePaymentPort implements SalePaymentPort {
         }
 
         BigDecimal appliedAmount = allocations.stream().map(PaymentAllocation::amount)
-                .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
-        if (appliedAmount.compareTo(saleTotal.setScale(2)) != 0) {
+                .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, RoundingMode.HALF_UP);
+        if (appliedAmount.compareTo(saleTotal.setScale(2, RoundingMode.HALF_UP)) != 0) {
             return new PaymentCaptureResult(false, "Applied payment allocations do not equal sale total");
         }
-        if (tenderedAmount.setScale(2).compareTo(appliedAmount.add(changeAmount).setScale(2)) != 0) {
+        if (tenderedAmount.setScale(2, RoundingMode.HALF_UP).compareTo(appliedAmount.add(changeAmount).setScale(2, RoundingMode.HALF_UP)) != 0) {
             return new PaymentCaptureResult(false, "Payment settlement totals do not reconcile");
         }
         for (PaymentAllocation allocation : allocations) {

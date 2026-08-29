@@ -26,6 +26,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -135,9 +136,9 @@ public class PurchasingService {
                         null,
                         line.productId(),
                         line.productUnitId(),
-                        line.quantity().setScale(6),
-                        BigDecimal.ZERO.setScale(6),
-                        line.unitCost().setScale(6)))
+                        line.quantity().setScale(6, RoundingMode.HALF_UP),
+                        BigDecimal.ZERO.setScale(6, RoundingMode.HALF_UP),
+                        line.unitCost().setScale(6, RoundingMode.HALF_UP)))
                 .toList();
 
         String orderNumber = repository.nextOrderNumber(

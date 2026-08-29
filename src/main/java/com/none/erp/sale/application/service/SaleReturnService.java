@@ -114,7 +114,7 @@ public class SaleReturnService {
             BigDecimal remainingLineRefund = original.getNetAmount().subtract(alreadyRefunded).max(BigDecimal.ZERO)
                     .setScale(2, RoundingMode.HALF_UP);
             BigDecimal refund = remainingQuantity.signum() == 0
-                    ? BigDecimal.ZERO.setScale(2)
+                    ? BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
                     : remainingLineRefund.multiply(quantity).divide(remainingQuantity, 2, RoundingMode.HALF_UP)
                     .min(remainingLineRefund).setScale(2, RoundingMode.HALF_UP);
             return new SaleReturnLine(null, null, originalLineId, original.getProductId(), original.getProductBatchId(),
