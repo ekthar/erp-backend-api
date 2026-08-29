@@ -24,7 +24,9 @@ import java.util.Map;
  * names once, for every request, before they reach the MVC argument resolvers:
  *
  * <ul>
- *   <li>{@code page}: negative values clamped to 0</li>
+ *   <li>{@code page}: clamped to [0, {@value #MAX_PAGE}]. The upper bound also
+ *       guards the {@code page * size} int multiplication used to derive SQL
+ *       offsets from overflowing into negative values</li>
  *   <li>{@code size}: clamped to [1, {@value #MAX_SIZE}]; absent params are
  *       left untouched so each endpoint keeps its own declared default</li>
  * </ul>
@@ -39,11 +41,19 @@ public class PageSizeLimitFilter extends OncePerRequestFilter {
     /** Hard upper bound applied to every {@code size} request parameter. */
     public static final int MAX_SIZE = 200;
 
+    /**
+     * Hard upper bound applied to every {@code page} request parameter. With
+     * {@link #MAX_SIZE} of 200 this bounds the derived SQL offset at
+     * 100_000 * 200 = 20_000_000, comfortably inside int range, so the
+     * {@code page * size} arithmetic can never overflow.
+     */
+    public static final int MAX_PAGE = 100_000;
+
     static final String PAGE_PARAM = "page";
     static final String SIZE_PARAM = "size";
 
     static int clampPage(int raw) {
-        return Math.max(raw, 0);
+        return Math.min(Math.max(raw, 0), MAX_PAGE);
     }
 
     static int clampSize(int raw) {

@@ -44,6 +44,13 @@ class PageSizeLimitFilterTest {
     }
 
     @Test
+    void clampsOversizedPageSoOffsetMultiplicationCannotOverflow() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setParameter("page", "2000000000");
+        assertEquals("100000", filtered(request).getParameter("page"));
+    }
+
+    @Test
     void leavesAbsentPaginationParamsUntouched() throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setParameter("search", "abc");
