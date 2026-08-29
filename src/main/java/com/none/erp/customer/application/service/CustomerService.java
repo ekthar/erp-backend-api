@@ -8,6 +8,8 @@ import com.none.erp.customer.domain.model.Customer;
 import com.none.erp.customer.domain.model.CustomerAddress;
 import com.none.erp.customer.domain.model.CustomerGroup;
 import com.none.erp.customer.domain.repository.CustomerRepository;
+import com.none.erp.customer.event.CustomerUpdatedEvent;
+import com.none.erp.outbox.application.OutboxEventAppender;
 import com.none.erp.shared.application.dto.PageResponse;
 import com.none.erp.shared.infrastructure.audit.AuditLogWriter;
 import com.none.erp.shared.infrastructure.exception.MissingOrganizationContextException;
@@ -27,9 +29,12 @@ public class CustomerService {
     private final CustomerRepository repository;
     private final AuditLogWriter auditLogWriter;
     private final ObjectMapper objectMapper;
+    private final OutboxEventAppender outboxEventAppender;
 
-    public CustomerService(CustomerRepository repository, AuditLogWriter auditLogWriter, ObjectMapper objectMapper) {
+    public CustomerService(CustomerRepository repository, AuditLogWriter auditLogWriter, ObjectMapper objectMapper,
+                           OutboxEventAppender outboxEventAppender) {
         this.repository = repository; this.auditLogWriter = auditLogWriter; this.objectMapper = objectMapper;
+        this.outboxEventAppender = outboxEventAppender;
     }
 
     @Transactional
@@ -66,6 +71,10 @@ public class CustomerService {
                 money(request.creditLimit()), request.creditDays(), request.active(), existing.getVersion(), existing.getCreatedAt(), OffsetDateTime.now(), existing.getCreatedBy(), currentUserId(), existing.getAddresses());
         Customer saved = repository.update(changed, request.expectedVersion()).orElseThrow(() -> new CustomerExceptions.VersionConflict(id));
         auditLogWriter.write(organizationId, currentUserId(), "CUSTOMER", id, "UPDATE", audit(existing), audit(saved));
+        outboxEventAppender.append(new CustomerUpdatedEvent(
+                saved.getOrganizationId(), saved.getId(), saved.getCode(), saved.getLegalName(), saved.getDisplayName(),
+                saved.getTaxNumber(), saved.getPhone(), saved.getEmail(), saved.getCustomerGroupId(),
+                saved.getCreditLimit(), saved.getCreditDays(), saved.isActive(), saved.getVersion(), saved.getUpdatedAt()));
         return response(saved);
     }
 

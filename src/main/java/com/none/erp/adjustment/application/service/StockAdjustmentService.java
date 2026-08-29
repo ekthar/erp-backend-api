@@ -7,6 +7,8 @@ import com.none.erp.adjustment.domain.exception.StockAdjustmentExceptions;
 import com.none.erp.adjustment.domain.model.StockAdjustment;
 import com.none.erp.adjustment.domain.model.StockAdjustmentLine;
 import com.none.erp.adjustment.domain.repository.StockAdjustmentRepository;
+import com.none.erp.adjustment.event.InventoryAdjustedEvent;
+import com.none.erp.outbox.application.OutboxEventAppender;
 import com.none.erp.inventory.application.dto.InventoryDto;
 import com.none.erp.inventory.domain.model.InventoryBalance;
 import com.none.erp.inventory.domain.model.InventoryScope;
@@ -41,6 +43,7 @@ public class StockAdjustmentService {
     private final InventoryMovementService inventoryMovementService;
     private final AuditLogWriter auditLogWriter;
     private final ObjectMapper objectMapper;
+    private final OutboxEventAppender outboxEventAppender;
 
     public StockAdjustmentService(
             StockAdjustmentRepository adjustmentRepository,
@@ -48,7 +51,8 @@ public class StockAdjustmentService {
             InventoryBalanceRepository balanceRepository,
             InventoryMovementService inventoryMovementService,
             AuditLogWriter auditLogWriter,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            OutboxEventAppender outboxEventAppender
     ) {
         this.adjustmentRepository = adjustmentRepository;
         this.movementRepository = movementRepository;
@@ -56,6 +60,7 @@ public class StockAdjustmentService {
         this.inventoryMovementService = inventoryMovementService;
         this.auditLogWriter = auditLogWriter;
         this.objectMapper = objectMapper;
+        this.outboxEventAppender = outboxEventAppender;
     }
 
     @Transactional
@@ -234,6 +239,16 @@ public class StockAdjustmentService {
                 toAuditJson(existing),
                 toAuditJson(approved)
         );
+
+        List<InventoryAdjustedEvent.Line> eventLines = approved.getLines().stream()
+                .map(line -> new InventoryAdjustedEvent.Line(
+                        line.getProductId(), line.getProductBatchId(), line.getProductUnitId(),
+                        line.getSystemQuantity(), line.getCountedQuantity(), line.getVarianceQuantity(),
+                        line.getUnitCost()))
+                .toList();
+        outboxEventAppender.append(new InventoryAdjustedEvent(
+                organizationId, approved.getId(), approved.getStoreId(), approved.getWarehouseId(),
+                approved.getAdjustmentNo(), approved.getReason(), eventLines, OffsetDateTime.now()));
         return mapToResponse(approved);
     }
 

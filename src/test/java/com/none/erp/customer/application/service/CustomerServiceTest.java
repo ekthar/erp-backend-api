@@ -28,9 +28,10 @@ import static org.mockito.Mockito.*;
 class CustomerServiceTest {
     @Mock CustomerRepository repository;
     @Mock AuditLogWriter auditLogWriter;
+    @Mock com.none.erp.outbox.application.OutboxEventAppender outboxEventAppender;
     private CustomerService service;
 
-    @BeforeEach void setUp() { CurrentUserContext.set(7L, 42L); service = new CustomerService(repository, auditLogWriter, new ObjectMapper().registerModule(new JavaTimeModule())); }
+    @BeforeEach void setUp() { CurrentUserContext.set(7L, 42L); service = new CustomerService(repository, auditLogWriter, new ObjectMapper().registerModule(new JavaTimeModule()), outboxEventAppender); }
     @AfterEach void tearDown() { CurrentUserContext.clear(); }
 
     @Test

@@ -7,6 +7,7 @@ import com.none.erp.coupon.domain.model.CouponRedemption;
 import com.none.erp.coupon.domain.repository.CouponRepository;
 import com.none.erp.pricing.domain.repository.PromotionRepository;
 import com.none.erp.sale.domain.model.Sale;
+import com.none.erp.sale.domain.model.SaleStatus;
 import com.none.erp.sale.domain.repository.SaleRepository;
 import com.none.erp.shared.application.dto.PageResponse;
 import com.none.erp.shared.infrastructure.audit.AuditLogWriter;
@@ -26,7 +27,6 @@ public class CouponService {
 
     private static final int MAX_PAGE_SIZE = 100;
     private static final String ACTIVE = "ACTIVE";
-    private static final String COMPLETED = "COMPLETED";
 
     private final CouponRepository repository;
     private final SaleRepository saleRepository;
@@ -178,7 +178,7 @@ public class CouponService {
         Sale sale = saleRepository.findById(request.saleId(), organizationId)
                 .orElseThrow(() -> new CouponExceptions.Conflict(
                         "Sale not found: " + request.saleId()));
-        if (!COMPLETED.equals(sale.getStatus())) {
+        if (SaleStatus.fromCode(sale.getStatus()) != SaleStatus.COMPLETED) {
             throw new CouponExceptions.Conflict(
                     "Coupon can only be redeemed on a completed sale");
         }
