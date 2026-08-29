@@ -46,6 +46,9 @@ public class JooqPaymentMethodRepository implements PaymentMethodRepository {
                 .set(field("updated_by"), paymentMethod.getUpdatedBy())
                 .returning(field("id"), field("created_at"), field("updated_at"))
                 .fetchOne();
+        if (record == null) {
+            throw new IllegalStateException("Payment method insert did not return the generated id");
+        }
 
         return new PaymentMethod(
                 record.get(field("id"), Long.class),

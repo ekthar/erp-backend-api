@@ -93,7 +93,8 @@ public class JooqAddressRepository implements AddressRepository {
                     .set(field("created_at"), address.getCreatedAt())
                     .set(field("updated_at"), address.getUpdatedAt())
                     .returning(field("id", Long.class))
-                    .fetchOne()
+                    .fetchOptional()
+                    .orElseThrow(() -> new IllegalStateException("Address insert did not return the generated id"))
                     .get("id", Long.class);
 
             return new Address(

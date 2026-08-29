@@ -66,15 +66,17 @@ public class ReportingService {
                 .from(table("inventory_balances").as("b"))
                 .join(table("warehouses").as("w")).on(field("w.id", Long.class).eq(field("b.warehouse_id", Long.class)))
                 .where(field("w.organization_id", Long.class).eq(organizationId)).fetchOne();
-        long lowStock = dsl.selectCount().from(table("inventory_balances").as("b"))
+        Long lowStockCount = dsl.selectCount().from(table("inventory_balances").as("b"))
                 .join(table("warehouses").as("w")).on(field("w.id", Long.class).eq(field("b.warehouse_id", Long.class)))
                 .where(field("w.organization_id", Long.class).eq(organizationId))
-                .and(field("b.quantity", BigDecimal.class).le(BigDecimal.ZERO)).fetchOne(0, long.class);
-        long expiring = dsl.selectCount().from(table("product_batches").as("pb"))
+                .and(field("b.quantity", BigDecimal.class).le(BigDecimal.ZERO)).fetchOne(0, Long.class);
+        long lowStock = lowStockCount == null ? 0L : lowStockCount;
+        Long expiringCount = dsl.selectCount().from(table("product_batches").as("pb"))
                 .join(table("products").as("p")).on(field("p.id", Long.class).eq(field("pb.product_id", Long.class)))
                 .where(field("p.organization_id", Long.class).eq(organizationId))
                 .and(field("pb.expiry_date", LocalDate.class).between(LocalDate.now(), LocalDate.now().plusDays(30)))
-                .fetchOne(0, long.class);
+                .fetchOne(0, Long.class);
+        long expiring = expiringCount == null ? 0L : expiringCount;
         return new ReportingDto.InventoryStatus(row == null ? 0 : value(row.get("products", Long.class)),
                 money(row == null ? null : row.get("quantity", BigDecimal.class)),
                 money(row == null ? null : row.get("reserved", BigDecimal.class)), lowStock, expiring);
@@ -97,5 +99,5 @@ public class ReportingService {
         return id;
     }
     private long value(Long value) { return value == null ? 0 : value; }
-    private BigDecimal money(BigDecimal value) { return value == null ? BigDecimal.ZERO.setScale(2) : value.setScale(2, RoundingMode.HALF_UP); }
+    private BigDecimal money(BigDecimal value) { return value == null ? BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP) : value.setScale(2, RoundingMode.HALF_UP); }
 }

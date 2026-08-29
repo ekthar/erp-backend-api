@@ -102,7 +102,7 @@ public class JooqRegisterRepository implements RegisterRepository {
     public Register save(Register register) {
         if (register.getId() == null) {
             // Explicitly capture the record returned by INSERT
-            Record resultRecord =null;
+            Record resultRecord;
             try {
                 resultRecord = dsl.insertInto(table("registers"))
                         .set(field("organization_id"), register.getOrganizationId())

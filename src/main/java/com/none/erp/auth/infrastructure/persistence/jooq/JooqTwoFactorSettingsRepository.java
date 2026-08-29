@@ -52,7 +52,8 @@ public class JooqTwoFactorSettingsRepository implements TwoFactorSettingsReposit
                     .set(field("updated_at"), settings.getUpdatedAt())
                     .set(field("version"), 0L)
                     .returning(field("id", Long.class))
-                    .fetchOne()
+                    .fetchOptional()
+                    .orElseThrow(() -> new IllegalStateException("Two-factor settings insert did not return the generated id"))
                     .get("id", Long.class);
             return new TwoFactorSettings(
                     generatedId,

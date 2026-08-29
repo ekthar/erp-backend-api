@@ -115,7 +115,8 @@ public class JooqStoreRepository implements StoreRepository {
                     .set(field("created_by"), store.getCreatedBy())
                     .set(field("updated_by"), store.getUpdatedBy())
                     .returning(field("id", Long.class))
-                    .fetchOne()
+                    .fetchOptional()
+                    .orElseThrow(() -> new IllegalStateException("Store insert did not return the generated id"))
                     .get("id", Long.class);
 
             return new Store(

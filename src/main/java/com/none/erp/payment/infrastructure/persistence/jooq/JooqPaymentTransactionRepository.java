@@ -46,6 +46,9 @@ public class JooqPaymentTransactionRepository implements PaymentTransactionRepos
                 .set(field("created_at"), now)
                 .returning(field("id"), field("created_at"))
                 .fetchOne();
+        if (record == null) {
+            throw new IllegalStateException("Payment transaction insert did not return the generated id");
+        }
 
         return new PaymentTransaction(
                 record.get(field("id"), Long.class),

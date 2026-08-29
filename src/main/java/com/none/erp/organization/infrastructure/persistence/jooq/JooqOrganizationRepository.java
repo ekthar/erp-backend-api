@@ -91,7 +91,8 @@ public class JooqOrganizationRepository implements OrganizationRepository {
                     .set(field("created_at"), organization.getCreatedAt())
                     .set(field("updated_at"), organization.getUpdatedAt())
                     .returning(field("id", Long.class))
-                    .fetchOne()
+                    .fetchOptional()
+                    .orElseThrow(() -> new IllegalStateException("Organization insert did not return the generated id"))
                     .get("id", Long.class);
 
             return new Organization(

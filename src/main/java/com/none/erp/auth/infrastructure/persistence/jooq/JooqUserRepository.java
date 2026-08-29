@@ -118,7 +118,8 @@ public class JooqUserRepository implements UserRepository {
                     .set(field("created_at"), user.getCreatedAt())
                     .set(field("updated_at"), user.getUpdatedAt())
                     .returning(field("id", Long.class))
-                    .fetchOne()
+                    .fetchOptional()
+                    .orElseThrow(() -> new IllegalStateException("User insert did not return the generated id"))
                     .get("id", Long.class);
 
             return new User(

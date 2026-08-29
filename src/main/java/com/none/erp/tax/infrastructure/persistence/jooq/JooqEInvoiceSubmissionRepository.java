@@ -65,8 +65,8 @@ public class JooqEInvoiceSubmissionRepository implements EInvoiceSubmissionRepos
                 .set(field("error_message", String.class), errorMessage)
                 .set(field("attempt_count", Integer.class), attemptCount)
                 .set(field("last_attempt_at", OffsetDateTime.class), OffsetDateTime.now())
-                .set(field("updated_at", OffsetDateTime.class), OffsetDateTime.now());
-        update.set(field("response_json", JSONB.class), responseJson == null ? null : JSONB.valueOf(responseJson));
+                .set(field("updated_at", OffsetDateTime.class), OffsetDateTime.now())
+                .set(field("response_json", JSONB.class), responseJson == null ? null : JSONB.valueOf(responseJson));
         update.where(field("id", Long.class).eq(id)).execute();
     }
 

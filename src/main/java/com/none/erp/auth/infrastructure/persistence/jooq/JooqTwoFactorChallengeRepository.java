@@ -33,7 +33,8 @@ public class JooqTwoFactorChallengeRepository implements TwoFactorChallengeRepos
                 .set(field("attempt_count"), challenge.getAttemptCount())
                 .set(field("created_at"), challenge.getCreatedAt())
                 .returning(field("id", Long.class))
-                .fetchOne()
+                .fetchOptional()
+                .orElseThrow(() -> new IllegalStateException("Two-factor challenge insert did not return the generated id"))
                 .get("id", Long.class);
         return new TwoFactorChallenge(
                 generatedId,

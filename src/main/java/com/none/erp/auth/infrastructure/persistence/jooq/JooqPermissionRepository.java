@@ -113,7 +113,7 @@ public class JooqPermissionRepository implements PermissionRepository {
 
         var insertStep = dsl.insertInto(table("role_permissions"), field("role_id"), field("permission_id"));
         for (Long permId : permissionIds) {
-            insertStep.values(roleId, permId);
+            insertStep = insertStep.values(roleId, permId);
         }
         insertStep.onConflictDoNothing().execute();
     }

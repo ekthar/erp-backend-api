@@ -45,6 +45,9 @@ public class JooqRefundRepository implements RefundRepository {
                 .set(field("refunded_at"), refund.getRefundedAt())
                 .returning(field("id"))
                 .fetchOne();
+        if (record == null) {
+            throw new IllegalStateException("Refund insert did not return the generated id");
+        }
 
         return new Refund(
                 record.get(field("id"), Long.class),
