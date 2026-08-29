@@ -44,6 +44,9 @@ class StockTransferServiceTest {
     @Mock
     private AuditLogWriter auditLogWriter;
 
+    @Mock
+    private com.none.erp.outbox.application.OutboxEventAppender outboxEventAppender;
+
     private StockTransferService transferService;
 
     @BeforeEach
@@ -53,7 +56,8 @@ class StockTransferServiceTest {
                 movementRepository,
                 inventoryMovementService,
                 auditLogWriter,
-                new ObjectMapper()
+                new ObjectMapper(),
+                outboxEventAppender
         );
         CurrentUserContext.set(7L, 42L);
     }

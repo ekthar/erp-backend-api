@@ -10,10 +10,14 @@ import com.none.erp.shared.infrastructure.audit.AuditLogWriter;
 import com.none.erp.shared.infrastructure.exception.MissingOrganizationContextException;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import com.none.erp.transfer.application.dto.StockTransferDto;
+import com.none.erp.shared.domain.status.StatusTransitions;
 import com.none.erp.transfer.domain.exception.StockTransferExceptions;
 import com.none.erp.transfer.domain.model.StockTransfer;
 import com.none.erp.transfer.domain.model.StockTransferLine;
+import com.none.erp.transfer.domain.model.StockTransferStatus;
 import com.none.erp.transfer.domain.repository.StockTransferRepository;
+import com.none.erp.transfer.event.InventoryTransferredEvent;
+import com.none.erp.outbox.application.OutboxEventAppender;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,19 +40,22 @@ public class StockTransferService {
     private final InventoryMovementService inventoryMovementService;
     private final AuditLogWriter auditLogWriter;
     private final ObjectMapper objectMapper;
+    private final OutboxEventAppender outboxEventAppender;
 
     public StockTransferService(
             StockTransferRepository transferRepository,
             InventoryMovementRepository movementRepository,
             InventoryMovementService inventoryMovementService,
             AuditLogWriter auditLogWriter,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            OutboxEventAppender outboxEventAppender
     ) {
         this.transferRepository = transferRepository;
         this.movementRepository = movementRepository;
         this.inventoryMovementService = inventoryMovementService;
         this.auditLogWriter = auditLogWriter;
         this.objectMapper = objectMapper;
+        this.outboxEventAppender = outboxEventAppender;
     }
 
     @Transactional
@@ -69,7 +76,7 @@ public class StockTransferService {
                 request.fromWarehouseId(),
                 request.toWarehouseId(),
                 request.transferNo().trim().toUpperCase(Locale.ROOT),
-                "DRAFT",
+                StockTransferStatus.DRAFT.code(),
                 null,
                 null,
                 0L,
@@ -130,7 +137,7 @@ public class StockTransferService {
         Long userId = requiredUserId();
         StockTransfer existing = transferRepository.findById(id, organizationId)
                 .orElseThrow(() -> new StockTransferExceptions.NotFound(id));
-        ensureStatus(existing, "DRAFT");
+        requireStatus(existing, StockTransferStatus.DRAFT);
         List<StockTransferLine> lines = prepareLines(id, request.lines(), organizationId);
 
         transferRepository.updateDraft(existing, organizationId, request.expectedVersion())
@@ -160,7 +167,7 @@ public class StockTransferService {
         Long userId = requiredUserId();
         StockTransfer existing = transferRepository.findById(id, organizationId)
                 .orElseThrow(() -> new StockTransferExceptions.NotFound(id));
-        ensureStatus(existing, "DRAFT");
+        requireTransition(existing, StockTransferStatus.SHIPPED);
 
         StockTransfer shipped = transferRepository.markShipped(
                         id,
@@ -207,7 +214,7 @@ public class StockTransferService {
         Long userId = requiredUserId();
         StockTransfer existing = transferRepository.findById(id, organizationId)
                 .orElseThrow(() -> new StockTransferExceptions.NotFound(id));
-        ensureStatus(existing, "SHIPPED");
+        requireTransition(existing, StockTransferStatus.RECEIVED);
 
         StockTransfer received = transferRepository.markReceived(
                         id,
@@ -242,6 +249,15 @@ public class StockTransferService {
                 toAuditJson(existing),
                 toAuditJson(received)
         );
+
+        List<InventoryTransferredEvent.Line> eventLines = received.getLines().stream()
+                .map(line -> new InventoryTransferredEvent.Line(
+                        line.getProductId(), line.getProductBatchId(), line.getProductUnitId(), line.getQuantity()))
+                .toList();
+        outboxEventAppender.append(new InventoryTransferredEvent(
+                organizationId, received.getId(), received.getStoreId(), received.getToStoreId(),
+                received.getFromWarehouseId(), received.getToWarehouseId(), received.getTransferNo(),
+                eventLines, OffsetDateTime.now()));
         return mapToResponse(received);
     }
 
@@ -327,13 +343,21 @@ public class StockTransferService {
                 .toList();
     }
 
-    private void ensureStatus(StockTransfer transfer, String expectedStatus) {
-        if (!expectedStatus.equals(transfer.getStatus())) {
+    private void requireStatus(StockTransfer transfer, StockTransferStatus expected) {
+        if (StockTransferStatus.fromCode(transfer.getStatus()) != expected) {
             throw new StockTransferExceptions.InvalidState(
                     transfer.getId(),
                     transfer.getStatus()
             );
         }
+    }
+
+    private void requireTransition(StockTransfer transfer, StockTransferStatus next) {
+        StatusTransitions.require(
+                StockTransferStatus.fromCode(transfer.getStatus()),
+                next,
+                () -> new StockTransferExceptions.InvalidState(transfer.getId(), transfer.getStatus())
+        );
     }
 
     private Long requiredOrganizationId() {
