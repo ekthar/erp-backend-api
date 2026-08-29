@@ -1,5 +1,6 @@
 package com.none.erp.outbox.application;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
@@ -21,6 +22,7 @@ public class OutboxBackoffPolicy {
     private final double multiplier;
     private final Duration max;
 
+    @Autowired
     public OutboxBackoffPolicy(OutboxRelayProperties properties) {
         this(
                 Duration.ofSeconds(properties.backoffBaseSeconds()),
