@@ -9,6 +9,8 @@ import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import org.jooq.DSLContext;
 import org.jooq.JSONB;
 import org.jooq.Record;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,6 +30,8 @@ import static org.jooq.impl.DSL.table;
 
 @Service
 public class SynchronizationService {
+    private static final Logger LOGGER = LoggerFactory.getLogger(SynchronizationService.class);
+
     private final DSLContext dsl;
     private final ObjectMapper objectMapper;
 
@@ -54,7 +58,9 @@ public class SynchronizationService {
                         .set(field("status", String.class), "ACTIVE")
                         .set(field("updated_at"), OffsetDateTime.now())
                         .where(field("id", Long.class).eq(existing.get("id", Long.class))).returning().fetchOne();
-            } catch (Exception ignored) {}
+            } catch (Exception e) {
+                LOGGER.debug("sync_devices update RETURNING failed; falling back to execute + select by id", e);
+            }
             if (row == null) {
                 dsl.update(table("sync_devices"))
                         .set(field("store_id", Long.class), request.storeId())
@@ -80,7 +86,9 @@ public class SynchronizationService {
                     .set(field("software_version", String.class), request.softwareVersion())
                     .set(field("device_type", String.class), "POS_TERMINAL")
                     .returning().fetchOne();
-        } catch (Exception ignored) {}
+        } catch (Exception e) {
+            LOGGER.debug("sync_devices insert RETURNING failed; falling back to select by device_code", e);
+        }
         if (row == null) {
             row = dsl.select().from(table("sync_devices"))
                     .where(field("organization_id", Long.class).eq(organizationId))
@@ -135,7 +143,9 @@ public class SynchronizationService {
                     .set(field("payload_json", JSONB.class), JSONB.valueOf(payloadJson))
                     .set(field("state", String.class), "PENDING")
                     .returning().fetchOne();
-        } catch (Exception ignored) {}
+        } catch (Exception e) {
+            LOGGER.debug("sync_transactions insert RETURNING failed; falling back to select by idempotency_key", e);
+        }
         if (row == null) {
             row = dsl.select().from(table("sync_transactions"))
                     .where(field("organization_id", Long.class).eq(organizationId))
