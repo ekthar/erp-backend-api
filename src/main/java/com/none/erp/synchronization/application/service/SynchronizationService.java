@@ -50,11 +50,13 @@ public class SynchronizationService {
                     .set(field("store_id", Long.class), request.storeId())
                     .set(field("register_id", Long.class), request.registerId())
                     .set(field("software_version", String.class), request.softwareVersion())
+                    .set(field("device_type", String.class), "POS_TERMINAL")
                     .returning().fetchOne()
                 : dsl.update(table("sync_devices"))
                     .set(field("store_id", Long.class), request.storeId())
                     .set(field("register_id", Long.class), request.registerId())
                     .set(field("software_version", String.class), request.softwareVersion())
+                    .set(field("device_type", String.class), "POS_TERMINAL")
                     .set(field("status", String.class), "ACTIVE")
                     .set(field("updated_at"), OffsetDateTime.now())
                     .where(field("id", Long.class).eq(existing.get("id", Long.class))).returning().fetchOne();
@@ -116,7 +118,10 @@ public class SynchronizationService {
         Record row = dsl.insertInto(table("sync_checkpoints"))
                 .set(field("organization_id", Long.class), organizationId)
                 .set(field("device_id", Long.class), deviceId)
+                .set(field("sync_device_id", Long.class), deviceId)
+                .set(field("aggregate_type", String.class), "SYNC")
                 .set(field("last_uploaded_sequence", Long.class), lastUploadedSequence)
+                .set(field("last_sequence", Long.class), lastUploadedSequence)
                 .set(field("last_downloaded_at"), OffsetDateTime.now())
                 .onConflict(field("device_id"))
                 .doUpdate()
@@ -125,6 +130,11 @@ public class SynchronizationService {
                 .set(field("last_uploaded_sequence", Long.class),
                         DSL.greatest(field("sync_checkpoints.last_uploaded_sequence", Long.class),
                                 DSL.val(lastUploadedSequence)))
+                .set(field("last_sequence", Long.class),
+                        DSL.greatest(field("sync_checkpoints.last_sequence", Long.class),
+                                DSL.val(lastUploadedSequence)))
+                .set(field("sync_device_id", Long.class), deviceId)
+                .set(field("aggregate_type", String.class), "SYNC")
                 .set(field("last_downloaded_at"), OffsetDateTime.now())
                 .set(field("updated_at"), OffsetDateTime.now())
                 .returning().fetchOne();
