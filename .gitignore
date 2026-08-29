@@ -42,3 +42,6 @@ build/
 
 # local agent task metadata (kept on disk, not in git)
 /.agents/
+
+# Junie (JetBrains AI) local config
+.junie/
