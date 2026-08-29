@@ -43,23 +43,49 @@ public class SynchronizationService {
                 .where(field("organization_id", Long.class).eq(organizationId))
                 .and(field("device_code", String.class).eq(request.deviceCode().trim()))
                 .fetchOne();
-        Record row = existing == null
-                ? dsl.insertInto(table("sync_devices"))
+        if (existing != null) {
+            Record row = null;
+            try {
+                row = dsl.update(table("sync_devices"))
+                        .set(field("store_id", Long.class), request.storeId())
+                        .set(field("register_id", Long.class), request.registerId())
+                        .set(field("software_version", String.class), request.softwareVersion())
+                        .set(field("device_type", String.class), "POS_TERMINAL")
+                        .set(field("status", String.class), "ACTIVE")
+                        .set(field("updated_at"), OffsetDateTime.now())
+                        .where(field("id", Long.class).eq(existing.get("id", Long.class))).returning().fetchOne();
+            } catch (Exception ignored) {}
+            if (row == null) {
+                dsl.update(table("sync_devices"))
+                        .set(field("store_id", Long.class), request.storeId())
+                        .set(field("register_id", Long.class), request.registerId())
+                        .set(field("software_version", String.class), request.softwareVersion())
+                        .set(field("device_type", String.class), "POS_TERMINAL")
+                        .set(field("status", String.class), "ACTIVE")
+                        .set(field("updated_at"), OffsetDateTime.now())
+                        .where(field("id", Long.class).eq(existing.get("id", Long.class))).execute();
+                row = dsl.select().from(table("sync_devices"))
+                        .where(field("id", Long.class).eq(existing.get("id", Long.class))).fetchOne();
+            }
+            if (row == null) throw new IllegalStateException("Device registration failed");
+            return device(row);
+        }
+        Record row = null;
+        try {
+            row = dsl.insertInto(table("sync_devices"))
                     .set(field("organization_id", Long.class), organizationId)
                     .set(field("device_code", String.class), request.deviceCode().trim())
                     .set(field("store_id", Long.class), request.storeId())
                     .set(field("register_id", Long.class), request.registerId())
                     .set(field("software_version", String.class), request.softwareVersion())
                     .set(field("device_type", String.class), "POS_TERMINAL")
-                    .returning().fetchOne()
-                : dsl.update(table("sync_devices"))
-                    .set(field("store_id", Long.class), request.storeId())
-                    .set(field("register_id", Long.class), request.registerId())
-                    .set(field("software_version", String.class), request.softwareVersion())
-                    .set(field("device_type", String.class), "POS_TERMINAL")
-                    .set(field("status", String.class), "ACTIVE")
-                    .set(field("updated_at"), OffsetDateTime.now())
-                    .where(field("id", Long.class).eq(existing.get("id", Long.class))).returning().fetchOne();
+                    .returning().fetchOne();
+        } catch (Exception ignored) {}
+        if (row == null) {
+            row = dsl.select().from(table("sync_devices"))
+                    .where(field("organization_id", Long.class).eq(organizationId))
+                    .and(field("device_code", String.class).eq(request.deviceCode().trim())).fetchOne();
+        }
         if (row == null) throw new IllegalStateException("Device registration failed");
         return device(row);
     }
@@ -97,16 +123,24 @@ public class SynchronizationService {
                     .set(field("status", String.class), "OPEN").execute();
             return new SynchronizationDto.UploadResponse(sequenceExisting.get("id", Long.class), "CONFLICT", null, "SEQUENCE_PAYLOAD_MISMATCH");
         }
-        Record row = dsl.insertInto(table("sync_transactions"))
-                .set(field("organization_id", Long.class), organizationId)
-                .set(field("device_id", Long.class), request.deviceId())
-                .set(field("client_sequence", Long.class), request.clientSequence())
-                .set(field("idempotency_key", String.class), request.idempotencyKey())
-                .set(field("request_hash", String.class), requestHash)
-                .set(field("transaction_type", String.class), request.transactionType().trim().toUpperCase())
-                .set(field("payload_json", JSONB.class), JSONB.valueOf(payloadJson))
-                .set(field("state", String.class), "PENDING")
-                .returning().fetchOne();
+        Record row = null;
+        try {
+            row = dsl.insertInto(table("sync_transactions"))
+                    .set(field("organization_id", Long.class), organizationId)
+                    .set(field("device_id", Long.class), request.deviceId())
+                    .set(field("client_sequence", Long.class), request.clientSequence())
+                    .set(field("idempotency_key", String.class), request.idempotencyKey())
+                    .set(field("request_hash", String.class), requestHash)
+                    .set(field("transaction_type", String.class), request.transactionType().trim().toUpperCase())
+                    .set(field("payload_json", JSONB.class), JSONB.valueOf(payloadJson))
+                    .set(field("state", String.class), "PENDING")
+                    .returning().fetchOne();
+        } catch (Exception ignored) {}
+        if (row == null) {
+            row = dsl.select().from(table("sync_transactions"))
+                    .where(field("organization_id", Long.class).eq(organizationId))
+                    .and(field("idempotency_key", String.class).eq(request.idempotencyKey())).fetchOne();
+        }
         if (row == null) throw new IllegalStateException("Synchronization transaction was not queued");
         return uploadResponse(row);
     }
