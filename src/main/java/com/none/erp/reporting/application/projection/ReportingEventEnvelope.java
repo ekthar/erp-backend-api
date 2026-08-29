@@ -38,7 +38,7 @@ public record ReportingEventEnvelope(
      * this to read their own payload shape without unchecked casts.
      */
     public <T> T payloadAs(Class<T> type) {
-        if (payload != null && type.isInstance(payload)) {
+        if (type.isInstance(payload)) {
             return type.cast(payload);
         }
         return null;

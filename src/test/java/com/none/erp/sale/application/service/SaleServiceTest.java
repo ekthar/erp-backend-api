@@ -74,6 +74,7 @@ class SaleServiceTest {
     @Mock private SaleTaxContextResolver taxContextResolver;
     @Mock private SaleRecalculationService recalculationService;
     @Mock private DomainEventPublisher domainEventPublisher;
+    @Mock private ObjectProvider<SalePricingSnapshotWriter> pricingSnapshotWriterProvider;
 
     @AfterEach
     void clearContext() { CurrentUserContext.clear(); }
@@ -82,7 +83,8 @@ class SaleServiceTest {
         return new SaleService(saleRepository, saleTaxRepository, saleNumberRepository, outboxRepository,
                 salePriceRepository, sessionRepository, movementRepository, inventoryMovementService,
                 auditLogWriter, mapper(), paymentPortProvider, saleFailureStateService,
-                saleCalculator, taxContextResolver, recalculationService, domainEventPublisher);
+                saleCalculator, taxContextResolver, recalculationService, domainEventPublisher,
+                pricingSnapshotWriterProvider);
     }
 
     private Register register() {

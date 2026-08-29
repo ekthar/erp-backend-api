@@ -55,7 +55,7 @@ public class EndpointPermissionRegistrar implements CommandLineRunner {
                     return;
                 }
 
-                if (!controllerName.startsWith("org.springframework") && info.getDirectPaths() != null) {
+                if (!controllerName.startsWith("org.springframework")) {
                     info.getDirectPaths().forEach(path -> {
                         String permissionCode = formatPathToPermissionCode(path);
                         String module = extractModuleName(path);

@@ -75,9 +75,6 @@ public class SecurityUtils {
         if (scopeCodes.contains("ASSIGNED_TO")) {
             return DataScopeType.ASSIGNED_TO;
         }
-        if (scopeCodes.contains("CREATED_BY")) {
-            return DataScopeType.CREATED_BY;
-        }
         // Fallback default if role assignment has no explicit data scope bound
         return DataScopeType.CREATED_BY;
     }

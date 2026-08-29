@@ -451,7 +451,6 @@ public class ProductExcelService {
     private ParsedRow parseRow(Row row, Map<String, Integer> columns) {
         int rowNumber = row.getRowNum() + 1;
         List<ProductExcelDto.RowIssue> errors = new ArrayList<>();
-        List<ProductExcelDto.RowIssue> warnings = new ArrayList<>();
         String sku = text(cell(row, columns, "SKU"), rowNumber, "SKU", errors);
         String name = text(cell(row, columns, "Name"), rowNumber, "Name", errors);
         String description = nullableText(cell(row, columns, "Description"), rowNumber, "Description", errors);
@@ -479,7 +478,7 @@ public class ProductExcelService {
         }
         return new ParsedRow(rowNumber, sku, name, description, productType, trackBatch, trackSerial, trackExpiry,
                 manualBarcode, categoryCode, categoryName, subcategoryCode, subcategoryName,
-                List.copyOf(errors), List.copyOf(warnings));
+                List.copyOf(errors), List.of());
     }
 
     private List<ProductExcelDto.RowResult> finalizeRows(List<ParsedRow> parsed, Long organizationId) {
@@ -566,7 +565,7 @@ public class ProductExcelService {
         }
         if (categoryCode == null && nameMatchesMultiple(categories, categoryName)) {
             errors.add(issue(rowNumber, "Category", "CATEGORY_AMBIGUOUS", "Category name matches multiple categories; provide a category code or select one in preview"));
-            return new ClassificationResult(null, null, categoryCode, categoryName, null, subcategoryCode, subcategoryName, "AMBIGUOUS");
+            return new ClassificationResult(null, null, null, categoryName, null, subcategoryCode, subcategoryName, "AMBIGUOUS");
         }
         Category category = resolveCategory(categories, categoryCode, categoryName);
         if (category == null) {
@@ -585,7 +584,7 @@ public class ProductExcelService {
         if (subcategoryCode == null && nameMatchesMultiple(categories, subcategoryName)) {
             errors.add(issue(rowNumber, "Subcategory", "SUBCATEGORY_AMBIGUOUS", "Subcategory name matches multiple categories; provide a subcategory code or select one in preview"));
             return new ClassificationResult(null, category.getId(), category.getCode(), category.getName(), null,
-                    subcategoryCode, subcategoryName, "AMBIGUOUS");
+                    null, subcategoryName, "AMBIGUOUS");
         }
         Category subcategory = resolveCategory(categories, subcategoryCode, subcategoryName);
         if (subcategory == null) {

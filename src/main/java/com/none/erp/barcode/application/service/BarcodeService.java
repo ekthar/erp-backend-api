@@ -152,9 +152,9 @@ public class BarcodeService {
             }
         }
 
-        throw lastCollision == null
-                ? new IllegalStateException("Unable to generate a unique auto barcode")
-                : lastCollision;
+        // Reaching this point means every attempt collided (an AlreadyExists was recorded),
+        // so rethrow the last collision.
+        throw lastCollision;
     }
 
     private void removeManualBarcode(

@@ -83,7 +83,7 @@ public class OptionalErpService {
                 Record t = dsl.select(field("store_id", Long.class)).from(table("restaurant_tables"))
                         .where(field("id", Long.class).eq(request.tableId())).fetchOne();
                 if (t != null) storeId = t.get("store_id", Long.class);
-            } catch (Exception ignored) { storeId = null; }
+            } catch (Exception ignored) { }
         }
         OffsetDateTime now = OffsetDateTime.now();
         Record row = dsl.insertInto(table("restaurant_orders"))

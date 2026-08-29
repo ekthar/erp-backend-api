@@ -25,7 +25,7 @@ public class AddressService {
     public AddressResponse createAddress(Long targetOrganizationId, CreateAddressRequest request) {
         Long organizationId = CurrentUserContext.resolveWriteOrganizationId(targetOrganizationId);
         OffsetDateTime now = OffsetDateTime.now();
-        Boolean isDefault = request.isDefault() != null ? request.isDefault() : false;
+        Boolean isDefault = Boolean.TRUE.equals(request.isDefault());
         Long createdBy = CurrentUserContext.getCurrentUserId().orElseThrow(() -> new IllegalArgumentException("User not found"));
         Address address = new Address(
                 null,

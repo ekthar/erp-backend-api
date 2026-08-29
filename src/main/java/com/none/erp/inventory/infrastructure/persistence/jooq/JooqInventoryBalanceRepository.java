@@ -181,7 +181,7 @@ public class JooqInventoryBalanceRepository implements InventoryBalanceRepositor
         lockScope(scope);
         InventoryBalance current = findByKey(scope).orElse(null);
         if (current == null) {
-            if (delta.signum() <= 0 || (!allowNegativeStock && delta.signum() > 0)) {
+            if (delta.signum() <= 0 || !allowNegativeStock) {
                 return Optional.empty();
             }
             return create(new InventoryBalance(null, scope.warehouseId(), scope.productId(),

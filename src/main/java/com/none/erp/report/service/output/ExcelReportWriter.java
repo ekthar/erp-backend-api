@@ -14,7 +14,6 @@ import org.springframework.stereotype.Component;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.math.BigDecimal;
 import java.time.temporal.Temporal;
 
 /**
@@ -78,8 +77,6 @@ public class ExcelReportWriter implements ReportOutputWriter {
             cell.setBlank();
         } else if (value instanceof Number number) {
             cell.setCellValue(number.doubleValue());
-        } else if (value instanceof BigDecimal decimal) {
-            cell.setCellValue(decimal.doubleValue());
         } else if (value instanceof Boolean bool) {
             cell.setCellValue(bool);
         } else if (value instanceof Temporal) {
