@@ -39,3 +39,6 @@ build/
 
 # local docs (kept on disk, not in git)
 /docs/
+
+# local agent task metadata (kept on disk, not in git)
+/.agents/

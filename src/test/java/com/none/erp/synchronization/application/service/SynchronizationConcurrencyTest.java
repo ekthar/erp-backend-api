@@ -133,7 +133,16 @@ class SynchronizationConcurrencyTest {
     }
 
     private static org.mockito.MockSettings withReturnsSelf(Class<?>... extras) {
-        return org.mockito.Mockito.withSettings().defaultAnswer(RETURNS_SELF).extraInterfaces(extras);
+        // BROADER THAN Mockito's RETURNS_SELF: the stock answer only recognises the primary mocked
+        // type, so fluent hops through extra interfaces (e.g. InsertOnDuplicateSetStep.set(Field, Field))
+        // come back null. This answer returns the mock for ANY method whose return type the mock
+        // implements; everything else falls through to the default answer (null/0/false).
+        return org.mockito.Mockito.withSettings().defaultAnswer(invocation -> {
+            Class<?> returnType = invocation.getMethod().getReturnType();
+            return returnType.isInstance(invocation.getMock())
+                    ? invocation.getMock()
+                    : org.mockito.Answers.RETURNS_DEFAULTS.answer(invocation);
+        }).extraInterfaces(extras);
     }
 
     @SuppressWarnings("unchecked")
