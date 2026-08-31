@@ -11,7 +11,6 @@ import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.jooq.Table;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -47,7 +46,6 @@ public class JooqCustomerRepository implements CustomerRepository {
     }
 
     @Override
-    @Transactional
     public Customer create(Customer customer) {
         Record party = dsl.insertInto(PARTIES)
                 .set(field("organization_id", Long.class), customer.getOrganizationId())
@@ -106,7 +104,6 @@ public class JooqCustomerRepository implements CustomerRepository {
     }
 
     @Override
-    @Transactional
     public Optional<Customer> update(Customer customer, Long expectedVersion) {
         int partyUpdated = dsl.update(PARTIES)
                 .set(field("legal_name", String.class), customer.getLegalName())
@@ -132,7 +129,6 @@ public class JooqCustomerRepository implements CustomerRepository {
     }
 
     @Override
-    @Transactional
     public Optional<Customer> updateStatus(Long organizationId, Long id, boolean active, Long expectedVersion) {
         OffsetDateTime now = OffsetDateTime.now();
         int customerUpdated = dsl.update(CUSTOMERS)
@@ -156,7 +152,6 @@ public class JooqCustomerRepository implements CustomerRepository {
     }
 
     @Override
-    @Transactional
     public CustomerGroup createGroup(CustomerGroup group) {
         Record record = dsl.insertInto(GROUPS)
                 .set(field("organization_id", Long.class), group.organizationId())
@@ -213,7 +208,6 @@ public class JooqCustomerRepository implements CustomerRepository {
     }
 
     @Override
-    @Transactional
     public CustomerAddress createAddress(Long organizationId, CustomerAddress address) {
         if (address.isDefault()) clearDefaultAddresses(organizationId, address.customerId(), null);
         Record record = dsl.insertInto(ADDRESSES)
@@ -264,7 +258,6 @@ public class JooqCustomerRepository implements CustomerRepository {
     }
 
     @Override
-    @Transactional
     public Optional<CustomerAddress> updateAddress(Long organizationId, CustomerAddress address, Long expectedVersion) {
         if (address.isDefault()) clearDefaultAddresses(organizationId, address.customerId(), address.id());
         int updated = dsl.update(ADDRESSES).set(field("address_type", String.class), address.addressType())

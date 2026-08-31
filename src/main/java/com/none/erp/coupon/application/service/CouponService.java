@@ -4,6 +4,7 @@ import com.none.erp.coupon.application.dto.CouponDto;
 import com.none.erp.coupon.domain.exception.CouponExceptions;
 import com.none.erp.coupon.domain.model.Coupon;
 import com.none.erp.coupon.domain.model.CouponRedemption;
+import com.none.erp.coupon.domain.model.CouponStatus;
 import com.none.erp.coupon.domain.repository.CouponRepository;
 import com.none.erp.pricing.domain.repository.PromotionRepository;
 import com.none.erp.sale.domain.model.Sale;
@@ -26,8 +27,6 @@ import com.none.erp.shared.domain.type.ActionType;
 
 @Service
 public class CouponService {
-
-    private static final String ACTIVE = "ACTIVE";
 
     private final CouponRepository repository;
     private final SaleRepository saleRepository;
@@ -74,7 +73,7 @@ public class CouponService {
                 request.promotionId(),
                 request.validFrom(),
                 request.validTo(),
-                ACTIVE,
+                CouponStatus.ACTIVE.code(),
                 0L,
                 now,
                 now));
@@ -147,7 +146,7 @@ public class CouponService {
             return new CouponDto.ValidationResponse(false, "Coupon was not found", null);
         }
         OffsetDateTime now = OffsetDateTime.now();
-        if (!ACTIVE.equals(coupon.status())) {
+        if (!CouponStatus.ACTIVE.code().equals(coupon.status())) {
             return new CouponDto.ValidationResponse(false, "Coupon is not active", toResponse(coupon));
         }
         if (now.isBefore(coupon.validFrom()) || !now.isBefore(coupon.validTo())) {
@@ -201,7 +200,7 @@ public class CouponService {
     }
 
     private void validateRedeemable(Coupon coupon, OffsetDateTime now) {
-        if (!ACTIVE.equals(coupon.status())
+        if (!CouponStatus.ACTIVE.code().equals(coupon.status())
                 || now.isBefore(coupon.validFrom())
                 || !now.isBefore(coupon.validTo())) {
             throw new CouponExceptions.Conflict("Coupon is not currently valid");

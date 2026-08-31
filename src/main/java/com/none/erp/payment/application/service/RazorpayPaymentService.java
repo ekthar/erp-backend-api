@@ -3,6 +3,8 @@ package com.none.erp.payment.application.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.none.erp.payment.application.dto.RazorpayPaymentDto;
+import com.none.erp.payment.domain.enums.GatewayOrderStatus;
+import com.none.erp.payment.domain.enums.WebhookEventStatus;
 import com.none.erp.payment.domain.repository.PaymentGatewayOrderRepository;
 import com.none.erp.payment.domain.repository.PaymentGatewayOrderRepository.GatewayOrder;
 import com.none.erp.sale.domain.repository.SaleRepository;
@@ -26,15 +28,18 @@ public class RazorpayPaymentService {
     private final SaleRepository saleRepository;
     private final ObjectProvider<RazorpayGatewayPort> gatewayProvider;
     private final ObjectMapper objectMapper;
+    private final PaymentWebhookEventService webhookEventService;
 
     public RazorpayPaymentService(PaymentGatewayOrderRepository orderRepository,
                                   SaleRepository saleRepository,
                                   ObjectProvider<RazorpayGatewayPort> gatewayProvider,
-                                  ObjectMapper objectMapper) {
+                                  ObjectMapper objectMapper,
+                                  PaymentWebhookEventService webhookEventService) {
         this.orderRepository = orderRepository;
         this.saleRepository = saleRepository;
         this.gatewayProvider = gatewayProvider;
         this.objectMapper = objectMapper;
+        this.webhookEventService = webhookEventService;
     }
 
     @Transactional
@@ -67,7 +72,7 @@ public class RazorpayPaymentService {
         return map(orderRepository.save(new GatewayOrder(
                 null, organizationId, sale.getId(), PROVIDER, created.orderId(),
                 request.idempotencyKey(), created.amount(), created.currency(),
-                "CREATED", null, now, now, null)));
+                GatewayOrderStatus.CREATED.name(), null, now, now, null)));
     }
 
     @Transactional
@@ -105,14 +110,14 @@ public class RazorpayPaymentService {
         try {
             JsonNode root = objectMapper.readTree(rawBody);
             eventType = root.path("event").asText("UNKNOWN");
-            if (!orderRepository.registerWebhookEvent(PROVIDER, eventId, eventType,
-                    sha256(rawBody), "RECEIVED")) {
+            if (!webhookEventService.registerWebhookEvent(PROVIDER, eventId, eventType,
+                    sha256(rawBody), WebhookEventStatus.RECEIVED.name())) {
                 // Terminal rows are genuine duplicates. RECEIVED/FAILED rows mean a
                 // previous delivery was accepted but never completed processing;
                 // Razorpay retries those, so reprocess instead of stranding them.
                 String existingStatus = orderRepository.findWebhookEventStatus(PROVIDER, eventId)
-                        .orElse("PROCESSED");
-                if (!"RECEIVED".equals(existingStatus) && !"FAILED".equals(existingStatus)) {
+                        .orElse(WebhookEventStatus.PROCESSED.name());
+                if (!WebhookEventStatus.RECEIVED.name().equals(existingStatus) && !WebhookEventStatus.FAILED.name().equals(existingStatus)) {
                     return new RazorpayPaymentDto.WebhookResponse(eventId, eventType, "DUPLICATE");
                 }
             }
@@ -128,20 +133,20 @@ public class RazorpayPaymentService {
                                 paymentId, OffsetDateTime.now());
                     } else if ("payment.failed".equals(eventType)) {
                         orderRepository.updateStatus(order.organizationId(), PROVIDER, orderId,
-                                "FAILED", OffsetDateTime.now());
+                                GatewayOrderStatus.FAILED.name(), OffsetDateTime.now());
                     }
                 }
             }
-            orderRepository.markWebhookProcessed(PROVIDER, eventId, matched ? "PROCESSED" : "IGNORED", OffsetDateTime.now());
-            return new RazorpayPaymentDto.WebhookResponse(eventId, eventType, matched ? "PROCESSED" : "IGNORED");
+            webhookEventService.markWebhookProcessed(PROVIDER, eventId, matched ? WebhookEventStatus.PROCESSED.name() : WebhookEventStatus.IGNORED.name(), OffsetDateTime.now());
+            return new RazorpayPaymentDto.WebhookResponse(eventId, eventType, matched ? WebhookEventStatus.PROCESSED.name() : WebhookEventStatus.IGNORED.name());
         } catch (Exception exception) {
             // Parsing can fail before the normal RECEIVED insert. Preserve a signed
             // malformed delivery as an auditable FAILED event instead of losing it.
             if ("UNKNOWN".equals(eventType)) {
-                orderRepository.registerWebhookEvent(PROVIDER, eventId, eventType,
-                        sha256(rawBody), "RECEIVED");
+                webhookEventService.registerWebhookEvent(PROVIDER, eventId, eventType,
+                        sha256(rawBody), WebhookEventStatus.RECEIVED.name());
             }
-            orderRepository.markWebhookProcessed(PROVIDER, eventId, "FAILED", OffsetDateTime.now());
+            webhookEventService.markWebhookProcessed(PROVIDER, eventId, WebhookEventStatus.FAILED.name(), OffsetDateTime.now());
             throw new IllegalArgumentException("Invalid Razorpay webhook payload", exception);
         }
     }

@@ -3,7 +3,9 @@ package com.none.erp.purchasing.infrastructure.persistence.jooq;
 import static org.jooq.impl.DSL.*;
 
 import com.none.erp.purchasing.application.dto.PurchasingDto;
+import com.none.erp.purchasing.domain.model.GoodsReceiptStatus;
 import com.none.erp.purchasing.domain.model.PurchaseOrder;
+import com.none.erp.purchasing.domain.model.PurchaseReturnStatus;
 import com.none.erp.purchasing.domain.repository.PurchasingWorkflowRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -16,7 +18,6 @@ import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.jooq.Table;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Transactional;
 
 @Repository
 public class JooqPurchasingWorkflowRepository implements PurchasingWorkflowRepository {
@@ -45,7 +46,6 @@ public class JooqPurchasingWorkflowRepository implements PurchasingWorkflowRepos
   }
 
   @Override
-  @Transactional
   public Long createReceipt(
       Long org,
       PurchaseOrder order,
@@ -72,7 +72,7 @@ public class JooqPurchasingWorkflowRepository implements PurchasingWorkflowRepos
             .set(field("purchase_order_id", Long.class), order.id())
             .set(field("receipt_no", String.class), "GR-" + UUID.randomUUID())
             .set(field("received_at", OffsetDateTime.class), OffsetDateTime.now())
-            .set(field("status", String.class), "RECEIVED")
+            .set(field("status", String.class), GoodsReceiptStatus.RECEIVED.code())
             .set(field("over_receipt_approved", Boolean.class), overReceiptApproved)
             .set(
                 field("over_receipt_approved_by", Long.class),
@@ -274,7 +274,6 @@ public class JooqPurchasingWorkflowRepository implements PurchasingWorkflowRepos
   }
 
   @Override
-  @Transactional
   public Long createInvoice(
       Long org,
       PurchaseOrder order,
@@ -363,7 +362,6 @@ public class JooqPurchasingWorkflowRepository implements PurchasingWorkflowRepos
   }
 
   @Override
-  @Transactional
   public Long createReturn(Long org, Long storeId, PurchasingDto.ReturnRequest request) {
     BigDecimal subtotal = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
     BigDecimal taxTotal = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
@@ -431,7 +429,7 @@ public class JooqPurchasingWorkflowRepository implements PurchasingWorkflowRepos
             .set(field("purchase_invoice_id", Long.class), invoiceId)
             .set(field("goods_receipt_id", Long.class), request.goodsReceiptId())
             .set(field("return_no", String.class), "PR-" + UUID.randomUUID())
-            .set(field("status", String.class), "POSTED")
+            .set(field("status", String.class), PurchaseReturnStatus.POSTED.code())
             .set(field("subtotal", BigDecimal.class), subtotal)
             .set(field("tax_amount", BigDecimal.class), taxTotal)
             .set(

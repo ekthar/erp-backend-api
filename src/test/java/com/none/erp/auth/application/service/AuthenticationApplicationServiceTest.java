@@ -5,18 +5,17 @@ import com.none.erp.auth.application.dto.LoginChallengeResponse;
 import com.none.erp.auth.application.dto.LoginRequest;
 import com.none.erp.auth.domain.model.User;
 import com.none.erp.auth.domain.repository.PermissionRepository;
+import com.none.erp.auth.domain.repository.RefreshTokenRepository;
 import com.none.erp.auth.domain.repository.UserRepository;
 import com.none.erp.communication.application.service.SmsNotificationService;
 import com.none.erp.communication.domain.model.CommunicationModels.NotificationType;
 import com.none.erp.shared.infrastructure.security.JwtTokenService;
 import com.none.erp.user.domain.repository.UserStoreRepository;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
-import org.jooq.DSLContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.Answers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -31,6 +30,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -46,9 +46,7 @@ class AuthenticationApplicationServiceTest {
     @Mock private JwtTokenService jwtTokenService;
     @Mock private PermissionRepository permissionRepository;
     @Mock private UserStoreRepository userStoreRepository;
-    // Deep stubs let the fluent refresh-token insert chain return non-null without
-    // explicitly stubbing the ambiguous set(...) overloads.
-    @Mock(answer = Answers.RETURNS_DEEP_STUBS) private DSLContext dsl;
+    @Mock private RefreshTokenRepository refreshTokenRepository;
     @Mock private SmsNotificationService smsNotificationService;
     @Mock private UserIdentifierResolver userIdentifierResolver;
     @Mock private TwoFactorService twoFactorService;
@@ -63,8 +61,8 @@ class AuthenticationApplicationServiceTest {
     void setUp() {
         service = new AuthenticationApplicationService(
                 userRepository, passwordEncoder, jwtTokenService, permissionRepository,
-                userStoreRepository, dsl, smsNotificationService, userIdentifierResolver, twoFactorService,
-                refreshTokenService, loginAttemptService);
+                userStoreRepository, refreshTokenRepository, smsNotificationService, userIdentifierResolver,
+                twoFactorService, refreshTokenService, loginAttemptService);
     }
 
     private void stubAuthorizationLoad(User user) {
@@ -300,7 +298,7 @@ class AuthenticationApplicationServiceTest {
 
         service.forceLogoutUser(7L);
 
-        verify(dsl).update(any(org.jooq.Table.class));
+        verify(refreshTokenRepository).revokeAllForUserInOrganization(7L, 42L);
     }
 
     @Test
@@ -313,7 +311,7 @@ class AuthenticationApplicationServiceTest {
                 .hasMessageContaining("not found");
 
         // No revocation must reach the database for a cross-tenant target.
-        verify(dsl, never()).update(any(org.jooq.Table.class));
+        verify(refreshTokenRepository, never()).revokeAllForUserInOrganization(anyLong(), anyLong());
     }
 
     @Test
@@ -323,7 +321,7 @@ class AuthenticationApplicationServiceTest {
 
         service.forceLogoutUser(7L);
 
-        verify(dsl).update(any(org.jooq.Table.class));
+        verify(refreshTokenRepository).revokeAllForUserInOrganization(7L, 99L);
     }
 
     @Test
@@ -334,6 +332,6 @@ class AuthenticationApplicationServiceTest {
         assertThatThrownBy(() -> service.forceLogoutUser(7L))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("not found");
-        verify(dsl, never()).update(any(org.jooq.Table.class));
+        verify(refreshTokenRepository, never()).revokeAllForUserInOrganization(anyLong(), anyLong());
     }
 }

@@ -6,6 +6,7 @@ import com.none.erp.report.domain.SavedReportDefinition;
 import com.none.erp.report.domain.exception.ReportExceptions;
 import com.none.erp.report.repository.ReportDefinitionRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Optional;
@@ -31,6 +32,7 @@ public class ReportDefinitionService {
     }
 
     /** Validate and persist a new definition. */
+    @Transactional
     public SavedReportDefinition create(String name, ReportDefinition definition,
                                         ReportVisibility visibility, String scheduleCron) {
         validate(definition);
@@ -42,6 +44,7 @@ public class ReportDefinitionService {
     }
 
     /** Validate and update an existing definition using optimistic locking. */
+    @Transactional
     public SavedReportDefinition update(Long id, String name, ReportDefinition definition,
                                         ReportVisibility visibility, String scheduleCron, long expectedVersion) {
         validate(definition);
@@ -52,23 +55,28 @@ public class ReportDefinitionService {
         return repository.update(toUpdate, expectedVersion);
     }
 
+    @Transactional(readOnly = true)
     public SavedReportDefinition get(Long id) {
         return repository.findById(id)
                 .orElseThrow(() -> new ReportExceptions.DefinitionNotFound(id));
     }
 
+    @Transactional(readOnly = true)
     public Optional<SavedReportDefinition> find(Long id) {
         return repository.findById(id);
     }
 
+    @Transactional(readOnly = true)
     public List<SavedReportDefinition> list(int page, int size) {
         return repository.findAll(page, size);
     }
 
+    @Transactional(readOnly = true)
     public long count() {
         return repository.count();
     }
 
+    @Transactional
     public void delete(Long id) {
         if (!repository.deleteById(id)) {
             throw new ReportExceptions.DefinitionNotFound(id);

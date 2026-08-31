@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.none.erp.sale.domain.exception.SaleExceptions;
 import com.none.erp.sale.domain.model.Sale;
+import com.none.erp.sale.domain.model.SaleStatus;
 import com.none.erp.sale.domain.repository.SaleRepository;
 import com.none.erp.sale.domain.repository.SaleTaxRepository;
 import com.none.erp.shared.infrastructure.audit.AuditLogWriter;
@@ -30,8 +31,6 @@ import com.none.erp.shared.domain.type.ActionType;
  */
 @Service
 public class SaleRecalculationService {
-
-    private static final String DRAFT = "DRAFT";
 
     private final SaleRepository saleRepository;
     private final SaleTaxRepository saleTaxRepository;
@@ -98,7 +97,7 @@ public class SaleRecalculationService {
     private Sale loadDraft(Long saleId, Long organizationId) {
         Sale sale = saleRepository.findById(saleId, organizationId)
                 .orElseThrow(() -> new SaleExceptions.NotFound(saleId));
-        if (!DRAFT.equals(sale.getStatus())) {
+        if (!SaleStatus.DRAFT.code().equals(sale.getStatus())) {
             throw new SaleExceptions.InvalidState(saleId, sale.getStatus());
         }
         return sale;

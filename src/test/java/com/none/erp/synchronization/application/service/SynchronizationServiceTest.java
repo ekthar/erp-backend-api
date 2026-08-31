@@ -6,54 +6,41 @@ import com.none.erp.support.CurrentUserContextSupport;
 import com.none.erp.synchronization.application.dto.SynchronizationDto.RegisterDeviceRequest;
 import com.none.erp.synchronization.application.dto.SynchronizationDto.ResolveConflictRequest;
 import com.none.erp.synchronization.application.dto.SynchronizationDto.UploadTransactionRequest;
-import org.jooq.Condition;
-import org.jooq.DSLContext;
-import org.jooq.Field;
-import org.jooq.InsertResultStep;
-import org.jooq.InsertReturningStep;
-import org.jooq.InsertSetMoreStep;
-import org.jooq.InsertSetStep;
-import org.jooq.JSONB;
-import org.jooq.Record;
-import org.jooq.Select;
-import org.jooq.SelectConditionStep;
-import org.jooq.SelectJoinStep;
-import org.jooq.SelectSelectStep;
-import org.jooq.Table;
-import org.jooq.TableLike;
-import org.jooq.UpdateConditionStep;
-import org.jooq.UpdateResultStep;
-import org.jooq.UpdateReturningStep;
-import org.jooq.UpdateSetFirstStep;
-import org.jooq.UpdateSetMoreStep;
-import org.jooq.UpdateWhereStep;
+import com.none.erp.synchronization.domain.repository.SyncCheckpointRepository;
+import com.none.erp.synchronization.domain.repository.SyncConflictRepository;
+import com.none.erp.synchronization.domain.repository.SyncConflictRepository.ConflictRow;
+import com.none.erp.synchronization.domain.repository.SyncDeviceRepository;
+import com.none.erp.synchronization.domain.repository.SyncDeviceRepository.DeviceRow;
+import com.none.erp.synchronization.domain.repository.SyncTransactionRepository;
+import com.none.erp.synchronization.domain.repository.SyncTransactionRepository.TransactionRow;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
 
+import java.time.OffsetDateTime;
 import java.util.Map;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
-import static org.mockito.Mockito.RETURNS_SELF;
-import static org.mockito.Mockito.doReturn;
-import static org.mockito.Mockito.lenient;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * SynchronizationService drives jOOQ's DSLContext directly and uses a real ObjectMapper (a @Spy
- * equivalent, constructed here as a concrete instance) so JSON serialization runs for real. The
- * select/insert/update fluent chains are wired through builder mocks whose primary type is the entry
- * interface returned by select()/insertInto()/update(); RETURNS_SELF plus a few explicit self-return
- * stubs make each step return the same builder, which avoids the ambiguous overloaded set(Field,value)
- * signatures. Terminal fetchOne()/fetchExists()/execute() are stubbed per test.
+ * SynchronizationService talks to repository ports and uses a real ObjectMapper (constructed here
+ * as a concrete instance) so JSON serialization runs for real. The repositories are mocked and the
+ * terminal projections are stubbed per test.
  *
  * These tests assert the requiredOrganizationId()/MissingOrganizationContextException guard, the
  * ensureDevice active-device guard, the upload idempotency replay (existing idempotency key returns
@@ -63,80 +50,26 @@ import static org.mockito.Mockito.when;
  * paths plus resolve happy path.
  */
 @ExtendWith(MockitoExtension.class)
+@MockitoSettings(strictness = Strictness.LENIENT)
 class SynchronizationServiceTest {
 
     private static final Long USER_ID = 7L;
     private static final Long ORG_ID = 42L;
     private static final Long DEVICE_ID = 9L;
 
-    private DSLContext dsl;
+    @Mock private SyncDeviceRepository deviceRepository;
+    @Mock private SyncCheckpointRepository checkpointRepository;
+    @Mock private SyncTransactionRepository transactionRepository;
+    @Mock private SyncConflictRepository conflictRepository;
+
     private ObjectMapper objectMapper;
     private SynchronizationService service;
 
-    private SelectSelectStep<Record> selectBuilder;
-    private InsertSetStep<Record> insertBuilder;
-    private UpdateSetFirstStep<Record> updateBuilder;
-
     @BeforeEach
-    @SuppressWarnings("unchecked")
     void setUp() {
-        dsl = mock(DSLContext.class);
         objectMapper = new ObjectMapper();
-        service = new SynchronizationService(dsl, objectMapper);
-
-        // SELECT chain: select().from().where().and()...fetchOne()/fetch(). One builder covers the
-        // whole read chain; only fetchOne()/fetch() terminals (which return non-self types) are stubbed.
-        selectBuilder = mock(SelectSelectStep.class, withReturnsSelf(
-                SelectJoinStep.class, SelectConditionStep.class,
-                org.jooq.SelectConnectByStep.class, org.jooq.SelectOrderByStep.class,
-                org.jooq.SelectLimitStep.class, org.jooq.SelectForUpdateStep.class,
-                org.jooq.ResultQuery.class));
-        lenient().doReturn(selectBuilder).when(dsl).select();
-        lenient().doReturn(selectBuilder).when(selectBuilder).from(any(TableLike.class));
-        lenient().doReturn(selectBuilder).when((org.jooq.SelectWhereStep<Record>) selectBuilder)
-                .where(any(Condition.class));
-        lenient().doReturn(selectBuilder).when((SelectConditionStep<Record>) selectBuilder)
-                .and(any(Condition.class));
-
-        // INSERT chain.
-        insertBuilder = mock(InsertSetStep.class, withReturnsSelf(
-                InsertSetMoreStep.class, InsertReturningStep.class, InsertResultStep.class));
-        lenient().doReturn(insertBuilder).when(dsl).insertInto(any(Table.class));
-        lenient().doReturn(insertBuilder).when(insertBuilder).set(any(Field.class), nullable(Object.class));
-        lenient().doReturn(insertBuilder).when((InsertReturningStep<Record>) insertBuilder).returning();
-
-        // UPDATE chain.
-        updateBuilder = mock(UpdateSetFirstStep.class, withReturnsSelf(
-                UpdateSetMoreStep.class, UpdateConditionStep.class,
-                UpdateReturningStep.class, UpdateResultStep.class));
-        lenient().doReturn(updateBuilder).when(dsl).update(any(Table.class));
-        lenient().doReturn(updateBuilder).when((UpdateSetMoreStep<Record>) updateBuilder)
-                .set(any(Field.class), nullable(Object.class));
-        lenient().doReturn(updateBuilder).when((UpdateWhereStep<Record>) updateBuilder)
-                .where(any(Condition.class));
-        lenient().doReturn(updateBuilder).when((UpdateConditionStep<Record>) updateBuilder)
-                .and(any(Condition.class));
-        lenient().doReturn(updateBuilder).when((UpdateReturningStep<Record>) updateBuilder).returning();
-        lenient().when(((UpdateResultStep<Record>) updateBuilder).execute()).thenReturn(1);
-    }
-
-    private static org.mockito.MockSettings withReturnsSelf(Class<?>... extras) {
-        return org.mockito.Mockito.withSettings().defaultAnswer(RETURNS_SELF).extraInterfaces(extras);
-    }
-
-    @SuppressWarnings("unchecked")
-    private Record selectFetchOne() {
-        return ((org.jooq.ResultQuery<Record>) selectBuilder).fetchOne();
-    }
-
-    @SuppressWarnings("unchecked")
-    private InsertResultStep<Record> insertResult() {
-        return (InsertResultStep<Record>) insertBuilder;
-    }
-
-    @SuppressWarnings("unchecked")
-    private UpdateResultStep<Record> updateResult() {
-        return (UpdateResultStep<Record>) updateBuilder;
+        service = new SynchronizationService(deviceRepository, checkpointRepository, transactionRepository,
+                conflictRepository, objectMapper);
     }
 
     @AfterEach
@@ -159,36 +92,36 @@ class SynchronizationServiceTest {
     @Test
     void registerDeviceInsertsWhenDeviceIsNew() {
         CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
-        Record inserted = deviceRow();
-        when(selectFetchOne()).thenReturn(null); // no existing device -> insert path
-        when(insertResult().fetchOne()).thenReturn(inserted);
+        when(deviceRepository.findByOrganizationIdAndDeviceCode(ORG_ID, "DEV-1")).thenReturn(Optional.empty());
+        when(deviceRepository.register(eq(ORG_ID), eq("DEV-1"), nullable(Long.class), nullable(Long.class),
+                eq("1.0"))).thenReturn(Optional.of(deviceRow(100L)));
 
         var response = service.registerDevice(new RegisterDeviceRequest("DEV-1", 1L, 2L, "1.0"));
 
         assertThat(response.id()).isEqualTo(100L);
-        verify(insertResult()).fetchOne();
+        verify(deviceRepository).register(eq(ORG_ID), eq("DEV-1"), eq(1L), eq(2L), eq("1.0"));
+        verify(deviceRepository, never()).reRegister(anyLong(), any(), any(), any());
     }
 
     @Test
     void registerDeviceUpdatesWhenDeviceAlreadyExists() {
         CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
-        Record existing = mock(Record.class);
-        lenient().when(existing.get("id", Long.class)).thenReturn(55L);
-        Record updated = deviceRow();
-        when(selectFetchOne()).thenReturn(existing); // existing device -> update path
-        when(updateResult().fetchOne()).thenReturn(updated);
+        when(deviceRepository.findByOrganizationIdAndDeviceCode(ORG_ID, "DEV-1"))
+                .thenReturn(Optional.of(deviceRow(55L)));
+        when(deviceRepository.reRegister(eq(55L), nullable(Long.class), nullable(Long.class), eq("1.0")))
+                .thenReturn(Optional.of(deviceRow(55L)));
 
         service.registerDevice(new RegisterDeviceRequest("DEV-1", 1L, 2L, "1.0"));
 
-        verify(updateResult()).fetchOne();
-        verify(insertResult(), never()).fetchOne();
+        verify(deviceRepository).reRegister(55L, 1L, 2L, "1.0");
+        verify(deviceRepository, never()).register(anyLong(), anyString(), any(), any(), any());
     }
 
     @Test
     void registerDeviceThrowsWhenPersistedRowIsNull() {
         CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
-        when(selectFetchOne()).thenReturn(null);
-        when(insertResult().fetchOne()).thenReturn(null);
+        when(deviceRepository.findByOrganizationIdAndDeviceCode(ORG_ID, "DEV-1")).thenReturn(Optional.empty());
+        when(deviceRepository.register(anyLong(), anyString(), any(), any(), any())).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.registerDevice(new RegisterDeviceRequest("DEV-1", 1L, 2L, "1.0")))
                 .isInstanceOf(IllegalStateException.class)
@@ -200,7 +133,7 @@ class SynchronizationServiceTest {
     @Test
     void uploadThrowsWhenDeviceNotActive() {
         CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
-        when(dsl.fetchExists(any(Select.class))).thenReturn(false);
+        when(deviceRepository.existsActive(DEVICE_ID, ORG_ID)).thenReturn(false);
 
         assertThatThrownBy(() -> service.upload(uploadRequest()))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -212,17 +145,16 @@ class SynchronizationServiceTest {
     @Test
     void uploadReturnsExistingResultForKnownIdempotencyKeyWithoutInserting() {
         CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
-        when(dsl.fetchExists(any(Select.class))).thenReturn(true);
-        Record existing = mock(Record.class);
-        lenient().when(existing.get("id", Long.class)).thenReturn(500L);
-        lenient().when(existing.get("state", String.class)).thenReturn("PROCESSED");
-        when(selectFetchOne()).thenReturn(existing); // first select (idempotency key) returns a row
+        when(deviceRepository.existsActive(DEVICE_ID, ORG_ID)).thenReturn(true);
+        when(transactionRepository.findByOrganizationIdAndIdempotencyKey(ORG_ID, "idem-1"))
+                .thenReturn(Optional.of(transactionRow(500L, "PROCESSED")));
 
         var response = service.upload(uploadRequest());
 
         assertThat(response.transactionId()).isEqualTo(500L);
         assertThat(response.state()).isEqualTo("PROCESSED");
-        verify(dsl, never()).insertInto(any(Table.class));
+        verify(transactionRepository, never()).insert(anyLong(), anyLong(), anyLong(), anyString(), anyString(),
+                anyString(), anyString());
     }
 
     // ---- upload sequence conflict ----
@@ -230,13 +162,12 @@ class SynchronizationServiceTest {
     @Test
     void uploadMarksConflictWhenSameSequenceHasDifferentHash() {
         CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
-        when(dsl.fetchExists(any(Select.class))).thenReturn(true);
-        Record sequenceRow = mock(Record.class);
-        lenient().when(sequenceRow.get("id", Long.class)).thenReturn(777L);
-        lenient().when(sequenceRow.get("request_hash", String.class)).thenReturn("DIFFERENT-HASH");
-        lenient().when(sequenceRow.get("payload_json", JSONB.class)).thenReturn(JSONB.valueOf("{}"));
-        // First select (idempotency) returns null, second select (sequence) returns the conflicting row.
-        when(selectFetchOne()).thenReturn(null).thenReturn(sequenceRow);
+        when(deviceRepository.existsActive(DEVICE_ID, ORG_ID)).thenReturn(true);
+        when(transactionRepository.findByOrganizationIdAndIdempotencyKey(ORG_ID, "idem-1"))
+                .thenReturn(Optional.empty());
+        TransactionRow sequenceRow = transactionRow(777L, "PENDING", "DIFFERENT-HASH", "{}");
+        when(transactionRepository.findByDeviceAndClientSequence(ORG_ID, DEVICE_ID, 1L))
+                .thenReturn(Optional.of(sequenceRow));
 
         var response = service.upload(uploadRequest());
 
@@ -244,28 +175,32 @@ class SynchronizationServiceTest {
         assertThat(response.errorCode()).isEqualTo("SEQUENCE_PAYLOAD_MISMATCH");
         assertThat(response.transactionId()).isEqualTo(777L);
         // A sync_conflicts row is inserted and the transaction is flipped to CONFLICT.
-        verify(dsl).insertInto(any(Table.class));
-        verify(updateResult()).execute();
+        verify(transactionRepository).updateStateAndErrorCode(777L, "CONFLICT", "SEQUENCE_PAYLOAD_MISMATCH");
+        verify(conflictRepository).insertOpen(eq(ORG_ID), eq(DEVICE_ID), eq(777L), eq("SALE"),
+                anyString(), eq("{}"));
     }
 
     @Test
     void uploadReturnsExistingWhenSameSequenceHasMatchingHash() {
         CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
-        when(dsl.fetchExists(any(Select.class))).thenReturn(true);
+        when(deviceRepository.existsActive(DEVICE_ID, ORG_ID)).thenReturn(true);
+        when(transactionRepository.findByOrganizationIdAndIdempotencyKey(ORG_ID, "idem-1"))
+                .thenReturn(Optional.empty());
         String matchingHash = sha256(objectMapper_writeValueAsString(Map.of("k", "v")));
-        Record sequenceRow = mock(Record.class);
-        lenient().when(sequenceRow.get("id", Long.class)).thenReturn(778L);
-        lenient().when(sequenceRow.get("request_hash", String.class)).thenReturn(matchingHash);
-        lenient().when(sequenceRow.get("state", String.class)).thenReturn("PENDING");
-        when(selectFetchOne()).thenReturn(null).thenReturn(sequenceRow);
+        TransactionRow sequenceRow = transactionRow(778L, "PENDING", matchingHash, "{}");
+        when(transactionRepository.findByDeviceAndClientSequence(ORG_ID, DEVICE_ID, 1L))
+                .thenReturn(Optional.of(sequenceRow));
 
         var response = service.upload(uploadRequestWithPayload(Map.of("k", "v")));
 
         assertThat(response.transactionId()).isEqualTo(778L);
         assertThat(response.state()).isEqualTo("PENDING");
         // No new insert and no conflict update on an idempotent replay of the same sequence.
-        verify(dsl, never()).insertInto(any(Table.class));
-        verify(updateResult(), never()).execute();
+        verify(transactionRepository, never()).insert(anyLong(), anyLong(), anyLong(), anyString(), anyString(),
+                anyString(), anyString());
+        verify(transactionRepository, never()).updateStateAndErrorCode(anyLong(), anyString(), anyString());
+        verify(conflictRepository, never()).insertOpen(anyLong(), anyLong(), anyLong(), anyString(), anyString(),
+                nullable(String.class));
     }
 
     // ---- upload happy path ----
@@ -273,12 +208,12 @@ class SynchronizationServiceTest {
     @Test
     void uploadInsertsPendingTransactionOnHappyPath() {
         CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
-        when(dsl.fetchExists(any(Select.class))).thenReturn(true);
-        when(selectFetchOne()).thenReturn(null).thenReturn(null); // no idempotency, no sequence row
-        Record inserted = mock(Record.class);
-        lenient().when(inserted.get("id", Long.class)).thenReturn(900L);
-        lenient().when(inserted.get("state", String.class)).thenReturn("PENDING");
-        when(insertResult().fetchOne()).thenReturn(inserted);
+        when(deviceRepository.existsActive(DEVICE_ID, ORG_ID)).thenReturn(true);
+        when(transactionRepository.findByOrganizationIdAndIdempotencyKey(ORG_ID, "idem-1"))
+                .thenReturn(Optional.empty());
+        when(transactionRepository.findByDeviceAndClientSequence(ORG_ID, DEVICE_ID, 1L)).thenReturn(Optional.empty());
+        when(transactionRepository.insert(eq(ORG_ID), eq(DEVICE_ID), eq(1L), eq("idem-1"), anyString(),
+                eq("SALE"), anyString())).thenReturn(Optional.of(transactionRow(900L, "PENDING")));
 
         var response = service.upload(uploadRequest());
 
@@ -289,9 +224,12 @@ class SynchronizationServiceTest {
     @Test
     void uploadThrowsWhenInsertReturnsNullRow() {
         CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
-        when(dsl.fetchExists(any(Select.class))).thenReturn(true);
-        when(selectFetchOne()).thenReturn(null).thenReturn(null);
-        when(insertResult().fetchOne()).thenReturn(null);
+        when(deviceRepository.existsActive(DEVICE_ID, ORG_ID)).thenReturn(true);
+        when(transactionRepository.findByOrganizationIdAndIdempotencyKey(ORG_ID, "idem-1"))
+                .thenReturn(Optional.empty());
+        when(transactionRepository.findByDeviceAndClientSequence(ORG_ID, DEVICE_ID, 1L)).thenReturn(Optional.empty());
+        when(transactionRepository.insert(anyLong(), anyLong(), anyLong(), anyString(), anyString(), anyString(),
+                anyString())).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.upload(uploadRequest()))
                 .isInstanceOf(IllegalStateException.class)
@@ -303,7 +241,7 @@ class SynchronizationServiceTest {
     @Test
     void statusThrowsWhenTransactionNotFound() {
         CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
-        when(selectFetchOne()).thenReturn(null);
+        when(transactionRepository.findByIdAndOrganizationId(1L, ORG_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.status(1L))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -323,7 +261,8 @@ class SynchronizationServiceTest {
     @Test
     void resolveThrowsWhenConflictNotFound() {
         CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
-        when(updateResult().fetchOne()).thenReturn(null);
+        when(conflictRepository.resolve(eq(1L), eq(ORG_ID), anyString(), anyString(), nullable(Long.class),
+                any(OffsetDateTime.class))).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.resolve(1L, new ResolveConflictRequest("accepted", Map.of())))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -333,9 +272,9 @@ class SynchronizationServiceTest {
     @Test
     void resolveReturnsConflictOnHappyPath() {
         CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
-        Record row = mock(Record.class);
-        lenient().when(row.get("id", Long.class)).thenReturn(321L);
-        when(updateResult().fetchOne()).thenReturn(row);
+        ConflictRow row = new ConflictRow(321L, 5L, "SALE", null, "ACCEPTED", null, null);
+        when(conflictRepository.resolve(eq(1L), eq(ORG_ID), anyString(), anyString(), nullable(Long.class),
+                any(OffsetDateTime.class))).thenReturn(Optional.of(row));
 
         var response = service.resolve(1L, new ResolveConflictRequest("accepted", Map.of("note", "ok")));
 
@@ -352,10 +291,17 @@ class SynchronizationServiceTest {
         return new UploadTransactionRequest(DEVICE_ID, 1L, "idem-1", "SALE", payload);
     }
 
-    private Record deviceRow() {
-        Record row = mock(Record.class);
-        lenient().when(row.get("id", Long.class)).thenReturn(100L);
-        return row;
+    private DeviceRow deviceRow(Long id) {
+        return new DeviceRow(id, ORG_ID, "DEV-1", 1L, 2L, "1.0", "ACTIVE", null);
+    }
+
+    private TransactionRow transactionRow(Long id, String state) {
+        return transactionRow(id, state, null, null);
+    }
+
+    private TransactionRow transactionRow(Long id, String state, String requestHash, String payloadJson) {
+        return new TransactionRow(id, ORG_ID, DEVICE_ID, 1L, "SALE", state, "idem-1", requestHash, payloadJson,
+                null, null, null);
     }
 
     private String objectMapper_writeValueAsString(Object value) {

@@ -6,7 +6,6 @@ import org.jooq.Record;
 import org.jooq.Result;
 import org.jooq.Select;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -17,7 +16,8 @@ import java.util.Map;
  * jOOQ implementation of {@link ReportQueryPort}. Executes the parameterized
  * select the query builder produced and maps each record into an ordered
  * {@link ReportRow} keyed by the SELECT column names. Mirrors the read-model
- * repository style: {@code DSLContext} + {@code @Transactional(readOnly = true)}.
+ * repository style: plain {@code DSLContext} execution; the surrounding
+ * read-only transaction lives on the calling service.
  *
  * <p>This is the only class that physically runs a query against the EPIC-F
  * {@code reporting_*} read-model tables; the builder and all validation stay
@@ -33,7 +33,6 @@ public class JooqReportQueryRepository implements ReportQueryPort {
     }
 
     @Override
-    @Transactional(readOnly = true)
     public List<ReportRow> fetch(Select<?> query, List<String> columns) {
         Result<? extends Record> result = dsl.fetch(query);
         List<ReportRow> rows = new ArrayList<>(result.size());

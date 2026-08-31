@@ -6,9 +6,8 @@ import com.none.erp.synchronization.application.apply.SyncApplyResult;
 import com.none.erp.synchronization.application.apply.SyncTransactionApplier;
 import com.none.erp.synchronization.application.apply.SyncTransactionApplierRegistry;
 import com.none.erp.synchronization.domain.SyncTransactionState;
-import org.jooq.DSLContext;
-import org.jooq.JSONB;
-import org.jooq.Record;
+import com.none.erp.synchronization.domain.repository.SyncTransactionRepository;
+import com.none.erp.synchronization.domain.repository.SyncTransactionRepository.TransactionRow;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -20,9 +19,6 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-
-import static org.jooq.impl.DSL.field;
-import static org.jooq.impl.DSL.table;
 
 /**
  * Applies queued offline transactions to the operational domain. Uploaded rows sit in
@@ -40,16 +36,16 @@ public class SyncTransactionProcessor {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(SyncTransactionProcessor.class);
 
-    private final DSLContext dsl;
+    private final SyncTransactionRepository transactionRepository;
     private final ObjectMapper objectMapper;
     private final SyncTransactionApplierRegistry applierRegistry;
     private final int batchSize;
 
-    public SyncTransactionProcessor(DSLContext dsl,
+    public SyncTransactionProcessor(SyncTransactionRepository transactionRepository,
                                     ObjectMapper objectMapper,
                                     SyncTransactionApplierRegistry applierRegistry,
                                     @Value("${sync.processor.batch-size:50}") int batchSize) {
-        this.dsl = dsl;
+        this.transactionRepository = transactionRepository;
         this.objectMapper = objectMapper;
         this.applierRegistry = applierRegistry;
         this.batchSize = batchSize;
@@ -79,35 +75,22 @@ public class SyncTransactionProcessor {
 
     @Transactional
     public List<Long> claim() {
-        List<Long> ids = dsl.select(field("id", Long.class))
-                .from(table("sync_transactions"))
-                .where(field("state", String.class).in(
-                        SyncTransactionState.PENDING.name(), SyncTransactionState.FAILED.name()))
-                .orderBy(field("created_at"))
-                .limit(batchSize)
-                .forUpdate().skipLocked()
-                .fetch(field("id", Long.class));
-        if (!ids.isEmpty()) {
-            dsl.update(table("sync_transactions"))
-                    .set(field("state", String.class), SyncTransactionState.PROCESSING.name())
-                    .where(field("id", Long.class).in(ids))
-                    .execute();
-        }
-        return ids;
+        return transactionRepository.claimDueTransactions(
+                List.of(SyncTransactionState.PENDING.name(), SyncTransactionState.FAILED.name()),
+                SyncTransactionState.PROCESSING.name(),
+                batchSize);
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void applyOne(Long id) {
-        Record row = dsl.select().from(table("sync_transactions"))
-                .where(field("id", Long.class).eq(id))
-                .fetchOne();
-        if (row == null) {
+        Optional<TransactionRow> row = transactionRepository.findById(id);
+        if (row.isEmpty()) {
             return;
         }
-        Long organizationId = row.get("organization_id", Long.class);
-        String type = row.get("transaction_type", String.class);
-        String idempotencyKey = row.get("idempotency_key", String.class);
-        Map<String, Object> payload = readPayload(row.get("payload_json", JSONB.class));
+        Long organizationId = row.get().organizationId();
+        String type = row.get().transactionType();
+        String idempotencyKey = row.get().idempotencyKey();
+        Map<String, Object> payload = readPayload(row.get().payloadJson());
 
         Optional<SyncTransactionApplier> applier = applierRegistry.find(type);
         if (applier.isEmpty()) {
@@ -121,39 +104,28 @@ public class SyncTransactionProcessor {
             case PERMANENT_FAILURE -> settle(id, SyncTransactionState.FAILED, null, result.errorCode());
             case RETRYABLE_FAILURE -> {
                 // Leave the row available for a future sweep, recording why it did not apply this time.
-                dsl.update(table("sync_transactions"))
-                        .set(field("state", String.class), SyncTransactionState.PENDING.name())
-                        .set(field("error_code", String.class), result.errorCode())
-                        .where(field("id", Long.class).eq(id))
-                        .execute();
+                transactionRepository.updateStateAndErrorCode(id, SyncTransactionState.PENDING.name(),
+                        result.errorCode());
             }
         }
     }
 
     private void settle(Long id, SyncTransactionState state, Map<String, Object> response, String errorCode) {
-        dsl.update(table("sync_transactions"))
-                .set(field("state", String.class), state.name())
-                .set(field("response_json", JSONB.class), response == null ? null : JSONB.valueOf(writeJson(response)))
-                .set(field("error_code", String.class), errorCode)
-                .set(field("processed_at"), OffsetDateTime.now())
-                .where(field("id", Long.class).eq(id))
-                .execute();
+        transactionRepository.settle(id, state.name(),
+                response == null ? null : writeJson(response), errorCode, OffsetDateTime.now());
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void returnToPending(Long id) {
-        dsl.update(table("sync_transactions"))
-                .set(field("state", String.class), SyncTransactionState.PENDING.name())
-                .where(field("id", Long.class).eq(id))
-                .execute();
+        transactionRepository.updateState(id, SyncTransactionState.PENDING.name());
     }
 
-    private Map<String, Object> readPayload(JSONB json) {
+    private Map<String, Object> readPayload(String json) {
         if (json == null) {
             return Map.of();
         }
         try {
-            return objectMapper.readValue(json.data(), new TypeReference<>() { });
+            return objectMapper.readValue(json, new TypeReference<>() { });
         } catch (Exception invalid) {
             return Map.of();
         }

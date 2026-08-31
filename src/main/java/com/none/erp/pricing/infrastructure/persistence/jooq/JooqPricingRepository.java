@@ -10,7 +10,6 @@ import org.jooq.Field;
 import org.jooq.Record;
 import org.jooq.Table;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -39,7 +38,7 @@ public class JooqPricingRepository implements PricingRepository {
         return dsl.fetchExists(selectOne().from(STORES).where(field("id", Long.class).eq(storeId)).and(field("organization_id", Long.class).eq(organizationId)));
     }
 
-    @Override @Transactional public PriceList createPriceList(PriceList p) {
+    @Override public PriceList createPriceList(PriceList p) {
         Record r = dsl.insertInto(PRICE_LISTS)
                 .set(field("organization_id", Long.class), p.organizationId()).set(field("store_id", Long.class), p.storeId())
                 .set(field("code", String.class), p.code()).set(field("name", String.class), p.name()).set(field("currency", String.class), p.currency())
@@ -77,7 +76,7 @@ public class JooqPricingRepository implements PricingRepository {
         if (excludingId != null) c = c.and(field("price_list_items.id", Long.class).ne(excludingId));
         return dsl.fetchExists(selectOne().from(ITEMS).join(PRICE_LISTS).on(field("price_list_items.price_list_id", Long.class).eq(field("price_lists.id", Long.class))).where(c));
     }
-    @Override @Transactional public PriceItem createItem(Long organizationId, PriceItem item) {
+    @Override public PriceItem createItem(Long organizationId, PriceItem item) {
         Record r = dsl.insertInto(ITEMS).set(field("price_list_id", Long.class), item.priceListId()).set(field("product_id", Long.class), item.productId())
                 .set(field("product_variant_id", Long.class), item.productVariantId()).set(field("product_unit_id", Long.class), item.productUnitId()).set(field("product_batch_id", Long.class), item.productBatchId())
                 .set(field("price", BigDecimal.class), item.price()).set(field("min_qty", BigDecimal.class), item.minQty()).set(field("max_qty", BigDecimal.class), item.maxQty())

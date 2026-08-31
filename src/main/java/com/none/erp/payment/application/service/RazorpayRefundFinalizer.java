@@ -1,5 +1,6 @@
 package com.none.erp.payment.application.service;
 
+import com.none.erp.payment.domain.enums.RefundStatus;
 import com.none.erp.payment.domain.model.PaymentTransaction;
 import com.none.erp.payment.domain.model.Refund;
 import com.none.erp.payment.domain.repository.RefundRepository;
@@ -31,7 +32,7 @@ public class RazorpayRefundFinalizer {
                               String providerRefundId, String providerStatus, String refundNo, OffsetDateTime now) {
         refundRepository.update(refundId, new Refund(approvedRefund.getId(), approvedRefund.getOrganizationId(),
                 approvedRefund.getSaleId(), approvedRefund.getPaymentId(), approvedRefund.getRefundNo(),
-                approvedRefund.getAmount(), approvedRefund.getReason(), "PROCESSED", now));
+                approvedRefund.getAmount(), approvedRefund.getReason(), RefundStatus.PROCESSED.code(), now));
         transactionRepository.save(new PaymentTransaction(null, approvedRefund.getPaymentId(), provider,
                 providerRefundId, refundNo, providerStatus,
                 "Razorpay refund created", providerStatus, now, now));

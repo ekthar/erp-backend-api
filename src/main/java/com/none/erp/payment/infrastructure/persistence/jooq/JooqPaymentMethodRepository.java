@@ -9,7 +9,6 @@ import org.jooq.Record;
 import org.jooq.Table;
 import org.jooq.impl.DSL;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -29,7 +28,6 @@ public class JooqPaymentMethodRepository implements PaymentMethodRepository {
     }
 
     @Override
-    @Transactional
     public PaymentMethod save(PaymentMethod paymentMethod) {
         OffsetDateTime now = OffsetDateTime.now();
         Record record = dsl.insertInto(PAYMENT_METHODS)
@@ -99,7 +97,6 @@ public class JooqPaymentMethodRepository implements PaymentMethodRepository {
     }
 
     @Override
-    @Transactional
     public void update(Long id, PaymentMethod paymentMethod) {
         dsl.update(PAYMENT_METHODS)
                 .set(field("organization_id"), paymentMethod.getOrganizationId())
@@ -116,7 +113,6 @@ public class JooqPaymentMethodRepository implements PaymentMethodRepository {
     }
 
     @Override
-    @Transactional
     public void deleteById(Long id) {
         dsl.deleteFrom(PAYMENT_METHODS)
                 .where(field("id").eq(id))

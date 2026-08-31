@@ -1,6 +1,7 @@
 package com.none.erp.communication.job;
 
 import com.none.erp.communication.application.service.CommunicationAuditRecorder;
+import com.none.erp.communication.application.service.CommunicationOutboxClaimService;
 import com.none.erp.communication.domain.model.CommunicationModels.Channel;
 import com.none.erp.communication.domain.model.CommunicationModels.DeliveryResult;
 import com.none.erp.communication.domain.model.CommunicationModels.DeliveryStatus;
@@ -38,7 +39,9 @@ class CommunicationDeliveryJobTest {
 
     @BeforeEach
     void setUp() {
-        job = new CommunicationDeliveryJob(outboxRepository, emailPortProvider, properties, auditRecorder);
+        job = new CommunicationDeliveryJob(outboxRepository,
+                new CommunicationOutboxClaimService(outboxRepository),
+                emailPortProvider, properties, auditRecorder);
     }
 
     @Test

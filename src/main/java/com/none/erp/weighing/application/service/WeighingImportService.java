@@ -4,12 +4,12 @@ import com.none.erp.shared.application.dto.PageResponse;
 import com.none.erp.shared.infrastructure.audit.AuditLogWriter;
 import com.none.erp.shared.infrastructure.exception.MissingOrganizationContextException;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
-import com.none.erp.weighing.application.dto.WeighingDto;
 import com.none.erp.weighing.application.dto.WeighingDto.ImportResponse;
 import com.none.erp.weighing.application.dto.WeighingDto.ImportRowError;
 import com.none.erp.weighing.application.dto.WeighingDto.WeighingRecordResponse;
-import org.jooq.DSLContext;
-import org.jooq.Record;
+import com.none.erp.weighing.domain.repository.WeighingRepository;
+import com.none.erp.weighing.domain.repository.WeighingRepository.ImportRow;
+import com.none.erp.weighing.domain.repository.WeighingRepository.WeighingRow;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -17,24 +17,21 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
-import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
-import static org.jooq.impl.DSL.field;
-import static org.jooq.impl.DSL.table;
-
 @Service
 public class WeighingImportService {
 
-    private final DSLContext dsl;
+    private final WeighingRepository weighingRepository;
     private final WeighingCsvParser parser;
     private final AuditLogWriter auditLogWriter;
 
-    public WeighingImportService(DSLContext dsl, WeighingCsvParser parser, AuditLogWriter auditLogWriter) {
-        this.dsl = dsl;
+    public WeighingImportService(WeighingRepository weighingRepository, WeighingCsvParser parser,
+                                 AuditLogWriter auditLogWriter) {
+        this.weighingRepository = weighingRepository;
         this.parser = parser;
         this.auditLogWriter = auditLogWriter;
     }
@@ -57,7 +54,8 @@ public class WeighingImportService {
         for (WeighingCsvParser.ParsedRow row : rows) {
             if (row.error() != null) {
                 errors.add(new ImportRowError(row.rowNumber(), row.ticketNumber(), row.error()));
-            } else if (insert(organizationId, userId, row)) {
+            } else if (weighingRepository.insertImportRow(organizationId, userId, OffsetDateTime.now(),
+                    toImportRow(row))) {
                 imported++;
             } else {
                 skipped++;
@@ -72,50 +70,33 @@ public class WeighingImportService {
     @Transactional(readOnly = true)
     public PageResponse<WeighingRecordResponse> list(int page, int size) {
         Long organizationId = requiredOrg();
-        List<WeighingRecordResponse> content = dsl.select()
-                .from(table("weighing_records"))
-                .where(field("organization_id", Long.class).eq(organizationId))
-                .orderBy(field("weighed_at").desc(), field("id").desc())
-                .limit(size).offset(page * size)
-                .fetch(this::toResponse);
-        Long total = dsl.selectCount()
-                .from(table("weighing_records"))
-                .where(field("organization_id", Long.class).eq(organizationId))
-                .fetchOne(0, long.class);
-        return PageResponse.of(content, page, size, total == null ? 0L : total);
+        List<WeighingRecordResponse> content = weighingRepository
+                .findByOrganizationId(organizationId, size, page * size)
+                .stream()
+                .map(this::toResponse)
+                .toList();
+        long total = weighingRepository.countByOrganizationId(organizationId);
+        return PageResponse.of(content, page, size, total);
     }
 
     @Transactional(readOnly = true)
     public WeighingRecordResponse get(Long id) {
         Long organizationId = requiredOrg();
-        Record row = dsl.select()
-                .from(table("weighing_records"))
-                .where(field("id", Long.class).eq(id))
-                .and(field("organization_id", Long.class).eq(organizationId))
-                .fetchOne();
-        if (row == null) {
-            throw new IllegalArgumentException("Weighing record was not found");
-        }
+        WeighingRow row = weighingRepository.findByIdAndOrganizationId(id, organizationId)
+                .orElseThrow(() -> new IllegalArgumentException("Weighing record was not found"));
         return toResponse(row);
     }
 
-    private boolean insert(Long organizationId, Long userId, WeighingCsvParser.ParsedRow row) {
-        Long id = dsl.insertInto(table("weighing_records"))
-                .set(field("organization_id", Long.class), organizationId)
-                .set(field("ticket_number", String.class), row.ticketNumber())
-                .set(field("device_identifier", String.class), (String) null)
-                .set(field("vehicle_number", String.class), row.vehicleNumber())
-                .set(field("material", String.class), row.material())
-                .set(field("gross_weight", BigDecimal.class), row.grossWeight())
-                .set(field("tare_weight", BigDecimal.class), row.tareWeight())
-                .set(field("net_weight", BigDecimal.class), row.netWeight())
-                .set(field("unit", String.class), row.unit())
-                .set(field("weighed_at", OffsetDateTime.class), row.weighedAt())
-                .set(field("imported_by", Long.class), userId)
-                .onConflictDoNothing()
-                .returningResult(field("id", Long.class))
-                .fetchOne(field("id", Long.class));
-        return id != null;
+    private ImportRow toImportRow(WeighingCsvParser.ParsedRow row) {
+        return new ImportRow(
+                row.ticketNumber(),
+                row.vehicleNumber(),
+                row.material(),
+                row.grossWeight(),
+                row.tareWeight(),
+                row.netWeight(),
+                row.unit(),
+                row.weighedAt());
     }
 
     private void writeAudit(Long organizationId, Long userId, ImportResponse response) {
@@ -137,21 +118,21 @@ public class WeighingImportService {
         }
     }
 
-    private WeighingRecordResponse toResponse(Record r) {
+    private WeighingRecordResponse toResponse(WeighingRow row) {
         return new WeighingRecordResponse(
-                r.get("id", Long.class),
-                r.get("organization_id", Long.class),
-                r.get("ticket_number", String.class),
-                r.get("device_identifier", String.class),
-                r.get("vehicle_number", String.class),
-                r.get("material", String.class),
-                r.get("gross_weight", BigDecimal.class),
-                r.get("tare_weight", BigDecimal.class),
-                r.get("net_weight", BigDecimal.class),
-                r.get("unit", String.class),
-                r.get("weighed_at", OffsetDateTime.class),
-                r.get("imported_by", Long.class),
-                r.get("created_at", OffsetDateTime.class));
+                row.id(),
+                row.organizationId(),
+                row.ticketNumber(),
+                row.deviceIdentifier(),
+                row.vehicleNumber(),
+                row.material(),
+                row.grossWeight(),
+                row.tareWeight(),
+                row.netWeight(),
+                row.unit(),
+                row.weighedAt(),
+                row.importedBy(),
+                row.createdAt());
     }
 
     private Long requiredOrg() {

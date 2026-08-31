@@ -9,7 +9,6 @@ import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.jooq.Table;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -32,7 +31,6 @@ public class JooqSaleRepository implements SaleRepository {
     }
 
     @Override
-    @Transactional
     public Sale create(Sale sale) {
         OffsetDateTime now = OffsetDateTime.now();
         Record header = dsl.insertInto(SALES)
@@ -104,7 +102,6 @@ public class JooqSaleRepository implements SaleRepository {
     }
 
     @Override
-    @Transactional
     public void lockForUpdate(Long id, Long organizationId) {
         dsl.select(field("id", Long.class)).from(SALES)
                 .where(field("id", Long.class).eq(id))
@@ -114,7 +111,6 @@ public class JooqSaleRepository implements SaleRepository {
     }
 
     @Override
-    @Transactional
     public void lockIdempotencyKey(Long organizationId, String idempotencyKey) {
         dsl.fetch("SELECT pg_advisory_xact_lock(hashtext(?))",
                 organizationId + ":sale:" + idempotencyKey);
@@ -129,7 +125,6 @@ public class JooqSaleRepository implements SaleRepository {
     }
 
     @Override
-    @Transactional
     public Optional<Sale> updateStatus(Long id, Long organizationId, String status,
                                        Long expectedVersion, OffsetDateTime updatedAt) {
         int updated = dsl.update(SALES)
@@ -144,7 +139,6 @@ public class JooqSaleRepository implements SaleRepository {
     }
 
     @Override
-    @Transactional
     public Optional<Sale> updateTotals(Long id, Long organizationId, BigDecimal subtotal,
                                        BigDecimal discountAmount, BigDecimal taxAmount,
                                        BigDecimal grandTotal, Long expectedVersion,

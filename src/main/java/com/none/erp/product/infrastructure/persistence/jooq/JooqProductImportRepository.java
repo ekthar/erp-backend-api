@@ -3,6 +3,8 @@ package com.none.erp.product.infrastructure.persistence.jooq;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.none.erp.product.domain.model.CategoryResolutionStatus;
+import com.none.erp.product.domain.model.ImportBatchStatus;
 import com.none.erp.product.domain.repository.ProductImportRepository;
 import org.jooq.DSLContext;
 import org.jooq.Record;
@@ -35,7 +37,7 @@ public class JooqProductImportRepository implements ProductImportRepository {
                 .set(field("original_filename", String.class), filename)
                 .set(field("file_sha256", String.class), fileHash)
                 .set(field("commit_token", String.class), commitToken)
-                .set(field("status", String.class), "PREVIEWED")
+                .set(field("status", String.class), ImportBatchStatus.PREVIEWED.code())
                 .set(field("preview_json", String.class), previewJson)
                 .set(field("total_rows", Integer.class), totalRows)
                 .set(field("importable_rows", Integer.class), importableRows)
@@ -133,13 +135,13 @@ public class JooqProductImportRepository implements ProductImportRepository {
     public boolean markCommitted(Long id, Long organizationId, int committedRows, int skippedRows,
                                  OffsetDateTime completedAt) {
         return dsl.update(table("product_import_batches"))
-                .set(field("status", String.class), "COMMITTED")
+                .set(field("status", String.class), ImportBatchStatus.COMMITTED.code())
                 .set(field("committed_rows", Integer.class), committedRows)
                 .set(field("skipped_rows", Integer.class), skippedRows)
                 .set(field("completed_at", OffsetDateTime.class), completedAt)
                 .where(field("id", Long.class).eq(id))
                 .and(field("organization_id", Long.class).eq(organizationId))
-                .and(field("status", String.class).eq("PREVIEWED"))
+                .and(field("status", String.class).eq(ImportBatchStatus.PREVIEWED.code()))
                 .execute() == 1;
     }
 
@@ -159,7 +161,9 @@ public class JooqProductImportRepository implements ProductImportRepository {
                 .set(field("subcategory_code", String.class), subcategoryCode)
                 .set(field("subcategory_name", String.class), subcategoryName)
                 .set(field("classification_category_id", Long.class), subcategoryId != null ? subcategoryId : categoryId)
-                .set(field("category_status", String.class), subcategoryId != null ? "ASSIGNED" : (categoryId != null ? "ASSIGNED" : "MISSING"))
+                .set(field("category_status", String.class), subcategoryId != null
+                        ? CategoryResolutionStatus.ASSIGNED.code()
+                        : (categoryId != null ? CategoryResolutionStatus.ASSIGNED.code() : CategoryResolutionStatus.MISSING.code()))
                 .where(field("import_batch_id", Long.class).eq(id))
                 .and(field("row_number", Integer.class).in(rowNumbers))
                 .execute();
@@ -172,7 +176,7 @@ public class JooqProductImportRepository implements ProductImportRepository {
                 .set(field("preview_version", Long.class), newPreviewVersion)
                 .where(field("id", Long.class).eq(id))
                 .and(field("organization_id", Long.class).eq(organizationId))
-                .and(field("status", String.class).eq("PREVIEWED"))
+                .and(field("status", String.class).eq(ImportBatchStatus.PREVIEWED.code()))
                 .and(field("preview_version", Long.class).eq(expectedPreviewVersion))
                 .execute() == 1;
     }

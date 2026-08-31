@@ -11,6 +11,7 @@ import com.none.erp.report.repository.ReportDefinitionRepository;
 import com.none.erp.report.repository.ReportQueryPort;
 import com.none.erp.report.service.output.ReportOutputWriterFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
@@ -48,6 +49,7 @@ public class ReportExecutionService {
      *
      * @throws ReportExceptions.ReportValidationException on any whitelist / structural violation
      */
+    @Transactional(readOnly = true)
     public ReportResult execute(ReportDefinition definition) {
         ReportDataSourceProvider provider = registry.resolve(definition.dataSource());
         BuiltReportQuery built = queryBuilder.build(definition, provider.catalog());
@@ -62,6 +64,7 @@ public class ReportExecutionService {
      *
      * @throws ReportExceptions.DefinitionNotFound when the id is not visible to the caller
      */
+    @Transactional(readOnly = true)
     public ReportResult executeSaved(Long definitionId, ReportRuntimeOverrides overrides) {
         SavedReportDefinition saved = definitionRepository.findById(definitionId)
                 .orElseThrow(() -> new ReportExceptions.DefinitionNotFound(definitionId));
@@ -80,11 +83,13 @@ public class ReportExecutionService {
     }
 
     /** Execute an ad-hoc definition and render the result in the requested format. */
+    @Transactional(readOnly = true)
     public byte[] exportAdHoc(ReportDefinition definition, ReportFormat format) {
         return writerFactory.writerFor(format).write(execute(definition));
     }
 
     /** Execute a saved definition (with overrides) and render it in the requested format. */
+    @Transactional(readOnly = true)
     public byte[] exportSaved(Long definitionId, ReportRuntimeOverrides overrides, ReportFormat format) {
         return writerFactory.writerFor(format).write(executeSaved(definitionId, overrides));
     }

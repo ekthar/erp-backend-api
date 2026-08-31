@@ -7,6 +7,7 @@ import com.none.erp.inventory.domain.exception.InventoryExceptions;
 import com.none.erp.inventory.domain.model.InventoryBalance;
 import com.none.erp.inventory.domain.model.InventoryMovement;
 import com.none.erp.inventory.domain.model.InventoryScope;
+import com.none.erp.inventory.domain.model.MovementType;
 import com.none.erp.inventory.domain.repository.InventoryBalanceRepository;
 import com.none.erp.inventory.domain.repository.InventoryMovementRepository;
 import com.none.erp.shared.application.dto.PageResponse;
@@ -23,7 +24,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import com.none.erp.shared.infrastructure.validator.PageRequestValidator;
 import com.none.erp.shared.domain.type.ActionType;
 
@@ -31,8 +31,6 @@ import com.none.erp.shared.domain.type.ActionType;
 public class InventoryMovementService {
 
     private static final int MAX_BALANCE_UPDATE_RETRIES = 3;
-    private static final Set<String> ALLOWED_MOVEMENT_TYPES =
-            Set.of("IN", "OUT", "RETURN", "RECEIVED", "ADJUSTMENT", "TRANSFER", "SALE", "DAMAGE", "REVERSAL");
 
     private final InventoryMovementRepository movementRepository;
     private final InventoryBalanceRepository balanceRepository;
@@ -159,7 +157,7 @@ public class InventoryMovementService {
             throw new InventoryExceptions.InvalidQuantity("Reserved SALE quantity must be negative");
         }
         String movementType = normalizeRequired(request.movementType()).toUpperCase(Locale.ROOT);
-        if (!"SALE".equals(movementType)) {
+        if (!MovementType.SALE.name().equals(movementType)) {
             throw new InventoryExceptions.InvalidQuantity("Reserved stock can only be consumed by SALE movements");
         }
         String referenceType = normalizeRequired(request.referenceType()).toUpperCase(Locale.ROOT);
@@ -239,7 +237,7 @@ public class InventoryMovementService {
         InventoryMovement original = movementRepository.findById(id, organizationId)
                 .orElseThrow(() -> new InventoryExceptions.MovementNotFound(id));
         if (original.getReversalOfMovementId() != null
-                || "REVERSAL".equals(original.getMovementType())) {
+                || MovementType.REVERSAL.name().equals(original.getMovementType())) {
             throw new InventoryExceptions.InvalidReversal(
                     "A compensating reversal movement cannot be reversed"
             );
@@ -305,7 +303,7 @@ public class InventoryMovementService {
                 original.getProductId(),
                 original.getProductBatchId(),
                 original.getProductUnitId(),
-                "REVERSAL",
+                MovementType.REVERSAL.name(),
                 compensatingQuantity,
                 original.getUnitCost(),
                 "INVENTORY_MOVEMENT_REVERSAL",
@@ -434,23 +432,20 @@ public class InventoryMovementService {
     }
 
     private void validateMovementType(String movementType, BigDecimal quantity) {
-        if (!ALLOWED_MOVEMENT_TYPES.contains(movementType)) {
+        MovementType type;
+        try {
+            type = MovementType.fromCode(movementType);
+        } catch (IllegalArgumentException exception) {
             throw new InventoryExceptions.InvalidQuantity(
                     "Unsupported movement type: " + movementType
             );
         }
-        if (("IN".equals(movementType)
-                || "RETURN".equals(movementType)
-                || "RECEIVED".equals(movementType))
-                && quantity.signum() < 0) {
+        if (type.isInbound() && quantity.signum() < 0) {
             throw new InventoryExceptions.InvalidQuantity(
                     movementType + " movements must have a positive quantity"
             );
         }
-        if (("OUT".equals(movementType)
-                || "SALE".equals(movementType)
-                || "DAMAGE".equals(movementType))
-                && quantity.signum() > 0) {
+        if (type.isOutbound() && quantity.signum() > 0) {
             throw new InventoryExceptions.InvalidQuantity(
                     movementType + " movements must have a negative quantity"
             );

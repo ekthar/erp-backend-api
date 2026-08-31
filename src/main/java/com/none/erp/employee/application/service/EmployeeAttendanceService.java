@@ -1,46 +1,37 @@
 package com.none.erp.employee.application.service;
 
 import com.none.erp.employee.application.dto.EmployeeDto;
+import com.none.erp.employee.domain.repository.EmployeeAttendanceRepository;
+import com.none.erp.employee.domain.repository.EmployeeAttendanceRepository.AttendanceRow;
 import com.none.erp.shared.infrastructure.exception.MissingOrganizationContextException;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
-import org.jooq.DSLContext;
-import org.jooq.Record;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDate;
-import java.time.OffsetDateTime;
 import java.util.Locale;
-
-import static org.jooq.impl.DSL.field;
-import static org.jooq.impl.DSL.table;
 
 @Service
 public class EmployeeAttendanceService {
 
-    private final DSLContext dsl;
+    private final EmployeeAttendanceRepository employeeAttendanceRepository;
 
-    public EmployeeAttendanceService(DSLContext dsl) {
-        this.dsl = dsl;
+    public EmployeeAttendanceService(EmployeeAttendanceRepository employeeAttendanceRepository) {
+        this.employeeAttendanceRepository = employeeAttendanceRepository;
     }
 
     @Transactional
     public EmployeeDto.AttendanceResponse recordAttendance(EmployeeDto.AttendanceRequest request) {
         Long org = requiredOrg();
-        Record row = dsl.insertInto(table("employee_attendance"))
-                .set(field("organization_id", Long.class), org)
-                .set(field("employee_id", Long.class), request.employeeId())
-                .set(field("attendance_date", LocalDate.class), request.attendanceDate())
-                .set(field("status", String.class), request.status().trim().toUpperCase(Locale.ROOT))
-                .set(field("check_in", OffsetDateTime.class), request.checkIn())
-                .set(field("check_out", OffsetDateTime.class), request.checkOut())
-                .set(field("notes", String.class), request.notes())
-                .set(field("created_by", Long.class), currentUser())
-                .set(field("updated_by", Long.class), currentUser())
-                .returning().fetchOne();
-        if (row == null) {
-            throw new IllegalStateException("Attendance was not recorded");
-        }
+        AttendanceRow row = employeeAttendanceRepository
+                .insert(org,
+                        request.employeeId(),
+                        request.attendanceDate(),
+                        request.status().trim().toUpperCase(Locale.ROOT),
+                        request.checkIn(),
+                        request.checkOut(),
+                        request.notes(),
+                        currentUser())
+                .orElseThrow(() -> new IllegalStateException("Attendance was not recorded"));
         return attendance(row);
     }
 
@@ -56,11 +47,9 @@ public class EmployeeAttendanceService {
         return CurrentUserContext.getCurrentUserId().orElse(null);
     }
 
-    private EmployeeDto.AttendanceResponse attendance(Record r) {
+    private EmployeeDto.AttendanceResponse attendance(AttendanceRow row) {
         return new EmployeeDto.AttendanceResponse(
-                r.get("id", Long.class), r.get("organization_id", Long.class), r.get("employee_id", Long.class),
-                r.get("attendance_date", LocalDate.class), r.get("status", String.class),
-                r.get("check_in", OffsetDateTime.class), r.get("check_out", OffsetDateTime.class),
-                r.get("notes", String.class));
+                row.id(), row.organizationId(), row.employeeId(), row.attendanceDate(), row.status(),
+                row.checkIn(), row.checkOut(), row.notes());
     }
 }

@@ -3,47 +3,33 @@ package com.none.erp.restaurant.application.service;
 import com.none.erp.restaurant.application.dto.RestaurantDto.CreateRestaurantOrderRequest;
 import com.none.erp.restaurant.application.dto.RestaurantDto.CreateRestaurantTableRequest;
 import com.none.erp.restaurant.application.dto.RestaurantDto.StatusRequest;
+import com.none.erp.restaurant.domain.repository.RestaurantRepository;
+import com.none.erp.restaurant.domain.repository.RestaurantRepository.RestaurantOrderRow;
+import com.none.erp.restaurant.domain.repository.RestaurantRepository.RestaurantTableRow;
 import com.none.erp.shared.infrastructure.exception.MissingOrganizationContextException;
 import com.none.erp.support.CurrentUserContextSupport;
-import org.jooq.DSLContext;
-import org.jooq.Field;
-import org.jooq.InsertResultStep;
-import org.jooq.InsertReturningStep;
-import org.jooq.InsertSetMoreStep;
-import org.jooq.InsertSetStep;
-import org.jooq.Record;
-import org.jooq.Select;
-import org.jooq.UpdateConditionStep;
-import org.jooq.UpdateResultStep;
-import org.jooq.UpdateReturningStep;
-import org.jooq.UpdateSetFirstStep;
-import org.jooq.UpdateSetMoreStep;
-import org.jooq.UpdateWhereStep;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.RETURNS_SELF;
-import static org.mockito.Mockito.doReturn;
-import static org.mockito.Mockito.lenient;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.nullable;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.mockito.Mockito.withSettings;
 
 /**
- * Builder-mock coverage for {@link RestaurantService} (same DSLContext-direct style as
- * {@code ServiceJobServiceTest}): org-context guards, status validation, null-row failure
- * branches, the org-membership rejection on createOrder, and the table state transitions
- * (OCCUPIED on order create, AVAILABLE on close/cancel).
+ * Unit coverage for {@link RestaurantService} against the {@link RestaurantRepository} port:
+ * org-context guards, status validation, null-row failure branches, the org-membership rejection
+ * on createOrder, and the table state transitions (OCCUPIED on order create, AVAILABLE on
+ * close/cancel).
  */
 @ExtendWith(MockitoExtension.class)
 class RestaurantServiceTest {
@@ -51,48 +37,14 @@ class RestaurantServiceTest {
     private static final Long USER_ID = 7L;
     private static final Long ORG_ID = 42L;
 
-    private DSLContext dsl;
+    @Mock
+    private RestaurantRepository restaurantRepository;
+
     private RestaurantService service;
 
-    private InsertSetStep<Record> insertBuilder;
-    private UpdateSetFirstStep<Record> updateBuilder;
-
     @BeforeEach
-    @SuppressWarnings("unchecked")
     void setUp() {
-        dsl = mock(DSLContext.class);
-        service = new RestaurantService(dsl);
-
-        insertBuilder = mock(InsertSetStep.class, withSettings()
-                .defaultAnswer(RETURNS_SELF)
-                .extraInterfaces(InsertSetMoreStep.class, InsertReturningStep.class, InsertResultStep.class));
-        lenient().doReturn(insertBuilder).when(dsl).insertInto(any(org.jooq.Table.class));
-        lenient().doReturn(insertBuilder).when(insertBuilder).set(any(Field.class), nullable(Object.class));
-        lenient().doReturn(insertBuilder).when((InsertReturningStep<Record>) insertBuilder).returning();
-        lenient().doReturn(insertBuilder).when((InsertReturningStep<Record>) insertBuilder)
-                .returning(any(Field.class));
-
-        updateBuilder = mock(UpdateSetFirstStep.class, withSettings()
-                .defaultAnswer(RETURNS_SELF)
-                .extraInterfaces(UpdateSetMoreStep.class, UpdateConditionStep.class,
-                        UpdateReturningStep.class, UpdateResultStep.class));
-        lenient().doReturn(updateBuilder).when(dsl).update(any(org.jooq.Table.class));
-        lenient().doReturn(updateBuilder).when((UpdateSetMoreStep<Record>) updateBuilder)
-                .set(any(Field.class), nullable(Object.class));
-        lenient().doReturn(updateBuilder).when((UpdateWhereStep<Record>) updateBuilder)
-                .where(any(org.jooq.Condition.class));
-        lenient().doReturn(updateBuilder).when((UpdateConditionStep<Record>) updateBuilder)
-                .and(any(org.jooq.Condition.class));
-        lenient().doReturn(updateBuilder).when((UpdateReturningStep<Record>) updateBuilder).returning();
-        lenient().when(((UpdateResultStep<Record>) updateBuilder).execute()).thenReturn(1);
-    }
-
-    private InsertResultStep<Record> insertResult() {
-        return (InsertResultStep<Record>) insertBuilder;
-    }
-
-    private UpdateResultStep<Record> updateResult() {
-        return (UpdateResultStep<Record>) updateBuilder;
+        service = new RestaurantService(restaurantRepository);
     }
 
     @AfterEach
@@ -103,7 +55,7 @@ class RestaurantServiceTest {
     @Test
     void createTableThrowsWhenInsertReturnsNullRow() {
         CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
-        when(insertResult().fetchOne()).thenReturn(null);
+        when(restaurantRepository.insertTable(any(), any(), any(), any())).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.createTable(new CreateRestaurantTableRequest("T1", 3L, 4)))
                 .isInstanceOf(IllegalStateException.class)
@@ -113,10 +65,8 @@ class RestaurantServiceTest {
     @Test
     void createTableReturnsResponseOnHappyPath() {
         CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
-        Record row = mock(Record.class);
-        lenient().when(row.get("id", Long.class)).thenReturn(11L);
-        lenient().when(row.get("capacity", Integer.class)).thenReturn(4);
-        when(insertResult().fetchOne()).thenReturn(row);
+        when(restaurantRepository.insertTable(eq(ORG_ID), eq(3L), eq("T1"), eq(4)))
+                .thenReturn(Optional.of(new RestaurantTableRow(11L, ORG_ID, "T1", 3L, 4, "AVAILABLE")));
 
         var response = service.createTable(new CreateRestaurantTableRequest("T1", 3L, 4));
 
@@ -135,7 +85,7 @@ class RestaurantServiceTest {
     @Test
     void createOrderRejectsTableNotInOrganization() {
         CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
-        when(dsl.fetchExists(any(Select.class))).thenReturn(false);
+        when(restaurantRepository.tableExistsInOrganization(5L, ORG_ID)).thenReturn(false);
 
         assertThatThrownBy(() -> service.createOrder(new CreateRestaurantOrderRequest(5L, BigDecimal.TEN)))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -145,8 +95,9 @@ class RestaurantServiceTest {
     @Test
     void createOrderThrowsWhenInsertReturnsNullRow() {
         CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
-        when(dsl.fetchExists(any(Select.class))).thenReturn(true);
-        when(insertResult().fetchOne()).thenReturn(null);
+        when(restaurantRepository.tableExistsInOrganization(5L, ORG_ID)).thenReturn(true);
+        when(restaurantRepository.insertOrder(eq(ORG_ID), any(), eq(5L), any(), eq(BigDecimal.TEN), any(), any()))
+                .thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.createOrder(new CreateRestaurantOrderRequest(5L, BigDecimal.TEN)))
                 .isInstanceOf(IllegalStateException.class)
@@ -156,14 +107,14 @@ class RestaurantServiceTest {
     @Test
     void createOrderMarksTableOccupiedOnHappyPath() {
         CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
-        when(dsl.fetchExists(any(Select.class))).thenReturn(true);
-        Record row = mock(Record.class);
-        when(insertResult().fetchOne()).thenReturn(row);
+        when(restaurantRepository.tableExistsInOrganization(5L, ORG_ID)).thenReturn(true);
+        when(restaurantRepository.insertOrder(eq(ORG_ID), any(), eq(5L), any(), eq(BigDecimal.TEN), any(), any()))
+                .thenReturn(Optional.of(new RestaurantOrderRow(21L, ORG_ID, 5L, "RO-1", "OPEN", BigDecimal.TEN)));
 
         service.createOrder(new CreateRestaurantOrderRequest(5L, BigDecimal.TEN));
 
-        // A follow-up UPDATE flips the table to OCCUPIED.
-        verify(updateResult()).execute();
+        // The follow-up update flips the table to OCCUPIED.
+        verify(restaurantRepository).updateTableStatus(5L, ORG_ID, "OCCUPIED");
     }
 
     @Test
@@ -178,7 +129,8 @@ class RestaurantServiceTest {
     @Test
     void setOrderStatusThrowsWhenRowNotFound() {
         CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
-        when(updateResult().fetchOne()).thenReturn(null);
+        when(restaurantRepository.updateOrderStatus(eq(1L), eq(ORG_ID), eq("SERVED"), any()))
+                .thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.setOrderStatus(1L, new StatusRequest("served")))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -188,13 +140,12 @@ class RestaurantServiceTest {
     @Test
     void setOrderStatusReleasesTableOnClosed() {
         CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
-        Record row = mock(Record.class);
-        lenient().when(row.get("table_id", Long.class)).thenReturn(5L);
-        when(updateResult().fetchOne()).thenReturn(row);
+        when(restaurantRepository.updateOrderStatus(eq(1L), eq(ORG_ID), eq("CLOSED"), any()))
+                .thenReturn(Optional.of(new RestaurantOrderRow(21L, ORG_ID, 5L, "RO-1", "CLOSED", BigDecimal.TEN)));
 
         service.setOrderStatus(1L, new StatusRequest("closed"));
 
-        // Closing the order frees the table back to AVAILABLE via a second UPDATE.execute().
-        verify(updateResult()).execute();
+        // Closing the order frees the table back to AVAILABLE.
+        verify(restaurantRepository).updateTableStatus(5L, ORG_ID, "AVAILABLE");
     }
 }

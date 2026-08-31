@@ -8,7 +8,6 @@ import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.jooq.Table;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -58,7 +57,6 @@ public class JooqLoyaltyRepository implements LoyaltyRepository {
     }
 
     @Override
-    @Transactional
     public LoyaltyAccount createAccount(LoyaltyAccount account) {
         Record record = dsl.insertInto(ACCOUNTS)
                 .set(field("customer_id", Long.class), account.customerId())
@@ -81,7 +79,6 @@ public class JooqLoyaltyRepository implements LoyaltyRepository {
     }
 
     @Override
-    @Transactional
     public Optional<LoyaltyAccount> updateBalance(Long organizationId, Long accountId, BigDecimal pointsDelta,
                                                    BigDecimal amountDelta, Long expectedVersion) {
         int updated = dsl.update(ACCOUNTS)

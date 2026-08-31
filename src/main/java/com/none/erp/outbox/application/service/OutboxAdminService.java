@@ -3,6 +3,7 @@ package com.none.erp.outbox.application.service;
 import com.none.erp.outbox.application.dto.OutboxDto;
 import com.none.erp.outbox.domain.exception.OutboxExceptions;
 import com.none.erp.outbox.domain.model.OutboxEvent;
+import com.none.erp.outbox.domain.model.OutboxEventStatus;
 import com.none.erp.outbox.domain.repository.OutboxEventRepository;
 import com.none.erp.shared.infrastructure.exception.MissingOrganizationContextException;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
@@ -43,7 +44,7 @@ public class OutboxAdminService {
         if (affected == 0) {
             throw new OutboxExceptions.DeadLetterNotFound(id);
         }
-        return new OutboxDto.RequeueResponse(id, "PENDING");
+        return new OutboxDto.RequeueResponse(id, OutboxEventStatus.PENDING.code());
     }
 
     private static OutboxDto.DeadLetterResponse toResponse(OutboxEvent event) {

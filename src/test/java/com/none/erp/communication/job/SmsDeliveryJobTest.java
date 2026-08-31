@@ -1,6 +1,7 @@
 package com.none.erp.communication.job;
 
 import com.none.erp.communication.application.service.CommunicationAuditRecorder;
+import com.none.erp.communication.application.service.CommunicationOutboxClaimService;
 import com.none.erp.communication.domain.model.CommunicationModels.Channel;
 import com.none.erp.communication.domain.model.CommunicationModels.DeliveryResult;
 import com.none.erp.communication.domain.model.CommunicationModels.DeliveryStatus;
@@ -27,7 +28,7 @@ class SmsDeliveryJobTest {
         when(provider.getIfAvailable()).thenReturn(null);
         SmsProperties properties = configuredProperties();
         CommunicationAuditRecorder auditRecorder = mock(CommunicationAuditRecorder.class);
-        SmsDeliveryJob job = new SmsDeliveryJob(repository, provider, properties, auditRecorder);
+        SmsDeliveryJob job = new SmsDeliveryJob(repository, new CommunicationOutboxClaimService(repository), provider, properties, auditRecorder);
 
         job.deliverDueMessages();
 
@@ -44,7 +45,7 @@ class SmsDeliveryJobTest {
         var sent = message(9L);
         when(repository.claimDue(eq(Channel.SMS), eq(50), any(), any())).thenReturn(List.of(sent));
         when(smsPort.send(any())).thenReturn(DeliveryResult.accepted("provider-9"));
-        SmsDeliveryJob job = new SmsDeliveryJob(repository, provider, configuredProperties(), auditRecorder);
+        SmsDeliveryJob job = new SmsDeliveryJob(repository, new CommunicationOutboxClaimService(repository), provider, configuredProperties(), auditRecorder);
 
         job.deliverDueMessages();
 
@@ -63,7 +64,7 @@ class SmsDeliveryJobTest {
         when(repository.claimDue(eq(Channel.SMS), eq(50), any(), any())).thenReturn(List.of(message(10L)));
         when(smsPort.send(any())).thenReturn(DeliveryResult.retryableFailure("RATE_LIMIT", "retry"));
         SmsProperties properties = configuredProperties();
-        SmsDeliveryJob job = new SmsDeliveryJob(repository, provider, properties, auditRecorder);
+        SmsDeliveryJob job = new SmsDeliveryJob(repository, new CommunicationOutboxClaimService(repository), provider, properties, auditRecorder);
         when(repository.markFailure(eq(10L), eq(true), eq("RATE_LIMIT"), eq("retry"),
                 any(), eq(properties.getMaxAttempts()), any()))
                 .thenReturn(DeliveryStatus.RETRYABLE_FAILURE);
@@ -86,7 +87,7 @@ class SmsDeliveryJobTest {
         when(repository.claimDue(eq(Channel.SMS), eq(50), any(), any())).thenReturn(List.of(failed));
         when(smsPort.send(any())).thenReturn(DeliveryResult.permanentFailure("BLOCKED_SENDER", "blocked"));
         SmsProperties properties = configuredProperties();
-        SmsDeliveryJob job = new SmsDeliveryJob(repository, provider, properties, auditRecorder);
+        SmsDeliveryJob job = new SmsDeliveryJob(repository, new CommunicationOutboxClaimService(repository), provider, properties, auditRecorder);
         when(repository.markFailure(eq(11L), eq(false), eq("BLOCKED_SENDER"), eq("blocked"),
                 isNull(), eq(properties.getMaxAttempts()), any()))
                 .thenReturn(DeliveryStatus.PERMANENT_FAILURE);

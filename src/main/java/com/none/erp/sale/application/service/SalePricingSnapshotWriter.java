@@ -4,23 +4,19 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.none.erp.sale.domain.model.Sale;
 import com.none.erp.sale.domain.model.SaleLine;
-import org.jooq.DSLContext;
-import org.jooq.JSONB;
+import com.none.erp.sale.domain.repository.SalePricingSnapshotRepository;
 import org.springframework.stereotype.Component;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import static org.jooq.impl.DSL.field;
-import static org.jooq.impl.DSL.table;
-
 @Component
 public class SalePricingSnapshotWriter {
-    private final DSLContext dsl;
+    private final SalePricingSnapshotRepository snapshotRepository;
     private final ObjectMapper objectMapper;
 
-    public SalePricingSnapshotWriter(DSLContext dsl, ObjectMapper objectMapper) {
-        this.dsl = dsl;
+    public SalePricingSnapshotWriter(SalePricingSnapshotRepository snapshotRepository, ObjectMapper objectMapper) {
+        this.snapshotRepository = snapshotRepository;
         this.objectMapper = objectMapper;
     }
 
@@ -37,15 +33,7 @@ public class SalePricingSnapshotWriter {
         String json;
         try { json = objectMapper.writeValueAsString(quote); }
         catch (JsonProcessingException e) { throw new IllegalStateException("Sale pricing snapshot could not be serialized", e); }
-        dsl.insertInto(table("sale_pricing_snapshots"))
-                .set(field("organization_id", Long.class), sale.getOrganizationId())
-                .set(field("sale_id", Long.class), sale.getId())
-                .set(field("pricing_engine_version", String.class), "SALE_SERVICE_V1")
-                .set(field("quote_json", JSONB.class), JSONB.valueOf(json))
-                .onConflict(field("sale_id")).doUpdate()
-                .set(field("quote_json", JSONB.class), JSONB.valueOf(json))
-                .set(field("captured_at"), java.time.OffsetDateTime.now())
-                .execute();
+        snapshotRepository.upsertSnapshot(sale.getOrganizationId(), sale.getId(), "SALE_SERVICE_V1", json);
     }
 
     private Map<String, Object> line(SaleLine line) {

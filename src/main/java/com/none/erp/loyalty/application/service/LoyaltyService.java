@@ -3,6 +3,7 @@ package com.none.erp.loyalty.application.service;
 import com.none.erp.loyalty.application.dto.LoyaltyDto;
 import com.none.erp.loyalty.domain.exception.LoyaltyExceptions;
 import com.none.erp.loyalty.domain.model.LoyaltyAccount;
+import com.none.erp.loyalty.domain.model.LoyaltyAccountStatus;
 import com.none.erp.loyalty.domain.model.LoyaltyTransaction;
 import com.none.erp.loyalty.domain.repository.LoyaltyRepository;
 import com.none.erp.shared.infrastructure.audit.AuditLogWriter;
@@ -38,7 +39,7 @@ public class LoyaltyService {
                 ? "LOY-" + UUID.randomUUID().toString().replace("-", "").substring(0, 20).toUpperCase(Locale.ROOT)
                 : request.accountNo().trim().toUpperCase(Locale.ROOT);
         OffsetDateTime now = OffsetDateTime.now();
-        LoyaltyAccount saved = repository.createAccount(new LoyaltyAccount(null, customerId, accountNo, BigDecimal.ZERO.setScale(4, RoundingMode.HALF_UP), BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP), "ACTIVE", 0L, now, now));
+        LoyaltyAccount saved = repository.createAccount(new LoyaltyAccount(null, customerId, accountNo, BigDecimal.ZERO.setScale(4, RoundingMode.HALF_UP), BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP), LoyaltyAccountStatus.ACTIVE.name(), 0L, now, now));
         auditLogWriter.write(organizationId, currentUserId(), "LOYALTY_ACCOUNT", saved.id(), ActionType.CREATE.name(), null, saved.toString());
         return accountResponse(saved);
     }
@@ -51,7 +52,7 @@ public class LoyaltyService {
         Long organizationId = requiredOrganizationId(); LoyaltyAccount existing = loadAccount(customerId);
         repository.lockAccount(organizationId, existing.id());
         existing = repository.findAccount(organizationId, customerId).orElseThrow(() -> new LoyaltyExceptions.NotFound("Loyalty account", customerId));
-        if (!"ACTIVE".equals(existing.status())) throw new LoyaltyExceptions.Conflict("Loyalty account is not active");
+        if (!LoyaltyAccountStatus.ACTIVE.name().equals(existing.status())) throw new LoyaltyExceptions.Conflict("Loyalty account is not active");
         BigDecimal points = exact(request.points(), 4, "Points"); BigDecimal amount = exact(request.amount(), 2, "Monetary amount");
         if (points.signum() == 0 && amount.signum() == 0) throw new LoyaltyExceptions.Conflict("Loyalty adjustment cannot be zero");
         LoyaltyAccount saved = repository.updateBalance(organizationId, existing.id(), points, amount, existing.version()).orElseThrow(() -> new LoyaltyExceptions.Conflict("Insufficient loyalty balance or concurrent update"));

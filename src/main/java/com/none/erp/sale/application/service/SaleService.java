@@ -10,6 +10,7 @@ import com.none.erp.register.domain.model.RegisterSessionStatus;
 import com.none.erp.register.domain.repository.RegisterSessionRepository;
 import com.none.erp.sale.application.dto.SaleDto;
 import com.none.erp.sale.domain.exception.SaleExceptions;
+import com.none.erp.sale.domain.model.PaymentAllocationStatus;
 import com.none.erp.sale.domain.model.Sale;
 import com.none.erp.sale.domain.model.SaleLine;
 import com.none.erp.sale.domain.model.SaleStatus;
@@ -498,7 +499,9 @@ public class SaleService {
     private void validatePaymentTotal(BigDecimal grandTotal, List<SaleDto.PaymentAllocationRequest> payments) {
         payments.forEach(payment -> {
             String status = normalize(payment.status());
-            if (!"SUCCESS".equals(status) && !"COMPLETED".equals(status)) {
+            try {
+                PaymentAllocationStatus.fromCode(status);
+            } catch (IllegalArgumentException exception) {
                 throw new SaleExceptions.Conflict("Only successful payment allocations can complete a POS sale");
             }
         });

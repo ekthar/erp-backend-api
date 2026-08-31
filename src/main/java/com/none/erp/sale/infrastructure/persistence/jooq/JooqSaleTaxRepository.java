@@ -4,7 +4,6 @@ import com.none.erp.sale.domain.model.SaleTax;
 import com.none.erp.sale.domain.repository.SaleTaxRepository;
 import org.jooq.DSLContext;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -22,7 +21,6 @@ public class JooqSaleTaxRepository implements SaleTaxRepository {
     }
 
     @Override
-    @Transactional
     public void createAll(Long saleId, List<SaleTax> taxes) {
         for (SaleTax tax : taxes) {
             dsl.insertInto(table("sale_taxes"))
@@ -37,7 +35,6 @@ public class JooqSaleTaxRepository implements SaleTaxRepository {
     }
 
     @Override
-    @Transactional
     public void deleteBySaleId(Long saleId) {
         dsl.deleteFrom(table("sale_taxes"))
                 .where(field("sale_id", Long.class).eq(saleId))
@@ -45,7 +42,6 @@ public class JooqSaleTaxRepository implements SaleTaxRepository {
     }
 
     @Override
-    @Transactional
     public void replaceAll(Long saleId, Long organizationId, List<SaleTax> taxes) {
         dsl.deleteFrom(table("sale_taxes"))
                 .where(field("sale_id", Long.class).eq(saleId))

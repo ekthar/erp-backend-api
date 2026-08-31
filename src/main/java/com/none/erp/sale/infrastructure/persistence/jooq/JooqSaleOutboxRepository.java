@@ -1,5 +1,6 @@
 package com.none.erp.sale.infrastructure.persistence.jooq;
 
+import com.none.erp.outbox.domain.model.OutboxEventStatus;
 import com.none.erp.sale.domain.repository.SaleOutboxRepository;
 import org.jooq.DSLContext;
 import org.jooq.JSON;
@@ -29,7 +30,7 @@ public class JooqSaleOutboxRepository implements SaleOutboxRepository {
                 .set(field("event_version"), eventVersion)
                 .set(field("payload", JSON.class), JSON.json(payload))
                 .set(field("occurred_at"), occurredAt)
-                .set(field("status"), "PENDING")
+                .set(field("status"), OutboxEventStatus.PENDING.code())
                 .execute();
     }
 }

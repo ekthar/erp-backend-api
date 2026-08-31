@@ -1,5 +1,6 @@
 package com.none.erp.accounting.application.service;
 
+import com.none.erp.accounting.domain.enums.JournalEntryStatus;
 import com.none.erp.accounting.domain.repository.SalePostingRepository;
 import com.none.erp.sale.event.SaleCompletedEvent;
 import org.springframework.stereotype.Service;
@@ -54,7 +55,7 @@ public class SaleLedgerPostingService {
 
         long entryId = salePostingRepository.insertJournalEntry(new SalePostingRepository.SaleJournalHeader(
                 sale.organizationId(), sale.storeId(), "SALE-" + sale.saleId(), sale.businessDate(),
-                "SALE", sale.saleId(), "Sale " + sale.saleNo(), "POSTED", OffsetDateTime.now()));
+                "SALE", sale.saleId(), "Sale " + sale.saleNo(), JournalEntryStatus.POSTED.code(), OffsetDateTime.now()));
 
         BigDecimal revenueAmount = money(sale.grandTotal()).subtract(taxAmount).setScale(2, RoundingMode.HALF_UP);
         line(entryId, revenue, BigDecimal.ZERO, revenueAmount, sale.saleId());

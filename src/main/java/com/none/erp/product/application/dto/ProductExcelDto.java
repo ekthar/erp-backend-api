@@ -1,5 +1,9 @@
 package com.none.erp.product.application.dto;
 
+import com.none.erp.product.domain.model.CategoryResolutionStatus;
+import com.none.erp.product.domain.model.ImportRowStatus;
+import jakarta.validation.constraints.NotEmpty;
+
 import java.util.List;
 
 public final class ProductExcelDto {
@@ -40,11 +44,13 @@ public final class ProductExcelDto {
                          String productType, Boolean trackBatch, Boolean trackSerial, Boolean trackExpiry,
                          String manualBarcode, List<RowIssue> errors, List<RowIssue> warnings) {
             this(rowNumber, status, sku, name, description, productType, trackBatch, trackSerial, trackExpiry,
-                    manualBarcode, errors, warnings, null, null, null, null, null, null, null, "MISSING");
+                    manualBarcode, errors, warnings, null, null, null, null, null, null, null,
+                    CategoryResolutionStatus.MISSING.code());
         }
 
         public boolean importable() {
-            return "IMPORTABLE".equals(status) || "IMPORTABLE_WITH_WARNING".equals(status);
+            return ImportRowStatus.IMPORTABLE.code().equals(status)
+                    || ImportRowStatus.IMPORTABLE_WITH_WARNING.code().equals(status);
         }
     }
 
@@ -89,7 +95,7 @@ public final class ProductExcelDto {
     }
 
     public record BulkCategoryAssignmentRequest(
-            List<Integer> rowNumbers,
+            @NotEmpty(message = "At least one row number is required") List<Integer> rowNumbers,
             Long categoryId,
             Long subcategoryId,
             long expectedPreviewVersion

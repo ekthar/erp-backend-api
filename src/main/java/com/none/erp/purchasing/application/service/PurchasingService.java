@@ -2,6 +2,7 @@ package com.none.erp.purchasing.application.service;
 
 import com.none.erp.inventory.application.dto.InventoryDto;
 import com.none.erp.inventory.application.service.InventoryMovementService;
+import com.none.erp.inventory.domain.model.MovementType;
 import com.none.erp.purchasing.application.dto.PurchasingDto;
 import com.none.erp.purchasing.domain.exception.PurchasingExceptions;
 import com.none.erp.purchasing.domain.model.PurchaseOrder;
@@ -322,7 +323,7 @@ public class PurchasingService {
                     line.productId(),
                     null,
                     line.productUnitId(),
-                    "RECEIVED",
+                    MovementType.RECEIVED.name(),
                     line.quantity(),
                     inventoryUnitCost,
                     "PURCHASE_INVOICE",

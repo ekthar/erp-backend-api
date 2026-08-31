@@ -133,7 +133,7 @@ public class JooqJournalEntryRepository implements JournalEntryRepository, Trial
                 .join(table("journal_entries").as("j")).on(field("j.id", Long.class).eq(field("l.journal_entry_id", Long.class)))
                 .join(table("accounts").as("a")).on(field("a.id", Long.class).eq(field("l.account_id", Long.class)))
                 .where(JooqConditions.organizationScope(field("j.organization_id", Long.class), organizationId))
-                .and(field("j.status", String.class).eq("POSTED"))
+                .and(field("j.status", String.class).eq(JournalEntryStatus.POSTED.code()))
                 .and(field("j.entry_date", LocalDate.class).between(from, to))
                 .groupBy(field("a.id", Long.class), field("a.code", String.class), field("a.name", String.class))
                 .orderBy(field("a.code", String.class))

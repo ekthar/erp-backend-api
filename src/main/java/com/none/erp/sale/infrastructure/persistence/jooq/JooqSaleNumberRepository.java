@@ -4,7 +4,6 @@ import com.none.erp.sale.domain.repository.SaleNumberRepository;
 import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 
@@ -20,7 +19,6 @@ public class JooqSaleNumberRepository implements SaleNumberRepository {
     }
 
     @Override
-    @Transactional
     public long nextNumber(Long organizationId, Long storeId, LocalDate financialYearStart) {
         Record result = dsl.insertInto(table("sale_sequences"))
                 .set(field("organization_id", Long.class), organizationId)

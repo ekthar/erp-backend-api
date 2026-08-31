@@ -11,7 +11,6 @@ import org.jooq.JSONB;
 import org.jooq.Record;
 import org.jooq.Table;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -48,7 +47,6 @@ public class JooqPromotionRepository implements PromotionRepository {
     }
 
     @Override
-    @Transactional
     public Promotion create(Promotion promotion) {
         Record record = dsl.insertInto(PROMOTIONS)
                 .set(field("organization_id", Long.class), promotion.organizationId())
@@ -119,7 +117,6 @@ public class JooqPromotionRepository implements PromotionRepository {
     }
 
     @Override
-    @Transactional
     public Optional<Promotion> update(Promotion promotion, Long expectedVersion) {
         int updated = dsl.update(PROMOTIONS)
                 .set(field("name", String.class), promotion.name())
@@ -145,7 +142,6 @@ public class JooqPromotionRepository implements PromotionRepository {
     }
 
     @Override
-    @Transactional
     public boolean reserveRedemption(Long organizationId, Long promotionId) {
         Field<Long> usageLimit = field("usage_limit", Long.class);
         Field<Long> redemptionCount = field("redemption_count", Long.class);

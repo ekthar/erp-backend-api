@@ -9,7 +9,6 @@ import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.jooq.Record1;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -69,7 +68,6 @@ public class JooqCommunicationOutboxRepository implements CommunicationOutboxRep
     }
 
     @Override
-    @Transactional
     public List<CommunicationOutboxMessage> claimDue(Channel channel, int limit, OffsetDateTime now, OffsetDateTime staleBefore) {
         List<Record> records = dsl.selectFrom(table("communication_outbox"))
                 .where(

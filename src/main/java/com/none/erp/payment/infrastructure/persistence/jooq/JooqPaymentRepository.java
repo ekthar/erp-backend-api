@@ -8,7 +8,6 @@ import org.jooq.*;
 import org.jooq.Record;
 import org.jooq.impl.DSL;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -29,7 +28,6 @@ public class JooqPaymentRepository implements PaymentRepository {
     }
 
     @Override
-    @Transactional
     public Payment save(Payment payment) {
         OffsetDateTime now = OffsetDateTime.now();
         Record record = dsl.insertInto(PAYMENTS)
@@ -128,7 +126,6 @@ public class JooqPaymentRepository implements PaymentRepository {
     }
 
     @Override
-    @Transactional
     public void update(Long id, Payment payment) {
         dsl.update(PAYMENTS)
                 .set(field("organization_id"), payment.getOrganizationId())
@@ -146,7 +143,6 @@ public class JooqPaymentRepository implements PaymentRepository {
     }
 
     @Override
-    @Transactional
     public void deleteById(Long id) {
         dsl.deleteFrom(PAYMENTS)
                 .where(field("id").eq(id))

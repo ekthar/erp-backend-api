@@ -1,6 +1,7 @@
 package com.none.erp.barcode.presentation.rest;
 
 import com.none.erp.barcode.application.dto.BarcodeDto;
+import com.none.erp.barcode.application.service.BarcodeLabelService;
 import com.none.erp.barcode.application.service.BarcodeService;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -26,9 +27,11 @@ import java.util.List;
 public class BarcodeController {
 
     private final BarcodeService barcodeService;
+    private final BarcodeLabelService barcodeLabelService;
 
-    public BarcodeController(BarcodeService barcodeService) {
+    public BarcodeController(BarcodeService barcodeService, BarcodeLabelService barcodeLabelService) {
         this.barcodeService = barcodeService;
+        this.barcodeLabelService = barcodeLabelService;
     }
 
     @GetMapping("/lookup")
@@ -65,13 +68,13 @@ public class BarcodeController {
     public ResponseEntity<byte[]> printLabels(
             @Valid @RequestBody BarcodeDto.LabelPrintRequest request
     ) {
-        return attachment("barcode-labels.png", barcodeService.printLabels(request));
+        return attachment("barcode-labels.png", barcodeLabelService.printLabels(request));
     }
 
     @GetMapping(value = "/labels/preview", produces = MediaType.IMAGE_PNG_VALUE)
     @PreAuthorize("hasAuthority('barcodes:print')")
     public ResponseEntity<byte[]> previewLabel(@RequestParam String barcode) {
-        return attachment("barcode-label.png", barcodeService.previewLabel(barcode));
+        return attachment("barcode-label.png", barcodeLabelService.previewLabel(barcode));
     }
 
     private ResponseEntity<byte[]> attachment(String filename, byte[] content) {

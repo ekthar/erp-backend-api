@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.none.erp.adjustment.application.dto.StockAdjustmentDto;
 import com.none.erp.adjustment.domain.exception.StockAdjustmentExceptions;
+import com.none.erp.adjustment.domain.model.AdjustmentStatus;
 import com.none.erp.adjustment.domain.model.StockAdjustment;
 import com.none.erp.adjustment.domain.model.StockAdjustmentLine;
 import com.none.erp.adjustment.domain.repository.StockAdjustmentRepository;
@@ -12,6 +13,7 @@ import com.none.erp.outbox.application.OutboxEventAppender;
 import com.none.erp.inventory.application.dto.InventoryDto;
 import com.none.erp.inventory.domain.model.InventoryBalance;
 import com.none.erp.inventory.domain.model.InventoryScope;
+import com.none.erp.inventory.domain.model.MovementType;
 import com.none.erp.inventory.domain.repository.InventoryBalanceRepository;
 import com.none.erp.inventory.domain.repository.InventoryMovementRepository;
 import com.none.erp.inventory.application.service.InventoryMovementService;
@@ -80,7 +82,7 @@ public class StockAdjustmentService {
                 request.warehouseId(),
                 normalizeRequired(request.adjustmentNo()).toUpperCase(Locale.ROOT),
                 normalizeRequired(request.reason()),
-                "DRAFT",
+                AdjustmentStatus.DRAFT.code(),
                 userId,
                 null,
                 0L,
@@ -217,7 +219,7 @@ public class StockAdjustmentService {
                     line.getProductId(),
                     line.getProductBatchId(),
                     line.getProductUnitId(),
-                    "ADJUSTMENT",
+                    MovementType.ADJUSTMENT.name(),
                     line.getVarianceQuantity(),
                     line.getUnitCost(),
                     "STOCK_ADJUSTMENT",
@@ -367,7 +369,7 @@ public class StockAdjustmentService {
     }
 
     private void ensureDraft(StockAdjustment adjustment) {
-        if (!"DRAFT".equals(adjustment.getStatus())) {
+        if (!AdjustmentStatus.DRAFT.code().equals(adjustment.getStatus())) {
             throw new StockAdjustmentExceptions.InvalidState(
                     adjustment.getId(),
                     adjustment.getStatus()

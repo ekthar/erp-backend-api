@@ -1,6 +1,7 @@
 package com.none.erp.adjustment.infrastructure.persistence.jooq;
 
 import com.none.erp.adjustment.domain.exception.StockAdjustmentExceptions;
+import com.none.erp.adjustment.domain.model.AdjustmentStatus;
 import com.none.erp.adjustment.domain.model.StockAdjustment;
 import com.none.erp.adjustment.domain.model.StockAdjustmentLine;
 import com.none.erp.adjustment.domain.repository.StockAdjustmentRepository;
@@ -137,7 +138,7 @@ public class JooqStockAdjustmentRepository implements StockAdjustmentRepository 
                 .set(field("updated_at"), adjustment.getUpdatedAt())
                 .where(field("id", Long.class).eq(adjustment.getId()))
                 .and(organizationAdjustmentCondition(field("store_id", Long.class), organizationId))
-                .and(field("status", String.class).eq("DRAFT"))
+                .and(field("status", String.class).eq(AdjustmentStatus.DRAFT.code()))
                 .and(field("version", Long.class).eq(expectedVersion))
                 .execute();
 
@@ -155,13 +156,13 @@ public class JooqStockAdjustmentRepository implements StockAdjustmentRepository 
             OffsetDateTime approvedAt
     ) {
         int updated = dsl.update(table("stock_adjustments"))
-                .set(field("status"), "APPROVED")
+                .set(field("status"), AdjustmentStatus.APPROVED.code())
                 .set(field("approved_by"), approvedBy)
                 .set(field("version", Long.class), field("version", Long.class).add(1L))
                 .set(field("updated_at"), approvedAt)
                 .where(field("id", Long.class).eq(id))
                 .and(organizationAdjustmentCondition(field("store_id", Long.class), organizationId))
-                .and(field("status", String.class).eq("DRAFT"))
+                .and(field("status", String.class).eq(AdjustmentStatus.DRAFT.code()))
                 .and(field("version", Long.class).eq(expectedVersion))
                 .execute();
 

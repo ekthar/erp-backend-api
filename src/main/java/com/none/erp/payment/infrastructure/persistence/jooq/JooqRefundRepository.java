@@ -8,7 +8,6 @@ import org.jooq.*;
 import org.jooq.Record;
 import org.jooq.impl.DSL;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -32,7 +31,6 @@ public class JooqRefundRepository implements RefundRepository {
     }
 
     @Override
-    @Transactional
     public Refund save(Refund refund) {
         Record record = dsl.insertInto(REFUNDS)
                 .set(field("organization_id"), refund.getOrganizationId())
@@ -129,7 +127,6 @@ public class JooqRefundRepository implements RefundRepository {
     }
 
     @Override
-    @Transactional
     public void update(Long id, Refund refund) {
         dsl.update(REFUNDS)
                 .set(field("organization_id"), refund.getOrganizationId())
@@ -145,7 +142,6 @@ public class JooqRefundRepository implements RefundRepository {
     }
 
     @Override
-    @Transactional
     public void deleteById(Long id) {
         dsl.deleteFrom(REFUNDS)
                 .where(field("id").eq(id))
@@ -273,7 +269,6 @@ public class JooqRefundRepository implements RefundRepository {
     }
 
     @Override
-    @Transactional
     public boolean claimApprovedForProcessing(Long refundId, Long organizationId) {
         return dsl.update(REFUNDS)
                 .set(statusField, RefundStatus.PROCESSING.code())

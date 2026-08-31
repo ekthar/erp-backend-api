@@ -4,6 +4,7 @@ import com.none.erp.product.application.dto.ProductExcelDto;
 import com.none.erp.product.application.service.ProductExcelService;
 import com.none.erp.shared.infrastructure.constant.ExcelMediaType;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -48,7 +49,7 @@ public class ProductImportRowController {
     @PreAuthorize("hasAuthority('products:import')")
     public ResponseEntity<ProductExcelDto.PreviewResponse> assignCategory(
             @PathVariable Long id,
-            @RequestBody ProductExcelDto.BulkCategoryAssignmentRequest request) {
+            @Valid @RequestBody ProductExcelDto.BulkCategoryAssignmentRequest request) {
         return ResponseEntity.ok(excelService.bulkAssignCategory(id, request));
     }
 

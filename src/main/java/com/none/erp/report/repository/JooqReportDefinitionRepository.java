@@ -12,7 +12,6 @@ import org.jooq.JSONB;
 import org.jooq.Record;
 import org.jooq.Table;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -51,7 +50,6 @@ public class JooqReportDefinitionRepository implements ReportDefinitionRepositor
     }
 
     @Override
-    @Transactional
     public SavedReportDefinition create(SavedReportDefinition definition) {
         Long orgId = CurrentUserContext.resolveWriteOrganizationId(definition.organizationId());
         Long userId = CurrentUserContext.getCurrentUserId().orElse(null);
@@ -79,7 +77,6 @@ public class JooqReportDefinitionRepository implements ReportDefinitionRepositor
     }
 
     @Override
-    @Transactional
     public SavedReportDefinition update(SavedReportDefinition definition, long expectedVersion) {
         Long id = definition.id();
         // Confirm the row is visible to the caller first; a miss is a 404 (not a 409),
@@ -110,7 +107,6 @@ public class JooqReportDefinitionRepository implements ReportDefinitionRepositor
     }
 
     @Override
-    @Transactional(readOnly = true)
     public Optional<SavedReportDefinition> findById(Long id) {
         return dsl.select()
                 .from(TABLE)
@@ -120,7 +116,6 @@ public class JooqReportDefinitionRepository implements ReportDefinitionRepositor
     }
 
     @Override
-    @Transactional(readOnly = true)
     public List<SavedReportDefinition> findAll(int page, int size) {
         return dsl.select()
                 .from(TABLE)
@@ -133,7 +128,6 @@ public class JooqReportDefinitionRepository implements ReportDefinitionRepositor
     }
 
     @Override
-    @Transactional(readOnly = true)
     public long count() {
         Long count = dsl.selectCount()
                 .from(TABLE)
@@ -144,7 +138,6 @@ public class JooqReportDefinitionRepository implements ReportDefinitionRepositor
     }
 
     @Override
-    @Transactional
     public boolean deleteById(Long id) {
         return dsl.deleteFrom(TABLE)
                 .where(field("id", Long.class).eq(id))

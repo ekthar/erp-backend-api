@@ -1,6 +1,7 @@
 package com.none.erp.pricing.application.service;
 
 import com.none.erp.coupon.domain.model.Coupon;
+import com.none.erp.coupon.domain.model.CouponStatus;
 import com.none.erp.coupon.domain.repository.CouponRepository;
 import com.none.erp.pricing.application.dto.PricingDto;
 import com.none.erp.pricing.domain.exception.PricingExceptions;
@@ -447,7 +448,7 @@ public class PricingService {
                         organizationId,
                         couponCode.trim().toUpperCase(Locale.ROOT))
                 .orElseThrow(() -> new PricingExceptions.Conflict("Coupon was not found"));
-        if (!"ACTIVE".equals(coupon.status())
+        if (!CouponStatus.ACTIVE.code().equals(coupon.status())
                 || at.isBefore(coupon.validFrom())
                 || !at.isBefore(coupon.validTo())) {
             throw new PricingExceptions.Conflict("Coupon is not currently valid");

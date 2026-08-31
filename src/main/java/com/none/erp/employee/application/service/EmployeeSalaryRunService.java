@@ -1,27 +1,23 @@
 package com.none.erp.employee.application.service;
 
 import com.none.erp.employee.application.dto.EmployeeDto;
+import com.none.erp.employee.domain.model.SalaryRunStatus;
+import com.none.erp.employee.domain.repository.SalaryRunRepository;
+import com.none.erp.employee.domain.repository.SalaryRunRepository.SalaryRunRow;
 import com.none.erp.shared.infrastructure.exception.MissingOrganizationContextException;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
-import org.jooq.DSLContext;
-import org.jooq.Record;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.math.BigDecimal;
-import java.time.LocalDate;
 import java.time.OffsetDateTime;
-
-import static org.jooq.impl.DSL.field;
-import static org.jooq.impl.DSL.table;
 
 @Service
 public class EmployeeSalaryRunService {
 
-    private final DSLContext dsl;
+    private final SalaryRunRepository salaryRunRepository;
 
-    public EmployeeSalaryRunService(DSLContext dsl) {
-        this.dsl = dsl;
+    public EmployeeSalaryRunService(SalaryRunRepository salaryRunRepository) {
+        this.salaryRunRepository = salaryRunRepository;
     }
 
     @Transactional
@@ -30,31 +26,18 @@ public class EmployeeSalaryRunService {
         if (request.periodEnd().isBefore(request.periodStart())) {
             throw new IllegalArgumentException("Salary period is invalid");
         }
-        Record row = dsl.insertInto(table("salary_runs"))
-                .set(field("organization_id", Long.class), org)
-                .set(field("period_start", LocalDate.class), request.periodStart())
-                .set(field("period_end", LocalDate.class), request.periodEnd())
-                .set(field("total_amount", BigDecimal.class), request.totalAmount())
-                .set(field("created_by", Long.class), currentUser())
-                .returning().fetchOne();
-        if (row == null) {
-            throw new IllegalStateException("Salary run was not created");
-        }
+        SalaryRunRow row = salaryRunRepository
+                .insert(org, request.periodStart(), request.periodEnd(), request.totalAmount(), currentUser())
+                .orElseThrow(() -> new IllegalStateException("Salary run was not created"));
         return salary(row);
     }
 
     @Transactional
     public EmployeeDto.SalaryRunResponse approveSalaryRun(Long id) {
         Long org = requiredOrg();
-        Record row = dsl.update(table("salary_runs")).set(field("status", String.class), "APPROVED")
-                .set(field("approved_by", Long.class), currentUser())
-                .set(field("updated_at"), OffsetDateTime.now())
-                .where(field("id", Long.class).eq(id)).and(field("organization_id", Long.class).eq(org))
-                .and(field("status", String.class).eq("DRAFT"))
-                .returning().fetchOne();
-        if (row == null) {
-            throw new IllegalArgumentException("Draft salary run was not found");
-        }
+        SalaryRunRow row = salaryRunRepository
+                .updateStatus(id, org, SalaryRunStatus.DRAFT.code(), SalaryRunStatus.APPROVED.code(), currentUser(), OffsetDateTime.now())
+                .orElseThrow(() -> new IllegalArgumentException("Draft salary run was not found"));
         return salary(row);
     }
 
@@ -70,10 +53,9 @@ public class EmployeeSalaryRunService {
         return CurrentUserContext.getCurrentUserId().orElse(null);
     }
 
-    private EmployeeDto.SalaryRunResponse salary(Record r) {
+    private EmployeeDto.SalaryRunResponse salary(SalaryRunRow row) {
         return new EmployeeDto.SalaryRunResponse(
-                r.get("id", Long.class), r.get("organization_id", Long.class),
-                r.get("period_start", LocalDate.class), r.get("period_end", LocalDate.class),
-                r.get("status", String.class), r.get("total_amount", BigDecimal.class));
+                row.id(), row.organizationId(), row.periodStart(), row.periodEnd(), row.status(),
+                row.totalAmount());
     }
 }

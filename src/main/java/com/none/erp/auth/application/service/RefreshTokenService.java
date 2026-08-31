@@ -1,8 +1,8 @@
 package com.none.erp.auth.application.service;
 
+import com.none.erp.auth.domain.repository.RefreshTokenRepository;
+import com.none.erp.auth.domain.repository.RefreshTokenRepository.RefreshTokenRow;
 import com.none.erp.communication.infrastructure.crypto.TokenHasher;
-import org.jooq.DSLContext;
-import org.jooq.Record;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -11,9 +11,6 @@ import java.security.SecureRandom;
 import java.time.OffsetDateTime;
 import java.util.HexFormat;
 import java.util.UUID;
-
-import static org.jooq.impl.DSL.field;
-import static org.jooq.impl.DSL.table;
 
 /**
  * Owns the refresh-token lifecycle: issuance, rotation, revocation, and reuse detection. Splitting
@@ -32,11 +29,11 @@ public class RefreshTokenService {
     private static final int TOKEN_BYTES = 32;
     private static final int LIFETIME_DAYS = 7;
 
-    private final DSLContext dsl;
+    private final RefreshTokenRepository refreshTokenRepository;
     private final SecureRandom secureRandom = new SecureRandom();
 
-    public RefreshTokenService(DSLContext dsl) {
-        this.dsl = dsl;
+    public RefreshTokenService(RefreshTokenRepository refreshTokenRepository) {
+        this.refreshTokenRepository = refreshTokenRepository;
     }
 
     /**
@@ -58,41 +55,31 @@ public class RefreshTokenService {
     public Rotation rotate(String presentedToken, String deviceInfo, String ipAddress) {
         String presentedHash = TokenHasher.sha256(presentedToken);
 
-        Record record = dsl.selectFrom(table("user_refresh_tokens"))
-                .where(field("token_hash", String.class).eq(presentedHash))
-                .fetchOptional()
+        RefreshTokenRow record = refreshTokenRepository.findByTokenHash(presentedHash)
                 .orElseThrow(() -> new BadCredentialsException("Invalid or expired refresh token"));
 
-        UUID family = record.get("token_family", UUID.class);
-        boolean revoked = Boolean.TRUE.equals(record.get("revoked", Boolean.class));
-        boolean expired = record.get("expires_at", OffsetDateTime.class).isBefore(OffsetDateTime.now());
-        boolean alreadyRotated = record.get("replaced_by_id", Long.class) != null;
+        UUID family = record.tokenFamily();
+        boolean revoked = Boolean.TRUE.equals(record.revoked());
+        boolean expired = record.expiresAt().isBefore(OffsetDateTime.now());
+        boolean alreadyRotated = record.replacedById() != null;
 
         if (revoked || alreadyRotated) {
             // A token that was already retired is being presented again: assume the lineage is
             // compromised and revoke every live token in the family.
-            revokeFamily(family);
+            refreshTokenRepository.revokeFamily(family);
             throw new BadCredentialsException("Refresh token reuse detected");
         }
         if (expired) {
             throw new BadCredentialsException("Invalid or expired refresh token");
         }
 
-        Long userId = record.get("user_id", Long.class);
-        Long currentId = record.get("id", Long.class);
+        Long userId = record.userId();
+        Long currentId = record.id();
 
         String newRawToken = insertToken(userId, family, deviceInfo, ipAddress);
-        Long newId = dsl.select(field("id", Long.class))
-                .from(table("user_refresh_tokens"))
-                .where(field("token_hash", String.class).eq(TokenHasher.sha256(newRawToken)))
-                .fetchOne(field("id", Long.class));
+        Long newId = refreshTokenRepository.findIdByTokenHash(TokenHasher.sha256(newRawToken));
 
-        dsl.update(table("user_refresh_tokens"))
-                .set(field("revoked"), true)
-                .set(field("rotated_at"), OffsetDateTime.now())
-                .set(field("replaced_by_id"), newId)
-                .where(field("id", Long.class).eq(currentId))
-                .execute();
+        refreshTokenRepository.markReplaced(currentId, newId, OffsetDateTime.now());
 
         return new Rotation(userId, newRawToken);
     }
@@ -100,33 +87,14 @@ public class RefreshTokenService {
     /** Revokes a single token (logout of one device). Unknown tokens are silently ignored. */
     @Transactional
     public void revoke(String presentedToken) {
-        dsl.update(table("user_refresh_tokens"))
-                .set(field("revoked"), true)
-                .where(field("token_hash", String.class).eq(TokenHasher.sha256(presentedToken)))
-                .and(field("revoked", Boolean.class).eq(false))
-                .execute();
-    }
-
-    private void revokeFamily(UUID family) {
-        dsl.update(table("user_refresh_tokens"))
-                .set(field("revoked"), true)
-                .where(field("token_family", UUID.class).eq(family))
-                .and(field("revoked", Boolean.class).eq(false))
-                .execute();
+        refreshTokenRepository.revokeByTokenHash(TokenHasher.sha256(presentedToken));
     }
 
     private String insertToken(Long userId, UUID family, String deviceInfo, String ipAddress) {
         String rawToken = generateRawToken();
-        dsl.insertInto(table("user_refresh_tokens"))
-                .set(field("user_id"), userId)
-                .set(field("token_hash"), TokenHasher.sha256(rawToken))
-                .set(field("token_family"), family)
-                .set(field("device_info"), deviceInfo)
-                .set(field("ip_address"), ipAddress)
-                .set(field("expires_at"), OffsetDateTime.now().plusDays(LIFETIME_DAYS))
-                .set(field("revoked"), false)
-                .set(field("created_at"), OffsetDateTime.now())
-                .execute();
+        OffsetDateTime now = OffsetDateTime.now();
+        refreshTokenRepository.insertToken(userId, TokenHasher.sha256(rawToken), family, deviceInfo, ipAddress,
+                now.plusDays(LIFETIME_DAYS), now);
         return rawToken;
     }
 

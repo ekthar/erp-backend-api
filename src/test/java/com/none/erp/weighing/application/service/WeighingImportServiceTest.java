@@ -4,13 +4,7 @@ import com.none.erp.shared.infrastructure.audit.AuditLogWriter;
 import com.none.erp.shared.infrastructure.exception.MissingOrganizationContextException;
 import com.none.erp.support.CurrentUserContextSupport;
 import com.none.erp.weighing.application.dto.WeighingDto.ImportResponse;
-import org.jooq.DSLContext;
-import org.jooq.Field;
-import org.jooq.InsertOnDuplicateStep;
-import org.jooq.InsertResultStep;
-import org.jooq.InsertSetMoreStep;
-import org.jooq.InsertSetStep;
-import org.jooq.Record;
+import com.none.erp.weighing.domain.repository.WeighingRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,22 +21,15 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
-import static org.mockito.ArgumentMatchers.nullable;
-import static org.mockito.Mockito.RETURNS_SELF;
-import static org.mockito.Mockito.doReturn;
-import static org.mockito.Mockito.lenient;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.mockito.Mockito.withSettings;
 
 /**
- * {@link WeighingImportService} talks to jOOQ's DSLContext directly. The insert chain
- * (insertInto/set.../onConflictDoNothing/returningResult/fetchOne) is wired through RETURNS_SELF
- * builder mocks exactly like the servicejob/restaurant service tests; each test stubs only the
- * terminal fetchOne to return the generated id (inserted) or null (duplicate ticket).
+ * Unit coverage for {@link WeighingImportService} against the {@link WeighingRepository} port:
+ * audit-write verification, duplicate-ticket dedupe skip, per-row error handling, and the
+ * organization-context requirement.
  */
 @ExtendWith(MockitoExtension.class)
 class WeighingImportServiceTest {
@@ -55,36 +42,17 @@ class WeighingImportServiceTest {
     private static final String ROW_T1 = "T-1,V-1,Cement,1200,400,kg,2026-08-30T10:15:00Z\n";
     private static final String ROW_T2 = "T-2,V-2,Steel,900,100,kg,2026-08-30T11:00:00Z\n";
 
-    private DSLContext dsl;
+    @Mock
+    private WeighingRepository weighingRepository;
+
+    @Mock
     private AuditLogWriter auditLogWriter;
+
     private WeighingImportService service;
 
-    private InsertSetStep<Record> insertBuilder;
-
     @BeforeEach
-    @SuppressWarnings("unchecked")
     void setUp() {
-        dsl = mock(DSLContext.class);
-        auditLogWriter = mock(AuditLogWriter.class);
-        service = new WeighingImportService(dsl, new WeighingCsvParser(), auditLogWriter);
-
-        insertBuilder = mock(InsertSetStep.class, withSettings()
-                .defaultAnswer(RETURNS_SELF)
-                .extraInterfaces(InsertSetMoreStep.class, InsertOnDuplicateStep.class, InsertResultStep.class));
-        lenient().doReturn(insertBuilder).when(dsl).insertInto(any(org.jooq.Table.class));
-        lenient().doReturn(insertBuilder).when(insertBuilder).set(any(Field.class), nullable(Object.class));
-        lenient().doReturn(insertBuilder).when((InsertOnDuplicateStep<Record>) insertBuilder)
-                .onConflictDoNothing();
-        lenient().doReturn(insertBuilder).when((InsertOnDuplicateStep<Record>) insertBuilder)
-                .returningResult(any(Field.class));
-    }
-
-    private InsertResultStep<Record> insertResult() {
-        return (InsertResultStep<Record>) insertBuilder;
-    }
-
-    private MockMultipartFile csvFile(String content) {
-        return new MockMultipartFile("file", "scale.csv", "text/csv", content.getBytes(StandardCharsets.UTF_8));
+        service = new WeighingImportService(weighingRepository, new WeighingCsvParser(), auditLogWriter);
     }
 
     @AfterEach
@@ -92,10 +60,14 @@ class WeighingImportServiceTest {
         CurrentUserContextSupport.clear();
     }
 
+    private MockMultipartFile csvFile(String content) {
+        return new MockMultipartFile("file", "scale.csv", "text/csv", content.getBytes(StandardCharsets.UTF_8));
+    }
+
     @Test
     void importsValidRowsAndWritesImportAudit() {
         CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
-        when(insertResult().fetchOne(any(Field.class))).thenReturn(5L, 6L);
+        when(weighingRepository.insertImportRow(eq(ORG_ID), eq(USER_ID), any(), any())).thenReturn(true, true);
 
         ImportResponse response = service.importCsv(csvFile(CSV_HEADER + ROW_T1 + ROW_T2));
 
@@ -110,7 +82,7 @@ class WeighingImportServiceTest {
     @Test
     void countsDuplicateTicketNumbersAsSkipped() {
         CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
-        when(insertResult().fetchOne(any(Field.class))).thenReturn(5L, (Long) null);
+        when(weighingRepository.insertImportRow(eq(ORG_ID), eq(USER_ID), any(), any())).thenReturn(true, false);
 
         ImportResponse response = service.importCsv(csvFile(CSV_HEADER + ROW_T1 + ROW_T1));
 
@@ -123,7 +95,7 @@ class WeighingImportServiceTest {
     @Test
     void collectsRowErrorsWithoutInsertingInvalidRows() {
         CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
-        when(insertResult().fetchOne(any(Field.class))).thenReturn(5L);
+        when(weighingRepository.insertImportRow(eq(ORG_ID), eq(USER_ID), any(), any())).thenReturn(true);
         String invalidRow = "T-BAD,V-1,Cement,500,900,kg,2026-08-30T10:15:00Z\n";
 
         ImportResponse response = service.importCsv(csvFile(CSV_HEADER + ROW_T1 + invalidRow));
@@ -133,7 +105,7 @@ class WeighingImportServiceTest {
         assertThat(response.errors()).hasSize(1);
         assertThat(response.errors().get(0).rowNumber()).isEqualTo(3);
         assertThat(response.errors().get(0).message()).contains("Tare weight must not exceed gross weight");
-        verify(insertResult(), times(1)).fetchOne(any(Field.class));
+        verify(weighingRepository, times(1)).insertImportRow(any(), any(), any(), any());
         verify(auditLogWriter).write(eq(ORG_ID), eq(USER_ID), eq("weighing_record"), isNull(),
                 eq("IMPORT"), isNull(), contains("\"errors\":1"));
     }
@@ -154,7 +126,7 @@ class WeighingImportServiceTest {
         assertThatThrownBy(() -> service.importCsv(csvFile(CSV_HEADER + "\n\n")))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("contains no data rows");
-        verify(insertResult(), never()).fetchOne(any(Field.class));
+        verify(weighingRepository, never()).insertImportRow(any(), any(), any(), any());
     }
 
     @Test

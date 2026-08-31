@@ -8,7 +8,6 @@ import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.jooq.Table;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -31,7 +30,6 @@ public class JooqPurchasingRepository implements PurchasingRepository {
     }
 
     @Override
-    @Transactional
     public String nextOrderNumber(Long organizationId, Long storeId, String financialYear) {
         dsl.insertInto(table("purchase_order_sequences"))
                 .set(field("organization_id", Long.class), organizationId)
@@ -64,7 +62,6 @@ public class JooqPurchasingRepository implements PurchasingRepository {
     }
 
     @Override
-    @Transactional
     public PurchaseOrder create(PurchaseOrder order) {
         Record inserted = dsl.insertInto(PURCHASE_ORDERS)
                 .set(field("organization_id", Long.class), order.organizationId())
@@ -98,7 +95,6 @@ public class JooqPurchasingRepository implements PurchasingRepository {
     }
 
     @Override
-    @Transactional
     public boolean approve(Long organizationId, Long orderId) {
         return dsl.update(PURCHASE_ORDERS)
                 .set(field("status", String.class), PurchaseOrderStatus.APPROVED.code())

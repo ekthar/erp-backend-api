@@ -4,6 +4,7 @@ import com.none.erp.shared.domain.security.DataScopeType;
 import com.none.erp.register.domain.model.Register;
 import com.none.erp.register.domain.model.RegisterSession;
 import com.none.erp.register.domain.model.RegisterSession.UserSummary;
+import com.none.erp.register.domain.model.RegisterSessionStatus;
 import com.none.erp.register.domain.repository.RegisterSessionRepository;
 import com.none.erp.shared.application.dto.ResponseDto;
 import com.none.erp.shared.infrastructure.security.DataScopeEvaluator;
@@ -230,7 +231,7 @@ public class JooqRegisterSessionRepository implements RegisterSessionRepository 
                 .join(table("registers").as("r")).on(field("r.id", Long.class).eq(field("rs.register_id", Long.class)))
                 .where(field("r.store_id", Long.class).eq(storeId))
                 .and(field("rs.register_id", Long.class).eq(registerId))
-                .and(field("rs.status", String.class).eq("OPEN"))
+                .and(field("rs.status", String.class).eq(RegisterSessionStatus.OPEN.code()))
                 .fetchOne(0, Long.class);
         return count != null ? count : 0L;
     }
@@ -240,7 +241,7 @@ public class JooqRegisterSessionRepository implements RegisterSessionRepository 
         if (organizationId != null) {
             condition = condition.and(field("r.organization_id").eq(organizationId));
         }
-        condition = condition.and(field("rs.status", String.class).eq("OPEN"));
+        condition = condition.and(field("rs.status", String.class).eq(RegisterSessionStatus.OPEN.code()));
         condition = condition.and(field("rs.opened_by", Long.class).eq(openedById));
 
         Long count = dsl.selectCount()

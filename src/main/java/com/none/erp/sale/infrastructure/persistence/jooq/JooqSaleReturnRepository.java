@@ -2,13 +2,13 @@ package com.none.erp.sale.infrastructure.persistence.jooq;
 
 import com.none.erp.sale.domain.model.SaleReturn;
 import com.none.erp.sale.domain.model.SaleReturnLine;
+import com.none.erp.sale.domain.model.SaleReturnStatus;
 import com.none.erp.sale.domain.repository.SaleReturnRepository;
 import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.Record;
 import org.jooq.Table;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -39,7 +39,6 @@ public class JooqSaleReturnRepository implements SaleReturnRepository {
     }
 
     @Override
-    @Transactional
     public void lockIdempotencyKey(Long organizationId, String idempotencyKey) {
         dsl.fetch("SELECT pg_advisory_xact_lock(hashtext(?))",
                 organizationId + ":sale-return:" + idempotencyKey);
@@ -53,7 +52,7 @@ public class JooqSaleReturnRepository implements SaleReturnRepository {
                 .join(RETURNS.as("r")).on(field("r.id", Long.class).eq(field("rl.sale_return_id", Long.class)))
                 .where(field("rl.original_sale_line_id", Long.class).eq(originalSaleLineId))
                 .and(field("r.organization_id", Long.class).eq(organizationId))
-                .and(field("r.status", String.class).eq("COMPLETED"))
+                .and(field("r.status", String.class).eq(SaleReturnStatus.COMPLETED.code()))
                 .fetchOne(total);
         return value == null ? BigDecimal.ZERO : value;
     }
@@ -66,13 +65,12 @@ public class JooqSaleReturnRepository implements SaleReturnRepository {
                 .join(RETURNS.as("r")).on(field("r.id", Long.class).eq(field("rl.sale_return_id", Long.class)))
                 .where(field("rl.original_sale_line_id", Long.class).eq(originalSaleLineId))
                 .and(field("r.organization_id", Long.class).eq(organizationId))
-                .and(field("r.status", String.class).eq("COMPLETED"))
+                .and(field("r.status", String.class).eq(SaleReturnStatus.COMPLETED.code()))
                 .fetchOne(total);
         return value == null ? BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP) : value.setScale(2, RoundingMode.HALF_UP);
     }
 
     @Override
-    @Transactional
     public SaleReturn create(SaleReturn saleReturn) {
         Record header = dsl.insertInto(RETURNS)
                 .set(field("organization_id", Long.class), saleReturn.getOrganizationId())

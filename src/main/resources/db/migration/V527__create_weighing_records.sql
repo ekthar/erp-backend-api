@@ -12,6 +12,9 @@ CREATE TABLE weighing_records (
     weighed_at TIMESTAMP WITH TIME ZONE NOT NULL,
     imported_by BIGINT,
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_by BIGINT NOT NULL,
+    updated_by BIGINT,
+    updated_at TIMESTAMP WITH TIME ZONE,
     CONSTRAINT uq_weighing_records_org_ticket UNIQUE (organization_id, ticket_number),
     CONSTRAINT ck_weighing_records_weights CHECK (gross_weight >= 0 AND tare_weight >= 0 AND net_weight >= 0)
 );

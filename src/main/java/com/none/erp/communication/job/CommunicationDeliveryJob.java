@@ -1,6 +1,7 @@
 package com.none.erp.communication.job;
 
 import com.none.erp.communication.application.service.CommunicationAuditRecorder;
+import com.none.erp.communication.application.service.CommunicationOutboxClaimService;
 import com.none.erp.communication.domain.model.CommunicationModels.Channel;
 import com.none.erp.communication.domain.model.CommunicationModels.DeliveryResult;
 import com.none.erp.communication.domain.model.CommunicationModels.DeliveryStatus;
@@ -31,15 +32,18 @@ public class CommunicationDeliveryJob {
     private static final Logger log = LoggerFactory.getLogger(CommunicationDeliveryJob.class);
 
     private final CommunicationOutboxRepository outboxRepository;
+    private final CommunicationOutboxClaimService claimService;
     private final ObjectProvider<TransactionalEmailPort> emailPortProvider;
     private final SesEmailProperties properties;
     private final CommunicationAuditRecorder auditRecorder;
 
     public CommunicationDeliveryJob(CommunicationOutboxRepository outboxRepository,
+                                    CommunicationOutboxClaimService claimService,
                                     ObjectProvider<TransactionalEmailPort> emailPortProvider,
                                     SesEmailProperties properties,
                                     CommunicationAuditRecorder auditRecorder) {
         this.outboxRepository = outboxRepository;
+        this.claimService = claimService;
         this.emailPortProvider = emailPortProvider;
         this.properties = properties;
         this.auditRecorder = auditRecorder;
@@ -53,7 +57,7 @@ public class CommunicationDeliveryJob {
         }
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         OffsetDateTime staleBefore = now.minusMinutes(10);
-        for (CommunicationOutboxMessage message : outboxRepository.claimDue(Channel.EMAIL, 50, now, staleBefore)) {
+        for (CommunicationOutboxMessage message : claimService.claimDue(Channel.EMAIL, 50, now, staleBefore)) {
             try {
                 DeliveryResult result = emailPort.send(new EmailMessage(
                         message.recipient(), message.subject(), message.bodyText(), message.bodyHtml()));

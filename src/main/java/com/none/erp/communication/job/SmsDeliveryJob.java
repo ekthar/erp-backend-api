@@ -1,6 +1,7 @@
 package com.none.erp.communication.job;
 
 import com.none.erp.communication.application.service.CommunicationAuditRecorder;
+import com.none.erp.communication.application.service.CommunicationOutboxClaimService;
 import com.none.erp.communication.domain.model.CommunicationModels.Channel;
 import com.none.erp.communication.domain.model.CommunicationModels.DeliveryResult;
 import com.none.erp.communication.domain.model.CommunicationModels.DeliveryStatus;
@@ -23,15 +24,18 @@ public class SmsDeliveryJob {
     private static final Logger log = LoggerFactory.getLogger(SmsDeliveryJob.class);
 
     private final CommunicationOutboxRepository outboxRepository;
+    private final CommunicationOutboxClaimService claimService;
     private final ObjectProvider<TransactionalSmsPort> smsPortProvider;
     private final SmsProperties properties;
     private final CommunicationAuditRecorder auditRecorder;
 
     public SmsDeliveryJob(CommunicationOutboxRepository outboxRepository,
+                          CommunicationOutboxClaimService claimService,
                           ObjectProvider<TransactionalSmsPort> smsPortProvider,
                           SmsProperties properties,
                           CommunicationAuditRecorder auditRecorder) {
         this.outboxRepository = outboxRepository;
+        this.claimService = claimService;
         this.smsPortProvider = smsPortProvider;
         this.properties = properties;
         this.auditRecorder = auditRecorder;
@@ -46,7 +50,7 @@ public class SmsDeliveryJob {
         }
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         OffsetDateTime staleBefore = now.minusMinutes(10);
-        for (CommunicationOutboxMessage message : outboxRepository.claimDue(Channel.SMS, 50, now, staleBefore)) {
+        for (CommunicationOutboxMessage message : claimService.claimDue(Channel.SMS, 50, now, staleBefore)) {
             try {
                 DeliveryResult result = smsPort.send(new SmsMessage(message.recipient(), message.bodyText()));
                 if (result.accepted()) {

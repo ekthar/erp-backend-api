@@ -9,7 +9,6 @@ import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.jooq.Table;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -32,7 +31,6 @@ public class JooqCouponRepository implements CouponRepository {
     public boolean promotionExists(Long organizationId, Long promotionId) { return dsl.fetchExists(dsl.selectOne().from(table("promotions")).where(field("id", Long.class).eq(promotionId)).and(field("organization_id", Long.class).eq(organizationId))); }
 
     @Override
-    @Transactional
     public Coupon create(Coupon coupon) {
         Record r = dsl.insertInto(COUPONS).set(field("organization_id", Long.class), coupon.organizationId()).set(field("code", String.class), coupon.code()).set(field("promotion_id", Long.class), coupon.promotionId()).set(field("valid_from", OffsetDateTime.class), coupon.validFrom()).set(field("valid_to", OffsetDateTime.class), coupon.validTo()).set(field("status", String.class), coupon.status()).set(field("created_at", OffsetDateTime.class), coupon.createdAt()).set(field("updated_at", OffsetDateTime.class), coupon.updatedAt()).set(field("version", Long.class), 0L).returning(field("id", Long.class)).fetchOne();
         if (r == null) throw new IllegalStateException("Coupon was not created");
@@ -56,7 +54,6 @@ public class JooqCouponRepository implements CouponRepository {
     @Override
     public Optional<CouponRedemption> findRedemption(Long organizationId, Long couponId, Long saleId) { return dsl.select().from(REDEMPTIONS).join(COUPONS).on(field("coupon_redemptions.coupon_id", Long.class).eq(field("coupons.id", Long.class))).where(field("coupon_redemptions.coupon_id", Long.class).eq(couponId)).and(field("coupon_redemptions.sale_id", Long.class).eq(saleId)).and(field("coupons.organization_id", Long.class).eq(organizationId)).fetchOptional(this::mapRedemption); }
     @Override
-    @Transactional
     public CouponRedemption createRedemption(Long organizationId, CouponRedemption redemption) { Record r = dsl.insertInto(REDEMPTIONS).set(field("coupon_id", Long.class), redemption.couponId()).set(field("sale_id", Long.class), redemption.saleId()).set(field("amount", BigDecimal.class), redemption.amount()).set(field("redeemed_at", OffsetDateTime.class), redemption.redeemedAt()).returning(field("id", Long.class)).fetchOne(); if (r == null) throw new IllegalStateException("Coupon redemption was not created"); return new CouponRedemption(r.get(field("id", Long.class)), redemption.couponId(), redemption.saleId(), redemption.amount(), redemption.redeemedAt()); }
     private Coupon map(Record r) { return new Coupon(r.get(field("id", Long.class)), r.get(field("organization_id", Long.class)), r.get(field("code", String.class)), r.get(field("promotion_id", Long.class)), r.get(field("valid_from", OffsetDateTime.class)), r.get(field("valid_to", OffsetDateTime.class)), r.get(field("status", String.class)), r.get(field("version", Long.class)), r.get(field("created_at", OffsetDateTime.class)), r.get(field("updated_at", OffsetDateTime.class))); }
     private CouponRedemption mapRedemption(Record r) { return new CouponRedemption(r.get(field("coupon_redemptions.id", Long.class)), r.get(field("coupon_redemptions.coupon_id", Long.class)), r.get(field("coupon_redemptions.sale_id", Long.class)), r.get(field("coupon_redemptions.amount", BigDecimal.class)), r.get(field("coupon_redemptions.redeemed_at", OffsetDateTime.class))); }

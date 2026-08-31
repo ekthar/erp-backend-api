@@ -10,7 +10,7 @@ import com.none.erp.tax.domain.model.TaxDocument;
 import com.none.erp.tax.domain.repository.EInvoiceSubmissionRepository;
 import com.none.erp.tax.domain.repository.TaxDocumentRepository;
 import com.none.erp.tax.domain.repository.TaxRegistrationRepository;
-import org.jooq.DSLContext;
+import com.none.erp.tax.domain.repository.TaxSaleSourceRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
@@ -25,11 +25,11 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class TaxDocumentServiceEInvoiceTest {
-    private final DSLContext dsl = mock(DSLContext.class);
     private final TaxService taxService = mock(TaxService.class);
     private final TaxDocumentRepository documents = mock(TaxDocumentRepository.class);
     private final TaxRegistrationRepository registrations = mock(TaxRegistrationRepository.class);
     private final EInvoiceSubmissionRepository submissions = mock(EInvoiceSubmissionRepository.class);
+    private final TaxSaleSourceRepository saleSources = mock(TaxSaleSourceRepository.class);
     private final ObjectProvider<EInvoiceProvider> providers = mock(ObjectProvider.class);
     private final EInvoicePayloadFactory payloadFactory = mock(EInvoicePayloadFactory.class);
     private final AuditLogWriter audit = mock(AuditLogWriter.class);
@@ -48,7 +48,7 @@ class TaxDocumentServiceEInvoiceTest {
         when(submissions.findByTaxDocumentId(42L, 9L)).thenReturn(Optional.of(submitted));
 
         TaxDto.SubmissionResponse result = new TaxDocumentService(
-                dsl, taxService, documents, registrations, submissions, providers, payloadFactory, audit)
+                taxService, documents, registrations, submissions, saleSources, providers, payloadFactory, audit)
                 .submit(new TaxDto.SubmitRequest(9L, "idem-1"));
 
         assertThat(result.status()).isEqualTo("SUBMITTED");
@@ -73,7 +73,7 @@ class TaxDocumentServiceEInvoiceTest {
         when(payloadFactory.create(document, "idem-1")).thenReturn(request);
         when(provider.submit(request)).thenReturn(result);
 
-        new TaxDocumentService(dsl, taxService, documents, registrations, submissions, providers, payloadFactory, audit)
+        new TaxDocumentService(taxService, documents, registrations, submissions, saleSources, providers, payloadFactory, audit)
                 .submit(new TaxDto.SubmitRequest(9L, "idem-1"));
 
         verify(submissions).claimForSubmission(eq(11L), any());
@@ -89,8 +89,8 @@ class TaxDocumentServiceEInvoiceTest {
         when(submissions.findByTaxDocumentId(42L, 9L)).thenReturn(Optional.of(pending));
         when(submissions.claimForSubmission(eq(11L), any())).thenReturn(false);
 
-        assertThatThrownBy(() -> new TaxDocumentService(dsl, taxService, documents, registrations,
-                submissions, providers, payloadFactory, audit)
+        assertThatThrownBy(() -> new TaxDocumentService(taxService, documents, registrations, submissions,
+                saleSources, providers, payloadFactory, audit)
                 .submit(new TaxDto.SubmitRequest(9L, "idem-1")))
                 .isInstanceOf(TaxExceptions.InvalidDocumentState.class)
                 .hasMessageContaining("already in progress");
@@ -112,8 +112,8 @@ class TaxDocumentServiceEInvoiceTest {
         when(payloadFactory.create(document, "idem-1"))
                 .thenThrow(new TaxExceptions.ValidationFailed("Missing customer GSTIN"));
 
-        assertThatThrownBy(() -> new TaxDocumentService(dsl, taxService, documents, registrations,
-                submissions, providers, payloadFactory, audit)
+        assertThatThrownBy(() -> new TaxDocumentService(taxService, documents, registrations, submissions,
+                saleSources, providers, payloadFactory, audit)
                 .submit(new TaxDto.SubmitRequest(9L, "idem-1")))
                 .isInstanceOf(TaxExceptions.ValidationFailed.class);
 
@@ -136,8 +136,8 @@ class TaxDocumentServiceEInvoiceTest {
         when(payloadFactory.create(document, "idem-1")).thenReturn(request);
         when(provider.submit(request)).thenThrow(new IllegalStateException("provider unavailable"));
 
-        assertThatThrownBy(() -> new TaxDocumentService(dsl, taxService, documents, registrations,
-                submissions, providers, payloadFactory, audit)
+        assertThatThrownBy(() -> new TaxDocumentService(taxService, documents, registrations, submissions,
+                saleSources, providers, payloadFactory, audit)
                 .submit(new TaxDto.SubmitRequest(9L, "idem-1")))
                 .isInstanceOf(IllegalStateException.class);
 
@@ -158,7 +158,7 @@ class TaxDocumentServiceEInvoiceTest {
         when(providers.getIfAvailable()).thenReturn(provider);
         when(provider.cancel(any())).thenReturn(result);
 
-        new TaxDocumentService(dsl, taxService, documents, registrations, submissions, providers, payloadFactory, audit)
+        new TaxDocumentService(taxService, documents, registrations, submissions, saleSources, providers, payloadFactory, audit)
                 .cancelSubmission(9L, new TaxDto.EInvoiceCancelRequest("2", "Data entry mistake"));
 
         verify(provider).cancel(argThat(request -> request.taxDocumentId().equals(9L)

@@ -3,11 +3,11 @@ package com.none.erp.auth.application.service;
 import com.none.erp.auth.application.dto.AuthTokenResponse;
 import com.none.erp.auth.application.dto.LoginRequest;
 import com.none.erp.auth.domain.model.User;
+import com.none.erp.auth.domain.repository.RefreshTokenRepository;
 import com.none.erp.auth.domain.repository.UserRepository;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import com.none.erp.shared.infrastructure.security.JwtTokenService;
 import com.none.erp.user.domain.repository.UserStoreRepository;
-import org.jooq.DSLContext;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -20,16 +20,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-import static org.jooq.impl.DSL.field;
-import static org.jooq.impl.DSL.table;
-
 @Service
 public class AuthenticationApplicationService {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenService jwtTokenService;
-    private final DSLContext dsl;
+    private final RefreshTokenRepository refreshTokenRepository;
     private final PermissionRepository permissionRepository;
     private final UserStoreRepository userStoreRepository;
     private final SmsNotificationService smsNotificationService;
@@ -43,7 +40,7 @@ public class AuthenticationApplicationService {
                                             JwtTokenService jwtTokenService,
                                             PermissionRepository permissionRepository,
                                             UserStoreRepository userStoreRepository,
-                                            DSLContext dsl,
+                                            RefreshTokenRepository refreshTokenRepository,
                                             SmsNotificationService smsNotificationService,
                                             UserIdentifierResolver userIdentifierResolver,
                                             TwoFactorService twoFactorService,
@@ -52,7 +49,7 @@ public class AuthenticationApplicationService {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtTokenService = jwtTokenService;
-        this.dsl = dsl;
+        this.refreshTokenRepository = refreshTokenRepository;
         this.permissionRepository = permissionRepository;
         this.userStoreRepository = userStoreRepository;
         this.smsNotificationService = smsNotificationService;
@@ -170,15 +167,7 @@ public class AuthenticationApplicationService {
             throw new IllegalArgumentException("User not found.");
         }
 
-        dsl.update(table("user_refresh_tokens"))
-                .set(field("revoked"), true)
-                .where(field("user_id", Long.class).eq(userId))
-                .and(field("user_id", Long.class).in(
-                        dsl.select(field("id", Long.class))
-                                .from(table("users"))
-                                .where(field("organization_id", Long.class).eq(target.getOrganizationId()))))
-                .and(field("revoked", Boolean.class).eq(false))
-                .execute();
+        refreshTokenRepository.revokeAllForUserInOrganization(userId, target.getOrganizationId());
     }
 
     @Transactional
