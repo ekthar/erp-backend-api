@@ -21,11 +21,12 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.OffsetDateTime;
 import java.util.Locale;
+import com.none.erp.shared.infrastructure.validator.PageRequestValidator;
+import com.none.erp.shared.domain.type.ActionType;
 
 @Service
 public class CouponService {
 
-    private static final int MAX_PAGE_SIZE = 100;
     private static final String ACTIVE = "ACTIVE";
 
     private final CouponRepository repository;
@@ -82,7 +83,7 @@ public class CouponService {
                 currentUserId(),
                 "COUPON",
                 saved.id(),
-                "CREATE",
+                ActionType.CREATE.name(),
                 null,
                 saved.toString());
         return toResponse(saved);
@@ -95,7 +96,7 @@ public class CouponService {
 
     @Transactional(readOnly = true)
     public PageResponse<CouponDto.CouponResponse> list(String status, int page, int size) {
-        validatePage(page, size);
+        PageRequestValidator.validate(page, size);
         Long organizationId = effectiveOrganizationId();
         String normalizedStatus = status == null || status.isBlank() ? null : normalize(status);
         return PageResponse.of(
@@ -133,7 +134,7 @@ public class CouponService {
                 currentUserId(),
                 "COUPON",
                 id,
-                "UPDATE",
+                ActionType.UPDATE.name(),
                 existing.toString(),
                 saved.toString());
         return toResponse(saved);
@@ -193,7 +194,7 @@ public class CouponService {
                 currentUserId(),
                 "COUPON",
                 coupon.id(),
-                "REDEEM",
+                ActionType.REDEEM.name(),
                 null,
                 saved.toString());
         return redemptionResponse(saved);
@@ -255,13 +256,6 @@ public class CouponService {
     private void validateDates(OffsetDateTime from, OffsetDateTime to) {
         if (!to.isAfter(from)) {
             throw new CouponExceptions.Conflict("Coupon validTo must be after validFrom");
-        }
-    }
-
-    private void validatePage(int page, int size) {
-        if (page < 0 || size <= 0 || size > MAX_PAGE_SIZE) {
-            throw new IllegalArgumentException(
-                    "Page must be >= 0 and size must be between 1 and " + MAX_PAGE_SIZE);
         }
     }
 

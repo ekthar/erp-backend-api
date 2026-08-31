@@ -18,11 +18,12 @@ import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import com.none.erp.shared.infrastructure.validator.PageRequestValidator;
+import com.none.erp.shared.domain.type.ActionType;
 
 @Service
 public class BatchService {
 
-    private static final int MAX_PAGE_SIZE = 100;
 
     private final BatchRepository batchRepository;
     private final AuditLogWriter auditLogWriter;
@@ -76,7 +77,7 @@ public class BatchService {
                 currentUserId(),
                 "PRODUCT_BATCH",
                 saved.getId(),
-                "CREATE",
+                ActionType.CREATE.name(),
                 null,
                 toAuditJson(saved)
         );
@@ -121,7 +122,7 @@ public class BatchService {
                 currentUserId(),
                 "PRODUCT_BATCH",
                 saved.getId(),
-                "UPDATE",
+                ActionType.UPDATE.name(),
                 toAuditJson(existing),
                 toAuditJson(saved)
         );
@@ -135,7 +136,7 @@ public class BatchService {
             int page,
             int size
     ) {
-        validatePage(page, size);
+        PageRequestValidator.validate(page, size);
         Long organizationId = effectiveOrganizationId();
 
         if (!batchRepository.productExists(productId, organizationId)) {
@@ -208,12 +209,4 @@ public class BatchService {
         }
     }
 
-    private void validatePage(int page, int size) {
-        if (page < 0) {
-            throw new IllegalArgumentException("Page must be greater than or equal to zero");
-        }
-        if (size <= 0 || size > MAX_PAGE_SIZE) {
-            throw new IllegalArgumentException("Page size must be between 1 and " + MAX_PAGE_SIZE);
-        }
-    }
 }

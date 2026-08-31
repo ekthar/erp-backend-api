@@ -24,11 +24,12 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import com.none.erp.shared.infrastructure.validator.PageRequestValidator;
+import com.none.erp.shared.domain.type.ActionType;
 
 @Service
 public class InventoryMovementService {
 
-    private static final int MAX_PAGE_SIZE = 100;
     private static final int MAX_BALANCE_UPDATE_RETRIES = 3;
     private static final Set<String> ALLOWED_MOVEMENT_TYPES =
             Set.of("IN", "OUT", "RETURN", "RECEIVED", "ADJUSTMENT", "TRANSFER", "SALE", "DAMAGE", "REVERSAL");
@@ -130,7 +131,7 @@ public class InventoryMovementService {
                 currentUserId(),
                 "INVENTORY_MOVEMENT",
                 saved.getId(),
-                "CREATE",
+                ActionType.CREATE.name(),
                 null,
                 toMovementAuditJson(saved)
         );
@@ -139,7 +140,7 @@ public class InventoryMovementService {
                 currentUserId(),
                 "INVENTORY_BALANCE",
                 balance.getId(),
-                "APPLY_MOVEMENT",
+                ActionType.APPLY_MOVEMENT.name(),
                 null,
                 toBalanceAuditJson(balance)
         );
@@ -189,9 +190,9 @@ public class InventoryMovementService {
                 request.unitCost(), referenceType, request.referenceId(), null, occurredAt, idempotencyKey,
                 OffsetDateTime.now());
         InventoryMovement saved = movementRepository.create(movement);
-        auditLogWriter.write(organizationId, currentUserId(), "INVENTORY_MOVEMENT", saved.getId(), "CREATE", null,
+        auditLogWriter.write(organizationId, currentUserId(), "INVENTORY_MOVEMENT", saved.getId(), ActionType.CREATE.name(), null,
                 toMovementAuditJson(saved));
-        auditLogWriter.write(organizationId, currentUserId(), "INVENTORY_BALANCE", balance.getId(), "CONSUME_RESERVATION",
+        auditLogWriter.write(organizationId, currentUserId(), "INVENTORY_BALANCE", balance.getId(), ActionType.CONSUME_RESERVATION.name(),
                 null, toBalanceAuditJson(balance));
         return new InventoryDto.PostMovementResponse(mapToMovementResponse(saved), mapToBalanceResponse(balance));
     }
@@ -207,7 +208,7 @@ public class InventoryMovementService {
         InventoryBalance balance = balanceRepository.changeReservedQuantity(scope, quantity, scope.allowNegativeStock())
                 .orElseThrow(() -> new InventoryExceptions.InsufficientStock(warehouseId, productId));
         auditLogWriter.write(organizationId, currentUserId(), "INVENTORY_BALANCE", balance.getId(),
-                "RESERVE", null, toBalanceAuditJson(balance));
+                ActionType.RESERVE.name(), null, toBalanceAuditJson(balance));
         return mapToBalanceResponse(balance);
     }
 
@@ -222,7 +223,7 @@ public class InventoryMovementService {
         InventoryBalance balance = balanceRepository.changeReservedQuantity(scope, quantity.negate(), scope.allowNegativeStock())
                 .orElseThrow(() -> new IllegalStateException("Unable to release inventory reservation"));
         auditLogWriter.write(organizationId, currentUserId(), "INVENTORY_BALANCE", balance.getId(),
-                "RELEASE_RESERVATION", null, toBalanceAuditJson(balance));
+                ActionType.RELEASE_RESERVATION.name(), null, toBalanceAuditJson(balance));
         return mapToBalanceResponse(balance);
     }
 
@@ -321,7 +322,7 @@ public class InventoryMovementService {
                 userId,
                 "INVENTORY_MOVEMENT",
                 saved.getId(),
-                "REVERSE",
+                ActionType.REVERSE.name(),
                 toMovementAuditJson(original),
                 toMovementAuditJson(saved)
         );
@@ -330,7 +331,7 @@ public class InventoryMovementService {
                 userId,
                 "INVENTORY_BALANCE",
                 balance.getId(),
-                "APPLY_REVERSAL",
+                ActionType.APPLY_REVERSAL.name(),
                 null,
                 toBalanceAuditJson(balance)
         );
@@ -356,7 +357,7 @@ public class InventoryMovementService {
             int page,
             int size
     ) {
-        validatePage(page, size);
+        PageRequestValidator.validate(page, size);
         Long organizationId = requiredOrganizationId();
 
         if (warehouseId != null && !movementRepository.warehouseExists(warehouseId, organizationId)) {
@@ -593,12 +594,4 @@ public class InventoryMovementService {
         );
     }
 
-    private void validatePage(int page, int size) {
-        if (page < 0) {
-            throw new IllegalArgumentException("Page must be greater than or equal to zero");
-        }
-        if (size <= 0 || size > MAX_PAGE_SIZE) {
-            throw new IllegalArgumentException("Page size must be between 1 and " + MAX_PAGE_SIZE);
-        }
-    }
 }

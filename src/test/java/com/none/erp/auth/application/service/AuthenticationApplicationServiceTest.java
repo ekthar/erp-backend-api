@@ -25,6 +25,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -95,8 +96,9 @@ class AuthenticationApplicationServiceTest {
         verify(userStoreRepository).findPrimaryStoreByUserId(user.getId());
         verify(refreshTokenService).issue(eq(user.getId()), any(), any());
         verify(smsNotificationService).enqueueSecurityNotification(
-                eq(user.getOrganizationId()), eq(user.getId()), eq(user.getUsername()),
-                eq(user.getPhoneNumber()), eq(NotificationType.LOGIN_SECURITY_ALERT), anyString());
+                eq(user.getOrganizationId()), eq(user.getId()),
+                eq(user.getPhoneNumber()), eq(NotificationType.LOGIN_SECURITY_ALERT),
+                eq(Map.of("username", user.getUsername())));
     }
 
     @Test
@@ -253,8 +255,9 @@ class AuthenticationApplicationServiceTest {
         verify(twoFactorService).verifyChallenge("ref-123", "654321");
         verify(refreshTokenService).issue(eq(user.getId()), any(), any());
         verify(smsNotificationService).enqueueSecurityNotification(
-                eq(user.getOrganizationId()), eq(user.getId()), eq(user.getUsername()),
-                eq(user.getPhoneNumber()), eq(NotificationType.LOGIN_SECURITY_ALERT), anyString());
+                eq(user.getOrganizationId()), eq(user.getId()),
+                eq(user.getPhoneNumber()), eq(NotificationType.LOGIN_SECURITY_ALERT),
+                eq(Map.of("username", user.getUsername())));
     }
 
     private void stubTokenIssuance(User user) {

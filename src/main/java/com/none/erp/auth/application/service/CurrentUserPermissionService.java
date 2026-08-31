@@ -47,4 +47,13 @@ public class CurrentUserPermissionService {
 
         return new CurrentUserAuthorizationResponse(userId, organizationId, activeStoreId, roles, permissions);
     }
+
+    /**
+     * Returns just the current user's organization-scoped permission keys, for
+     * UI page-level restriction checks that do not need the full payload.
+     */
+    @Transactional(readOnly = true)
+    public List<String> getCurrentUserPermissionKeys() {
+        return getCurrentUserAuthorization().permissions();
+    }
 }

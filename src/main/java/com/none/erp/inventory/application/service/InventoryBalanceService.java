@@ -11,11 +11,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import com.none.erp.shared.infrastructure.validator.PageRequestValidator;
 
 @Service
 public class InventoryBalanceService {
 
-    private static final int MAX_PAGE_SIZE = 100;
 
     private final InventoryBalanceRepository balanceRepository;
 
@@ -40,7 +40,7 @@ public class InventoryBalanceService {
             int page,
             int size
     ) {
-        validatePage(page, size);
+        PageRequestValidator.validate(page, size);
         Long organizationId = requiredOrganizationId();
 
         if (!balanceRepository.warehouseExists(warehouseId, organizationId)) {
@@ -90,12 +90,4 @@ public class InventoryBalanceService {
         );
     }
 
-    private void validatePage(int page, int size) {
-        if (page < 0) {
-            throw new IllegalArgumentException("Page must be greater than or equal to zero");
-        }
-        if (size <= 0 || size > MAX_PAGE_SIZE) {
-            throw new IllegalArgumentException("Page size must be between 1 and " + MAX_PAGE_SIZE);
-        }
-    }
 }

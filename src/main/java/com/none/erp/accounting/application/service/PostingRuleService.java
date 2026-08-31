@@ -17,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import com.none.erp.shared.domain.type.ActionType;
 
 /**
  * CRUD for accounting-owned posting rules. Guarded by {@code accounting:manage}.
@@ -52,7 +53,7 @@ public class PostingRuleService {
         OffsetDateTime now = OffsetDateTime.now();
         PostingRule saved = repository.createPostingRule(new PostingRule(null, org, sourceType, ruleKey,
                 request.accountId(), true, 0L, now, now, userId(), userId()));
-        audit.write(org, userId(), ENTITY, saved.getId(), "CREATE", null, json(saved));
+        audit.write(org, userId(), ENTITY, saved.getId(), ActionType.CREATE.name(), null, json(saved));
         return response(saved);
     }
 
@@ -70,7 +71,7 @@ public class PostingRuleService {
         existing.setUpdatedBy(userId());
         PostingRule saved = repository.updatePostingRule(existing, request.expectedVersion())
                 .orElseThrow(() -> new AccountingExceptions.VersionConflict("Posting rule", id));
-        audit.write(org, userId(), ENTITY, id, "UPDATE", json(existing), json(saved));
+        audit.write(org, userId(), ENTITY, id, ActionType.UPDATE.name(), json(existing), json(saved));
         return response(saved);
     }
 

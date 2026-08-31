@@ -32,6 +32,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
@@ -235,8 +236,8 @@ class TwoFactorServiceTest {
         LoginChallengeResponse response = service.issueChallenge(user);
 
         assertThat(response.deliveryChannel()).isEqualTo("SMS");
-        verify(smsNotificationService).enqueueSecurityNotification(eq(ORG_ID), eq(USER_ID), eq("john"),
-                eq(user.getPhoneNumber()), eq(NotificationType.TWO_FACTOR_OTP), anyString());
+        verify(smsNotificationService).enqueueSecurityNotification(eq(ORG_ID), eq(USER_ID),
+                eq(user.getPhoneNumber()), eq(NotificationType.TWO_FACTOR_OTP), anyMap());
     }
 
     @Test

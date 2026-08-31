@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -24,13 +25,16 @@ public class SmsNotificationService {
     private final CommunicationOutboxRepository outboxRepository;
     private final ObjectProvider<TransactionalSmsPort> smsPortProvider;
     private final SmsProperties properties;
+    private final NotificationTemplateService templates;
 
     public SmsNotificationService(CommunicationOutboxRepository outboxRepository,
                                   ObjectProvider<TransactionalSmsPort> smsPortProvider,
-                                  SmsProperties properties) {
+                                  SmsProperties properties,
+                                  NotificationTemplateService templates) {
         this.outboxRepository = outboxRepository;
         this.smsPortProvider = smsPortProvider;
         this.properties = properties;
+        this.templates = templates;
     }
 
     /**
@@ -41,12 +45,11 @@ public class SmsNotificationService {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean enqueueSecurityNotification(Long organizationId,
                                                Long userId,
-                                               String username,
                                                String phoneNumber,
                                                NotificationType notificationType,
-                                               String textBody) {
+                                               Map<String, String> model) {
         try {
-            return queueSecurityNotification(organizationId, userId, phoneNumber, notificationType, textBody);
+            return queueSecurityNotification(organizationId, userId, phoneNumber, notificationType, model);
         } catch (RuntimeException exception) {
             log.warn("Could not queue SMS security notification for user {}; authentication continues unaffected",
                     userId, exception);
@@ -58,7 +61,7 @@ public class SmsNotificationService {
                                               Long userId,
                                               String phoneNumber,
                                               NotificationType notificationType,
-                                              String textBody) {
+                                              Map<String, String> model) {
         if (!properties.isEnabled()
                 || !"IN".equalsIgnoreCase(properties.getCountry())
                 || properties.getProvider() == null
@@ -75,6 +78,7 @@ public class SmsNotificationService {
                 >= Math.max(1, properties.getMaxRequestsPerHour())) {
             return false;
         }
+        String textBody = templates.renderSms(notificationType, model);
         outboxRepository.enqueue(
                 organizationId,
                 Channel.SMS,

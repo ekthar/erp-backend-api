@@ -24,6 +24,7 @@ import java.util.Optional;
 
 import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.table;
+import com.none.erp.shared.domain.type.ActionType;
 
 @Service
 public class TaxDocumentService {
@@ -107,7 +108,7 @@ public class TaxDocumentService {
 
         documentRepository.createLines(document.id(), calculation.lines());
         documentRepository.writeEvent(document.id(), "CREATED", null, null, "Tax document generated");
-        audit.write(org, user(), "TAX_DOCUMENT", document.id(), "CREATE", null, invoiceNumber);
+        audit.write(org, user(), "TAX_DOCUMENT", document.id(), ActionType.CREATE.name(), null, invoiceNumber);
 
         return mapDocument(document);
     }

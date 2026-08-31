@@ -27,11 +27,12 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import com.none.erp.shared.infrastructure.validator.PageRequestValidator;
+import com.none.erp.shared.domain.type.ActionType;
 
 @Service
 public class PricingService {
 
-    private static final int MAX_PAGE_SIZE = 100;
     private static final BigDecimal ONE_HUNDRED = new BigDecimal("100");
 
     private final PricingRepository repository;
@@ -103,7 +104,7 @@ public class PricingService {
                 currentUserId(),
                 "PRICE_LIST",
                 saved.id(),
-                "CREATE",
+                ActionType.CREATE.name(),
                 null,
                 saved.toString());
         return toResponse(saved);
@@ -116,7 +117,7 @@ public class PricingService {
 
     @Transactional(readOnly = true)
     public PageResponse<PricingDto.PriceListResponse> listPriceLists(int page, int size) {
-        validatePage(page, size);
+        PageRequestValidator.validate(page, size);
         Long organizationId = effectiveOrganizationId();
         return PageResponse.of(
                 repository.findPriceLists(organizationId, size, page * size).stream()
@@ -157,7 +158,7 @@ public class PricingService {
                 currentUserId(),
                 "PRICE_LIST",
                 id,
-                "UPDATE",
+                ActionType.UPDATE.name(),
                 existing.toString(),
                 saved.toString());
         return toResponse(saved);
@@ -207,7 +208,7 @@ public class PricingService {
                 currentUserId(),
                 "PRICE_LIST_ITEM",
                 saved.id(),
-                "CREATE",
+                ActionType.CREATE.name(),
                 null,
                 saved.toString());
         return toItemResponse(saved);
@@ -607,13 +608,6 @@ public class PricingService {
         if (maximum != null && maximum.compareTo(minimum) < 0) {
             throw new PricingExceptions.Conflict(
                     "maxQty must be greater than or equal to minQty");
-        }
-    }
-
-    private void validatePage(int page, int size) {
-        if (page < 0 || size <= 0 || size > MAX_PAGE_SIZE) {
-            throw new IllegalArgumentException(
-                    "Page must be >= 0 and size must be between 1 and " + MAX_PAGE_SIZE);
         }
     }
 

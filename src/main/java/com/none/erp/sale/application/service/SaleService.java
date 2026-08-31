@@ -38,10 +38,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import com.none.erp.shared.infrastructure.validator.PageRequestValidator;
+import com.none.erp.shared.domain.type.ActionType;
+import com.none.erp.shared.infrastructure.util.FinancialYearUtil;
 
 @Service
 public class SaleService {
-    private static final int MAX_PAGE_SIZE = 100;
 
     private final SaleRepository saleRepository;
     private final SaleTaxRepository saleTaxRepository;
@@ -133,7 +135,7 @@ public class SaleService {
         List<SaleTax> taxes = calculation.taxes();
         Totals totals = toTotals(calculation.totals());
         reconcileClientTotals(request, totals, taxes);
-        LocalDate financialYearStart = financialYearStart(saleBusinessDate);
+        LocalDate financialYearStart = FinancialYearUtil.financialYearStart(saleBusinessDate);
         long sequence = saleNumberRepository.nextNumber(organizationId, request.storeId(), financialYearStart);
         String saleNo = "SL-" + sequence;
         Sale draft = new Sale(
@@ -169,7 +171,7 @@ public class SaleService {
             pricingSnapshotWriter.capture(saved);
         }
         reserveDraftStock(session, lines);
-        auditLogWriter.write(organizationId, currentUserId(), "SALE", saved.getId(), "CREATE", null, toAuditJson(saved));
+        auditLogWriter.write(organizationId, currentUserId(), "SALE", saved.getId(), ActionType.CREATE.name(), null, toAuditJson(saved));
         return mapToResponse(saved);
     }
 
@@ -262,7 +264,7 @@ public class SaleService {
         outboxRepository.append(organizationId, "SALE", completed.getId(), "SALE_COMPLETED", 1,
                 toSaleEventJson(completed), completed.getSoldAt());
         domainEventPublisher.publish(toSaleCompletedEvent(completed));
-        auditLogWriter.write(organizationId, userId, "SALE", id, "COMPLETE", toAuditJson(sale), toAuditJson(completed));
+        auditLogWriter.write(organizationId, userId, "SALE", id, ActionType.COMPLETE.name(), toAuditJson(sale), toAuditJson(completed));
         return new SaleDto.CompletionResponse(mapToResponse(completed), settlement.tenderedAmount(), settlement.changeAmount());
     }
 
@@ -284,7 +286,7 @@ public class SaleService {
         Sale voided = saleRepository.updateStatus(
                         sale.getId(), organizationId, SaleStatus.VOIDED.code(), request.expectedVersion(), OffsetDateTime.now())
                 .orElseThrow(() -> new SaleExceptions.VersionConflict(id));
-        auditLogWriter.write(organizationId, userId, "SALE", id, "VOID", toAuditJson(sale), toAuditJson(voided));
+        auditLogWriter.write(organizationId, userId, "SALE", id, ActionType.VOID.name(), toAuditJson(sale), toAuditJson(voided));
         return mapToResponse(voided);
     }
 
@@ -297,7 +299,7 @@ public class SaleService {
     public PageResponse<SaleDto.SaleResponse> list(String status, Long storeId, Long registerId,
                                                     Long employeeId, LocalDate businessDate,
                                                     String search, int page, int size) {
-        validatePage(page, size);
+        PageRequestValidator.validate(page, size);
         Long organizationId = effectiveOrganizationId();
         List<SaleDto.SaleResponse> content = saleRepository
                 .findAll(organizationId, normalizeOptional(status), storeId, registerId, employeeId,
@@ -451,11 +453,6 @@ public class SaleService {
 
 
 
-    private LocalDate financialYearStart(LocalDate businessDate) {
-        return businessDate.getMonthValue() >= 4
-                ? LocalDate.of(businessDate.getYear(), 4, 1)
-                : LocalDate.of(businessDate.getYear() - 1, 4, 1);
-    }
 
     private void validateDraftPrices(SaleDto.CreateSaleRequest request, Long organizationId) {
         for (SaleDto.CreateSaleLineRequest line : request.lines()) {
@@ -652,12 +649,6 @@ public class SaleService {
                 sale.getEmployeeId(), sale.getBusinessDate(), sale.getSoldAt(), sale.getSubtotal(), sale.getDiscountAmount(),
                 sale.getTaxAmount(), sale.getRoundingAmount(), sale.getGrandTotal(), sale.getCurrency(), sale.getOriginalSaleId(),
                 sale.getIdempotencyKey(), sale.getVersion(), sale.getCreatedAt(), sale.getUpdatedAt(), lines);
-    }
-
-    private void validatePage(int page, int size) {
-        if (page < 0 || size <= 0 || size > MAX_PAGE_SIZE) {
-            throw new IllegalArgumentException("Page must be >= 0 and size must be between 1 and " + MAX_PAGE_SIZE);
-        }
     }
 
     private record Totals(BigDecimal subtotal, BigDecimal discount, BigDecimal tax, BigDecimal grandTotal) {}

@@ -17,6 +17,8 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import com.none.erp.shared.infrastructure.validator.PageRequestValidator;
+import com.none.erp.shared.domain.type.ActionType;
 
 @Service
 public class LoyaltyService {
@@ -37,7 +39,7 @@ public class LoyaltyService {
                 : request.accountNo().trim().toUpperCase(Locale.ROOT);
         OffsetDateTime now = OffsetDateTime.now();
         LoyaltyAccount saved = repository.createAccount(new LoyaltyAccount(null, customerId, accountNo, BigDecimal.ZERO.setScale(4, RoundingMode.HALF_UP), BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP), "ACTIVE", 0L, now, now));
-        auditLogWriter.write(organizationId, currentUserId(), "LOYALTY_ACCOUNT", saved.id(), "CREATE", null, saved.toString());
+        auditLogWriter.write(organizationId, currentUserId(), "LOYALTY_ACCOUNT", saved.id(), ActionType.CREATE.name(), null, saved.toString());
         return accountResponse(saved);
     }
 
@@ -55,13 +57,13 @@ public class LoyaltyService {
         LoyaltyAccount saved = repository.updateBalance(organizationId, existing.id(), points, amount, existing.version()).orElseThrow(() -> new LoyaltyExceptions.Conflict("Insufficient loyalty balance or concurrent update"));
         OffsetDateTime now = OffsetDateTime.now();
         LoyaltyTransaction transaction = repository.createTransaction(new LoyaltyTransaction(null, existing.id(), request.saleId(), request.transactionType().trim().toUpperCase(Locale.ROOT), points, amount, nullable(request.referenceNo()), now));
-        auditLogWriter.write(organizationId, currentUserId(), "LOYALTY_ACCOUNT", saved.id(), "ADJUST", existing.toString(), saved.toString());
+        auditLogWriter.write(organizationId, currentUserId(), "LOYALTY_ACCOUNT", saved.id(), ActionType.ADJUST.name(), existing.toString(), saved.toString());
         return accountResponse(saved);
     }
 
     @Transactional(readOnly = true)
     public LoyaltyDto.HistoryResponse history(Long customerId, int page, int size) {
-        if (page < 0 || size <= 0 || size > 100) throw new IllegalArgumentException("Page must be >= 0 and size must be between 1 and 100");
+        PageRequestValidator.validate(page, size);
         LoyaltyAccount account = loadAccount(customerId);
         List<LoyaltyDto.TransactionResponse> transactions = repository.findTransactions(effectiveOrganizationId(), customerId, size, page * size).stream().map(this::transactionResponse).toList();
         return new LoyaltyDto.HistoryResponse(accountResponse(account), transactions);

@@ -10,6 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.List;
+import com.none.erp.shared.infrastructure.validator.PageRequestValidator;
 
 /**
  * Read-side of the AR/AP sub-ledgers: per-party balances, paged listings, and aging.
@@ -23,7 +24,6 @@ import java.util.List;
 @Service
 public class ReceivablesPayablesService {
 
-    private static final int MAX_PAGE_SIZE = 100;
 
     private final AccountingRepository repository;
 
@@ -33,7 +33,7 @@ public class ReceivablesPayablesService {
 
     @Transactional(readOnly = true)
     public PageResponse<AccountingDto.SubLedgerEntryResponse> listReceivables(int page, int size) {
-        validatePage(page, size);
+        PageRequestValidator.validate(page, size);
         Long org = effectiveOrganizationId();
         long total = repository.countReceivables(org);
         List<AccountingDto.SubLedgerEntryResponse> content = repository
@@ -43,7 +43,7 @@ public class ReceivablesPayablesService {
 
     @Transactional(readOnly = true)
     public PageResponse<AccountingDto.SubLedgerEntryResponse> listPayables(int page, int size) {
-        validatePage(page, size);
+        PageRequestValidator.validate(page, size);
         Long org = effectiveOrganizationId();
         long total = repository.countPayables(org);
         List<AccountingDto.SubLedgerEntryResponse> content = repository
@@ -84,12 +84,4 @@ public class ReceivablesPayablesService {
         return CurrentUserContext.getEffectiveOrganizationId();
     }
 
-    private void validatePage(int page, int size) {
-        if (page < 0) {
-            throw new IllegalArgumentException("Page must be greater than or equal to zero");
-        }
-        if (size <= 0 || size > MAX_PAGE_SIZE) {
-            throw new IllegalArgumentException("Page size must be between 1 and " + MAX_PAGE_SIZE);
-        }
-    }
 }

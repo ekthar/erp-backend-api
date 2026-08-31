@@ -2,7 +2,6 @@ package com.none.erp.sale.presentation.rest;
 
 import com.none.erp.sale.application.dto.SaleDto;
 import com.none.erp.sale.application.service.SaleService;
-import com.none.erp.sale.application.service.SaleReturnService;
 import com.none.erp.shared.application.dto.PageResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -26,12 +25,11 @@ import java.time.LocalDate;
 @RequestMapping("/api/v1/sales")
 @Tag(name = "Sales", description = "POS sales and sales history")
 public class SaleController {
-    private final SaleService saleService;
-    private final SaleReturnService saleReturnService;
 
-    public SaleController(SaleService saleService, SaleReturnService saleReturnService) {
+    private final SaleService saleService;
+
+    public SaleController(SaleService saleService) {
         this.saleService = saleService;
-        this.saleReturnService = saleReturnService;
     }
 
     @PostMapping
@@ -47,14 +45,6 @@ public class SaleController {
     public SaleDto.CompletionResponse complete(@PathVariable Long id,
                                          @Valid @RequestBody SaleDto.CompletionRequest request) {
         return saleService.complete(id, request);
-    }
-
-    @PostMapping("/{id}/returns")
-    @Operation(summary = "Create an immediate full or partial return for a completed POS sale")
-    @PreAuthorize("hasAuthority('sales:return')")
-    public SaleDto.ReturnResponse createReturn(@PathVariable Long id,
-                                                @Valid @RequestBody SaleDto.CreateReturnRequest request) {
-        return saleReturnService.create(id, request);
     }
 
     @PostMapping("/{id}/void")

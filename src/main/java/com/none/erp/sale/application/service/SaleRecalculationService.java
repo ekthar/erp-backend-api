@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import com.none.erp.shared.domain.type.ActionType;
 
 /**
  * Thin, single-responsibility service that recalculates a DRAFT sale authoritatively
@@ -85,7 +86,7 @@ public class SaleRecalculationService {
 
         saleTaxRepository.replaceAll(updated.getId(), organizationId, result.taxes());
         auditLogWriter.write(organizationId, currentUserId(), "SALE", updated.getId(),
-                "RECALCULATE", toAuditJson(sale), toAuditJson(updated));
+                ActionType.RECALCULATE.name(), toAuditJson(sale), toAuditJson(updated));
         return result;
     }
 

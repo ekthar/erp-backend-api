@@ -1,8 +1,10 @@
--- Optional ERP backend modules. User-facing POS UI remains intentionally excluded.
--- V1 already creates 7 optional tables store-scoped (service_jobs, service_job_lines,
+-- Service-job and restaurant backend modules (former "optional ERP"). User-facing POS UI
+-- remains intentionally excluded. The tables are owned by the servicejob and restaurant
+-- modules; attendance/salary tables are owned by the employee module.
+-- V1 already creates 7 of these tables store-scoped (service_jobs, service_job_lines,
 -- restaurant_tables, restaurant_orders, kitchen_orders, employees_attendance, salary_runs).
 -- This migration patches those tables to add org-scoped columns and constraints required by
--- OptionalErpService, and creates the 2 tables that did not exist in V1:
+-- ServiceJobService / RestaurantService, and creates the 2 tables that did not exist in V1:
 -- restaurant_order_lines and employee_attendance (singular, daily attendance) which is
 -- deliberately distinct from V1's employees_attendance (plural, punch logs).
 

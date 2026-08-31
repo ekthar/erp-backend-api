@@ -20,6 +20,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -92,8 +93,8 @@ class PasswordResetServiceTest {
         assertThat(rawToken.getValue()).isNotBlank();
         assertThat(hash.getValue()).hasSize(64).isNotEqualTo(rawToken.getValue());
         verify(tokenRepository).invalidateActiveForUser(eq(7L), any());
-        verify(smsNotificationService).enqueueSecurityNotification(eq(42L), eq(7L), eq("user"), eq("+15555555555"),
-                eq(com.none.erp.communication.domain.model.CommunicationModels.NotificationType.PASSWORD_RESET_REQUESTED), anyString());
+        verify(smsNotificationService).enqueueSecurityNotification(eq(42L), eq(7L), eq("+15555555555"),
+                eq(com.none.erp.communication.domain.model.CommunicationModels.NotificationType.PASSWORD_RESET_REQUESTED), eq(Map.of()));
     }
 
     @Test

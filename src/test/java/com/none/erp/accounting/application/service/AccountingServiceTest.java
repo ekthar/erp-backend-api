@@ -26,6 +26,9 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import com.none.erp.accounting.domain.validation.AccountGroupParentValidator;
+import com.none.erp.shared.domain.security.DataScopeType;
+import com.none.erp.shared.infrastructure.security.SecurityUtils;
 
 @ExtendWith(MockitoExtension.class)
 class AccountingServiceTest {
@@ -33,11 +36,13 @@ class AccountingServiceTest {
     @Mock AccountingRepository repository;
     @Mock JournalPostingEngine postingEngine;
     @Mock AuditLogWriter audit;
+    @Mock SecurityUtils securityUtils;
     AccountingService service;
 
     @org.junit.jupiter.api.BeforeEach
     void setUp() {
-        service = new AccountingService(repository, postingEngine, audit, new ObjectMapper());
+        service = new AccountingService(repository, postingEngine, audit, new ObjectMapper(),
+                new AccountGroupParentValidator(repository), securityUtils);
     }
 
     @AfterEach

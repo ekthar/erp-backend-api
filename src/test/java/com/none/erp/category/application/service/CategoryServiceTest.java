@@ -5,12 +5,13 @@ import com.none.erp.category.application.dto.CategoryDto;
 import com.none.erp.category.domain.exception.CategoryExceptions;
 import com.none.erp.category.domain.model.Category;
 import com.none.erp.category.domain.repository.CategoryRepository;
+import com.none.erp.category.domain.validation.CategoryParentValidator;
 import com.none.erp.shared.infrastructure.audit.AuditLogWriter;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -24,7 +25,8 @@ import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class CategoryServiceTest {
-    @Mock CategoryRepository repository; @Mock AuditLogWriter audit; @Spy ObjectMapper objectMapper=new ObjectMapper(); @InjectMocks CategoryService service;
+    @Mock CategoryRepository repository; @Mock AuditLogWriter audit; @Spy ObjectMapper objectMapper=new ObjectMapper(); CategoryService service;
+    @BeforeEach void setUp(){ service = new CategoryService(repository, audit, objectMapper, new CategoryParentValidator(repository)); }
     @AfterEach void clear(){CurrentUserContext.clear();}
     @Test void createScopesToAuthenticatedOrganizationAndAudits(){CurrentUserContext.set(7L,42L);when(repository.create(any())).thenAnswer(i->{Category c=i.getArgument(0);return category(100L,c.getOrganizationId(),c.getVersion());});var response=service.create(new CategoryDto.CreateCategoryRequest(" food "," Food ",null));assertThat(response.organizationId()).isEqualTo(42L);assertThat(response.code()).isEqualTo("FOOD");verify(repository).existsByCodeAndOrganizationId("FOOD",42L);verify(audit).write(eq(42L),eq(7L),eq("PRODUCT_CATEGORY"),eq(100L),eq("CREATE"),isNull(),anyString());}
     @Test void createRejectsParentFromAnotherOrganization(){CurrentUserContext.set(7L,42L);when(repository.existsByIdAndOrganizationId(9L,42L)).thenReturn(false);assertThatThrownBy(()->service.create(new CategoryDto.CreateCategoryRequest("F","Food",9L))).isInstanceOf(CategoryExceptions.InvalidParent.class);verify(repository,never()).create(any());}

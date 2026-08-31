@@ -18,11 +18,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import com.none.erp.shared.infrastructure.validator.PageRequestValidator;
+import com.none.erp.shared.domain.type.ActionType;
 
 @Service
 public class WarehouseService {
 
-    private static final int MAX_PAGE_SIZE = 100;
     private static final String DEFAULT_WAREHOUSE_TYPE = "STANDARD";
 
     private final WarehouseRepository warehouseRepository;
@@ -75,7 +76,7 @@ public class WarehouseService {
                 currentUserId(),
                 "WAREHOUSE",
                 saved.getId(),
-                "CREATE",
+                ActionType.CREATE.name(),
                 null,
                 toAuditJson(saved)
         );
@@ -93,7 +94,7 @@ public class WarehouseService {
 
     @Transactional(readOnly = true)
     public PageResponse<WarehouseDto.WarehouseResponse> list(Long storeId, int page, int size) {
-        validatePage(page, size);
+        PageRequestValidator.validate(page, size);
         Long organizationId = effectiveOrganizationId();
 
         if (storeId != null && !warehouseRepository.storeExists(storeId, organizationId)) {
@@ -151,7 +152,7 @@ public class WarehouseService {
                 currentUserId(),
                 "WAREHOUSE",
                 saved.getId(),
-                "UPDATE",
+                ActionType.UPDATE.name(),
                 toAuditJson(existing),
                 toAuditJson(saved)
         );
@@ -193,7 +194,7 @@ public class WarehouseService {
                 currentUserId(),
                 "WAREHOUSE",
                 saved.getId(),
-                active ? "ACTIVATE" : "DEACTIVATE",
+                active ? ActionType.ACTIVATE.name() : ActionType.DEACTIVATE.name(),
                 toAuditJson(existing),
                 toAuditJson(saved)
         );
@@ -262,12 +263,4 @@ public class WarehouseService {
         );
     }
 
-    private void validatePage(int page, int size) {
-        if (page < 0) {
-            throw new IllegalArgumentException("Page must be greater than or equal to zero");
-        }
-        if (size <= 0 || size > MAX_PAGE_SIZE) {
-            throw new IllegalArgumentException("Page size must be between 1 and " + MAX_PAGE_SIZE);
-        }
-    }
 }

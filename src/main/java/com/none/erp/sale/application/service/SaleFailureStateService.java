@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.util.Map;
+import com.none.erp.shared.domain.type.ActionType;
 
 @Service
 public class SaleFailureStateService {
@@ -32,7 +33,7 @@ public class SaleFailureStateService {
         Sale failed = saleRepository.updateStatus(sale.getId(), organizationId, SaleStatus.PAYMENT_FAILED.code(),
                         expectedVersion, OffsetDateTime.now())
                 .orElseThrow(() -> new SaleExceptions.VersionConflict(sale.getId()));
-        auditLogWriter.write(organizationId, userId, "SALE", sale.getId(), "PAYMENT_FAILED",
+        auditLogWriter.write(organizationId, userId, "SALE", sale.getId(), ActionType.PAYMENT_FAILED.name(),
                 null, toJson(Map.of("message", message == null ? "Payment failed" : message)));
         return failed;
     }

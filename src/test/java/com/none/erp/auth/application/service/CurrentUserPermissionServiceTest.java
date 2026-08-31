@@ -67,6 +67,18 @@ class CurrentUserPermissionServiceTest {
     }
 
     @Test
+    void returnsOnlyPermissionKeysForTheUiEndpoint() {
+        CurrentUserContext.set(7L, 42L, List.of("MANAGER"), 99L);
+        when(userRepository.findRoleCodesByUserId(7L)).thenReturn(List.of("MANAGER"));
+        when(permissionRepository.findPermissionCodesByOrgIdAndUserId(42L, 7L))
+                .thenReturn(List.of("sale:create", "auth:me"));
+
+        List<String> keys = service.getCurrentUserPermissionKeys();
+
+        assertThat(keys).containsExactly("sale:create", "auth:me");
+    }
+
+    @Test
     void throwsWhenNoUserInContext() {
         // No CurrentUserContext.set(...) call.
         assertThatThrownBy(() -> service.getCurrentUserAuthorization())

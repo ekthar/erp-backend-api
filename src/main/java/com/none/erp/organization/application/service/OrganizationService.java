@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import com.none.erp.shared.domain.type.CurrencyCode;
 
 @Service
 public class OrganizationService {
@@ -37,7 +38,7 @@ public class OrganizationService {
                 upperCode,
                 request.name(),
                 request.legalName(),
-                request.baseCurrency() != null ? request.baseCurrency() : "INR",
+                request.baseCurrency() != null ? request.baseCurrency() : CurrencyCode.INR.code(),
                 request.timezone() != null ? request.timezone() : "Asia/Kolkata",
                 true,
                 now,

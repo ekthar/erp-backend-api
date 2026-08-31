@@ -25,6 +25,12 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import com.none.erp.shared.infrastructure.validator.PageRequestValidator;
+import com.none.erp.shared.domain.type.ActionType;
+import com.none.erp.shared.domain.type.CurrencyCode;
+import com.none.erp.accounting.domain.validation.AccountGroupParentValidator;
+import com.none.erp.shared.domain.security.DataScopeType;
+import com.none.erp.shared.infrastructure.security.SecurityUtils;
 
 /**
  * Chart-of-accounts CRUD, manual journal posting, and the trial balance.
@@ -37,7 +43,6 @@ import java.util.Set;
 @Service
 public class AccountingService {
 
-    private static final int MAX_PAGE_SIZE = 100;
     private static final String GROUP_ENTITY = "ACCOUNT_GROUP";
     private static final String ACCOUNT_ENTITY = "ACCOUNT";
 
@@ -45,13 +50,19 @@ public class AccountingService {
     private final JournalPostingEngine postingEngine;
     private final AuditLogWriter audit;
     private final ObjectMapper objectMapper;
+    private final AccountGroupParentValidator accountGroupParentValidator;
+    private final SecurityUtils securityUtils;
 
     public AccountingService(AccountingRepository repository, JournalPostingEngine postingEngine,
-                             AuditLogWriter audit, ObjectMapper objectMapper) {
+                             AuditLogWriter audit, ObjectMapper objectMapper,
+                             AccountGroupParentValidator accountGroupParentValidator,
+                             SecurityUtils securityUtils) {
         this.repository = repository;
         this.postingEngine = postingEngine;
         this.audit = audit;
         this.objectMapper = objectMapper;
+        this.accountGroupParentValidator = accountGroupParentValidator;
+        this.securityUtils = securityUtils;
     }
 
     // --- Account groups -------------------------------------------------------
@@ -63,11 +74,11 @@ public class AccountingService {
         if (repository.existsGroupCode(code, org)) {
             throw new AccountingExceptions.AlreadyExists(code);
         }
-        validateParent(request.parentId(), org, null);
+        accountGroupParentValidator.validate(request.parentId(), org, null);
         OffsetDateTime now = OffsetDateTime.now();
         AccountGroup saved = repository.createGroup(new AccountGroup(null, org, request.parentId(), code,
                 request.name().trim(), normalized(request.groupType()), false, true, 0L, now, now, userId(), userId()));
-        audit.write(org, userId(), GROUP_ENTITY, saved.getId(), "CREATE", null, jsonGroup(saved));
+        audit.write(org, userId(), GROUP_ENTITY, saved.getId(), ActionType.CREATE.name(), null, jsonGroup(saved));
         return group(saved);
     }
 
@@ -76,7 +87,7 @@ public class AccountingService {
         Long org = organizationId();
         AccountGroup existing = repository.findGroup(id, org)
                 .orElseThrow(() -> new AccountingExceptions.NotFound("Account group", id));
-        validateParent(request.parentId(), org, id);
+        accountGroupParentValidator.validate(request.parentId(), org, id);
         String before = jsonGroup(existing);
         existing.setName(request.name().trim());
         existing.setParentId(request.parentId());
@@ -88,7 +99,7 @@ public class AccountingService {
         existing.setUpdatedBy(userId());
         AccountGroup saved = repository.updateGroup(existing, request.expectedVersion())
                 .orElseThrow(() -> new AccountingExceptions.VersionConflict("Account group", id));
-        audit.write(org, userId(), GROUP_ENTITY, id, "UPDATE", before, jsonGroup(saved));
+        audit.write(org, userId(), GROUP_ENTITY, id, ActionType.UPDATE.name(), before, jsonGroup(saved));
         return group(saved);
     }
 
@@ -100,11 +111,12 @@ public class AccountingService {
 
     @Transactional(readOnly = true)
     public PageResponse<AccountingDto.AccountGroupResponse> listGroups(int page, int size) {
-        validatePage(page, size);
+        PageRequestValidator.validate(page, size);
         Long org = effectiveOrganizationId();
-        long total = repository.countGroups(org);
+        DataScopeType scope = securityUtils.resolveDataScopeForPermission("accounting:read");
+        long total = repository.countGroups(org, scope);
         List<AccountingDto.AccountGroupResponse> content = repository
-                .listGroups(org, size, page * size).stream().map(this::group).toList();
+                .listGroups(org, size, page * size, scope).stream().map(this::group).toList();
         return PageResponse.of(content, page, size, total);
     }
 
@@ -121,11 +133,11 @@ public class AccountingService {
             throw new AccountingExceptions.AlreadyExists(code);
         }
         OffsetDateTime now = OffsetDateTime.now();
-        String currency = request.currency() == null ? "INR" : request.currency().toUpperCase(Locale.ROOT);
+        String currency = request.currency() == null ? CurrencyCode.INR.code() : request.currency().toUpperCase(Locale.ROOT);
         Account saved = repository.createAccount(new Account(null, org, request.accountGroupId(), code,
                 request.name().trim(), normalized(request.accountType()), currency, request.controlAccount(),
                 true, 0L, now, now, userId(), userId()));
-        audit.write(org, userId(), ACCOUNT_ENTITY, saved.getId(), "CREATE", null, jsonAccount(saved));
+        audit.write(org, userId(), ACCOUNT_ENTITY, saved.getId(), ActionType.CREATE.name(), null, jsonAccount(saved));
         return account(saved);
     }
 
@@ -146,7 +158,7 @@ public class AccountingService {
         existing.setUpdatedBy(userId());
         Account saved = repository.updateAccount(existing, request.expectedVersion())
                 .orElseThrow(() -> new AccountingExceptions.VersionConflict("Account", id));
-        audit.write(org, userId(), ACCOUNT_ENTITY, id, "UPDATE", before, jsonAccount(saved));
+        audit.write(org, userId(), ACCOUNT_ENTITY, id, ActionType.UPDATE.name(), before, jsonAccount(saved));
         return account(saved);
     }
 
@@ -158,7 +170,7 @@ public class AccountingService {
 
     @Transactional(readOnly = true)
     public PageResponse<AccountingDto.AccountResponse> listAccounts(int page, int size) {
-        validatePage(page, size);
+        PageRequestValidator.validate(page, size);
         Long org = effectiveOrganizationId();
         long total = repository.countAccounts(org);
         List<AccountingDto.AccountResponse> content = repository
@@ -188,7 +200,7 @@ public class AccountingService {
 
     @Transactional(readOnly = true)
     public PageResponse<AccountingDto.JournalEntryResponse> listJournalEntries(int page, int size) {
-        validatePage(page, size);
+        PageRequestValidator.validate(page, size);
         Long org = effectiveOrganizationId();
         long total = repository.countJournalEntries(org);
         List<AccountingDto.JournalEntryResponse> content = repository
@@ -215,33 +227,6 @@ public class AccountingService {
 
     // --- Helpers --------------------------------------------------------------
 
-    private void validateParent(Long parentId, Long org, Long groupId) {
-        if (parentId == null) {
-            return;
-        }
-        if (groupId != null && groupId.equals(parentId)) {
-            throw new AccountingExceptions.SelfParent();
-        }
-        if (!repository.existsGroupId(parentId, org)) {
-            throw new AccountingExceptions.InvalidParent(parentId);
-        }
-        if (groupId == null) {
-            return;
-        }
-        Long cursor = parentId;
-        Set<Long> visited = new HashSet<>();
-        while (cursor != null) {
-            if (cursor.equals(groupId)) {
-                throw new AccountingExceptions.Cycle();
-            }
-            if (!visited.add(cursor)) {
-                return;
-            }
-            AccountGroup parent = repository.findGroup(cursor, org).orElse(null);
-            cursor = parent == null ? null : parent.getParentId();
-        }
-    }
-
     private Long organizationId() {
         return CurrentUserContext.getCurrentOrganizationId().orElseThrow(MissingOrganizationContextException::new);
     }
@@ -262,14 +247,6 @@ public class AccountingService {
         return (value == null ? BigDecimal.ZERO : value).setScale(2, RoundingMode.HALF_UP);
     }
 
-    private void validatePage(int page, int size) {
-        if (page < 0) {
-            throw new IllegalArgumentException("Page must be greater than or equal to zero");
-        }
-        if (size <= 0 || size > MAX_PAGE_SIZE) {
-            throw new IllegalArgumentException("Page size must be between 1 and " + MAX_PAGE_SIZE);
-        }
-    }
 
     private AccountingDto.AccountGroupResponse group(AccountGroup g) {
         return new AccountingDto.AccountGroupResponse(g.getId(), g.getOrganizationId(), g.getParentId(),

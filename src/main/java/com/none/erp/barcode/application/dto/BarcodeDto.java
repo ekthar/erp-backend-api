@@ -1,13 +1,30 @@
 package com.none.erp.barcode.application.dto;
 
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 
 import java.time.OffsetDateTime;
+import java.util.List;
 
 public final class BarcodeDto {
 
     private BarcodeDto() {
+    }
+
+    public record LabelItem(
+            @NotBlank(message = "Barcode is required") String barcode,
+            @Min(value = 1, message = "Copies must be at least 1")
+            @Max(value = 100, message = "Copies must not exceed 100") Integer copies
+    ) {
+    }
+
+    public record LabelPrintRequest(
+            @NotEmpty(message = "At least one label item is required") List<LabelItem> items
+    ) {
     }
 
     public record ManualBarcodeRequest(

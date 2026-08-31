@@ -21,11 +21,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import com.none.erp.shared.infrastructure.validator.PageRequestValidator;
+import com.none.erp.shared.domain.type.ActionType;
 
 @Service
 public class ProductUnitService {
 
-    private static final int MAX_PAGE_SIZE = 100;
     private static final String ENTITY_TYPE = "PRODUCT_UNIT";
     private static final BigDecimal BASE_CONVERSION_FACTOR = new BigDecimal("1.000000");
 
@@ -97,7 +98,7 @@ public class ProductUnitService {
                 currentUserId(),
                 ENTITY_TYPE,
                 saved.getId(),
-                "CREATE",
+                ActionType.CREATE.name(),
                 null,
                 toAuditJson(saved)
         );
@@ -114,7 +115,7 @@ public class ProductUnitService {
 
     @Transactional(readOnly = true)
     public PageResponse<ProductUnitDto.ProductUnitResponse> list(Long productId, int page, int size) {
-        validatePage(page, size);
+        PageRequestValidator.validate(page, size);
         Long organizationId = effectiveOrganizationId();
 
         if (!productContract.existsInOrganization(organizationId, productId)) {
@@ -174,7 +175,7 @@ public class ProductUnitService {
                 currentUserId(),
                 ENTITY_TYPE,
                 saved.getId(),
-                "UPDATE",
+                ActionType.UPDATE.name(),
                 toAuditJson(existing),
                 toAuditJson(saved)
         );
@@ -249,12 +250,4 @@ public class ProductUnitService {
         );
     }
 
-    private void validatePage(int page, int size) {
-        if (page < 0) {
-            throw new IllegalArgumentException("Page must be greater than or equal to zero");
-        }
-        if (size <= 0 || size > MAX_PAGE_SIZE) {
-            throw new IllegalArgumentException("Page size must be between 1 and " + MAX_PAGE_SIZE);
-        }
-    }
 }

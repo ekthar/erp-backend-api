@@ -18,6 +18,7 @@ import java.math.RoundingMode;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Locale;
+import com.none.erp.shared.domain.type.ActionType;
 
 @Service
 public class PromotionService {
@@ -75,7 +76,7 @@ public class PromotionService {
                 currentUserId(),
                 "PROMOTION",
                 saved.id(),
-                "CREATE",
+                ActionType.CREATE.name(),
                 null,
                 saved.toString());
         return toResponse(saved);
@@ -139,7 +140,7 @@ public class PromotionService {
                 currentUserId(),
                 "PROMOTION",
                 id,
-                "UPDATE",
+                ActionType.UPDATE.name(),
                 existing.toString(),
                 saved.toString());
         return toResponse(saved);

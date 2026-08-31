@@ -29,11 +29,12 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import com.none.erp.shared.infrastructure.validator.PageRequestValidator;
+import com.none.erp.shared.domain.type.ActionType;
 
 @Service
 public class StockTransferService {
 
-    private static final int MAX_PAGE_SIZE = 100;
 
     private final StockTransferRepository transferRepository;
     private final InventoryMovementRepository movementRepository;
@@ -100,7 +101,7 @@ public class StockTransferService {
                 userId,
                 "STOCK_TRANSFER",
                 complete.getId(),
-                "CREATE",
+                ActionType.CREATE.name(),
                 null,
                 toAuditJson(complete)
         );
@@ -117,7 +118,7 @@ public class StockTransferService {
 
     @Transactional(readOnly = true)
     public PageResponse<StockTransferDto.Response> list(int page, int size) {
-        validatePage(page, size);
+        PageRequestValidator.validate(page, size);
         Long organizationId = effectiveOrganizationId();
         long totalElements = transferRepository.count(organizationId);
         List<StockTransferDto.Response> content = transferRepository
@@ -151,7 +152,7 @@ public class StockTransferService {
                 userId,
                 "STOCK_TRANSFER",
                 saved.getId(),
-                "UPDATE",
+                ActionType.UPDATE.name(),
                 toAuditJson(existing),
                 toAuditJson(saved)
         );
@@ -198,7 +199,7 @@ public class StockTransferService {
                 userId,
                 "STOCK_TRANSFER",
                 shipped.getId(),
-                "SHIP",
+                ActionType.SHIP.name(),
                 toAuditJson(existing),
                 toAuditJson(shipped)
         );
@@ -245,7 +246,7 @@ public class StockTransferService {
                 userId,
                 "STOCK_TRANSFER",
                 received.getId(),
-                "RECEIVE",
+                ActionType.RECEIVE.name(),
                 toAuditJson(existing),
                 toAuditJson(received)
         );
@@ -420,12 +421,4 @@ public class StockTransferService {
         );
     }
 
-    private void validatePage(int page, int size) {
-        if (page < 0) {
-            throw new IllegalArgumentException("Page must be greater than or equal to zero");
-        }
-        if (size <= 0 || size > MAX_PAGE_SIZE) {
-            throw new IllegalArgumentException("Page size must be between 1 and " + MAX_PAGE_SIZE);
-        }
-    }
 }

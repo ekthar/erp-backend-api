@@ -17,6 +17,7 @@ import com.none.erp.communication.application.service.SmsNotificationService;
 import com.none.erp.communication.domain.model.CommunicationModels.NotificationType;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.jooq.impl.DSL.field;
@@ -137,9 +138,8 @@ public class AuthenticationApplicationService {
         String refreshToken = refreshTokenService.issue(user.getId(), deviceInfo, ipAddress);
 
         smsNotificationService.enqueueSecurityNotification(
-                user.getOrganizationId(), user.getId(), user.getUsername(), user.getPhoneNumber(),
-                NotificationType.LOGIN_SECURITY_ALERT,
-                "New ERP login detected for " + user.getUsername() + ". If this was not you, contact your administrator.");
+                user.getOrganizationId(), user.getId(), user.getPhoneNumber(),
+                NotificationType.LOGIN_SECURITY_ALERT, Map.of("username", user.getUsername()));
 
         return AuthTokenResponse.of(accessToken, refreshToken, jwtTokenService.getExpirationInSeconds());
     }

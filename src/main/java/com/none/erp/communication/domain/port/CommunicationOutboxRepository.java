@@ -1,6 +1,7 @@
 package com.none.erp.communication.domain.port;
 
 import com.none.erp.communication.domain.model.CommunicationModels.Channel;
+import com.none.erp.communication.domain.model.CommunicationModels.DeliveryStatus;
 import com.none.erp.communication.domain.model.CommunicationModels.NotificationType;
 import com.none.erp.communication.domain.model.CommunicationOutboxMessage;
 
@@ -22,13 +23,18 @@ public interface CommunicationOutboxRepository {
 
     void markSent(Long id, String providerMessageId, OffsetDateTime sentAt);
 
-    void markFailure(Long id,
-                     boolean retryable,
-                     String errorCode,
-                     String errorMessage,
-                     OffsetDateTime nextAttemptAt,
-                     int maxAttempts,
-                     OffsetDateTime updatedAt);
+    /**
+     * Applies a failure outcome and returns the resulting terminal or
+     * retryable status, or null when the row was no longer in the SENDING
+     * state and nothing changed.
+     */
+    DeliveryStatus markFailure(Long id,
+                               boolean retryable,
+                               String errorCode,
+                               String errorMessage,
+                               OffsetDateTime nextAttemptAt,
+                               int maxAttempts,
+                               OffsetDateTime updatedAt);
 
     int purgeTerminalBefore(OffsetDateTime cutoff);
 

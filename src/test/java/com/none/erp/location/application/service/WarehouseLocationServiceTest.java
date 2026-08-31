@@ -23,6 +23,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import com.none.erp.location.domain.validation.WarehouseLocationParentValidator;
 
 @ExtendWith(MockitoExtension.class)
 class WarehouseLocationServiceTest {
@@ -40,7 +41,8 @@ class WarehouseLocationServiceTest {
         locationService = new WarehouseLocationService(
                 locationRepository,
                 auditLogWriter,
-                new ObjectMapper()
+                new ObjectMapper(),
+                new WarehouseLocationParentValidator(locationRepository)
         );
         CurrentUserContext.set(7L, 42L);
     }

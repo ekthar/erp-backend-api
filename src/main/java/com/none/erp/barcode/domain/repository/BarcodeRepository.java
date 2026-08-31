@@ -11,6 +11,11 @@ public interface BarcodeRepository {
 
     boolean productExists(Long productId, Long organizationId);
 
+    Optional<ProductSummary> findProductSummary(Long productId, Long organizationId);
+
+    record ProductSummary(String sku, String name) {
+    }
+
     Optional<Barcode> findByIdAndOrganizationId(Long id, Long organizationId);
 
     List<Barcode> findByProductId(Long productId, Long organizationId);

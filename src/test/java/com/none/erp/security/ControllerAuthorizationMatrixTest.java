@@ -1,15 +1,21 @@
 package com.none.erp.security;
 
 import com.none.erp.address.presentation.rest.AddressController;
+import com.none.erp.barcode.presentation.rest.BarcodeController;
+import com.none.erp.employee.presentation.rest.EmployeeAttendanceController;
 import com.none.erp.employee.presentation.rest.EmployeeController;
-import com.none.erp.optional.presentation.rest.OptionalErpController;
+import com.none.erp.employee.presentation.rest.EmployeeSalaryRunController;
 import com.none.erp.organization.presentation.rest.OrganizationController;
 import com.none.erp.register.presentation.rest.RegisterController;
 import com.none.erp.register.presentation.rest.RegisterSessionController;
+import com.none.erp.restaurant.presentation.rest.RestaurantController;
+import com.none.erp.servicejob.presentation.rest.ServiceJobController;
 import com.none.erp.store.presentation.rest.StoreController;
 import com.none.erp.support.PreAuthorityInspector;
-import com.none.erp.synchronization.presentation.rest.SynchronizationController;
+import com.none.erp.synchronization.presentation.rest.SynchronizationOperationsController;
+import com.none.erp.synchronization.presentation.rest.SynchronizationTransactionController;
 import com.none.erp.user.presentation.rest.UserController;
+import com.none.erp.weighing.presentation.rest.WeighingController;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -67,6 +73,24 @@ class ControllerAuthorizationMatrixTest {
     }
 
     @Test
+    void barcodeControllerEnforcesExpectedAuthorities() {
+        assertAuthority(BarcodeController.class, "lookup", "barcodes:lookup");
+        assertAuthority(BarcodeController.class, "getProductBarcodes", "barcodes:read");
+        assertAuthority(BarcodeController.class, "replaceManualBarcode", "barcodes:update");
+        assertAuthority(BarcodeController.class, "printLabels", "barcodes:print");
+        assertAuthority(BarcodeController.class, "previewLabel", "barcodes:print");
+        assertEveryMappedMethodIsSecured(BarcodeController.class);
+    }
+
+    @Test
+    void weighingControllerEnforcesExpectedAuthorities() {
+        assertAuthority(WeighingController.class, "importCsv", "weighing:import");
+        assertAuthority(WeighingController.class, "list", "weighing:read");
+        assertAuthority(WeighingController.class, "get", "weighing:read");
+        assertEveryMappedMethodIsSecured(WeighingController.class);
+    }
+
+    @Test
     void registerControllerEnforcesExpectedAuthorities() {
         assertAuthority(RegisterController.class, "create", "registers:create");
         assertAuthority(RegisterController.class, "getById", "registers:read");
@@ -96,16 +120,21 @@ class ControllerAuthorizationMatrixTest {
     }
 
     @Test
-    void synchronizationControllerEnforcesExpectedAuthorities() {
-        assertAuthority(SynchronizationController.class, "registerDevice", "sync:manage");
-        assertAuthority(SynchronizationController.class, "upload", "sync:write");
-        assertAuthority(SynchronizationController.class, "download", "sync:read");
-        assertAuthority(SynchronizationController.class, "status", "sync:read");
-        assertAuthority(SynchronizationController.class, "checkpoint", "sync:write");
-        assertAuthority(SynchronizationController.class, "conflicts", "sync:read");
-        assertAuthority(SynchronizationController.class, "resolve", "sync:manage");
-        assertAuthority(SynchronizationController.class, "health", "sync:read");
-        assertEveryMappedMethodIsSecured(SynchronizationController.class);
+    void synchronizationTransactionControllerEnforcesExpectedAuthorities() {
+        assertAuthority(SynchronizationTransactionController.class, "upload", "sync:write");
+        assertAuthority(SynchronizationTransactionController.class, "download", "sync:read");
+        assertAuthority(SynchronizationTransactionController.class, "status", "sync:read");
+        assertAuthority(SynchronizationTransactionController.class, "checkpoint", "sync:write");
+        assertEveryMappedMethodIsSecured(SynchronizationTransactionController.class);
+    }
+
+    @Test
+    void synchronizationOperationsControllerEnforcesExpectedAuthorities() {
+        assertAuthority(SynchronizationOperationsController.class, "registerDevice", "sync:manage");
+        assertAuthority(SynchronizationOperationsController.class, "health", "sync:read");
+        assertAuthority(SynchronizationOperationsController.class, "conflicts", "sync:read");
+        assertAuthority(SynchronizationOperationsController.class, "resolve", "sync:manage");
+        assertEveryMappedMethodIsSecured(SynchronizationOperationsController.class);
     }
 
     @Test
@@ -120,15 +149,35 @@ class ControllerAuthorizationMatrixTest {
     }
 
     /**
-     * OptionalErpController declares a single class-level {@code @PreAuthorize} that applies
-     * to every mapped method, so the authority is asserted on the type rather than per method.
+     * The former OptionalErpController was split into module-owned controllers
+     * (servicejob / restaurant / employee payroll), each enforcing its authority per method.
      */
     @Test
-    void optionalErpControllerEnforcesManageAuthorityAtClassLevel() {
-        PreAuthorize classLevel = AnnotatedElementUtils.findMergedAnnotation(OptionalErpController.class, PreAuthorize.class);
-        assertThat(classLevel).isNotNull();
-        assertThat(classLevel.value()).isEqualTo("hasAuthority('optional-erp:manage')");
-        assertEveryMappedMethodIsGuarded(OptionalErpController.class);
+    void serviceJobControllerEnforcesExpectedAuthorities() {
+        assertAuthority(ServiceJobController.class, "create", "service-jobs:manage");
+        assertAuthority(ServiceJobController.class, "setStatus", "service-jobs:manage");
+        assertEveryMappedMethodIsSecured(ServiceJobController.class);
+    }
+
+    @Test
+    void restaurantControllerEnforcesExpectedAuthorities() {
+        assertAuthority(RestaurantController.class, "createTable", "restaurant:manage");
+        assertAuthority(RestaurantController.class, "createOrder", "restaurant:manage");
+        assertAuthority(RestaurantController.class, "setOrderStatus", "restaurant:manage");
+        assertEveryMappedMethodIsSecured(RestaurantController.class);
+    }
+
+    @Test
+    void employeeAttendanceControllerEnforcesExpectedAuthorities() {
+        assertAuthority(EmployeeAttendanceController.class, "record", "employees:attendance");
+        assertEveryMappedMethodIsSecured(EmployeeAttendanceController.class);
+    }
+
+    @Test
+    void employeeSalaryRunControllerEnforcesExpectedAuthorities() {
+        assertAuthority(EmployeeSalaryRunController.class, "create", "employees:payroll");
+        assertAuthority(EmployeeSalaryRunController.class, "approve", "employees:payroll");
+        assertEveryMappedMethodIsSecured(EmployeeSalaryRunController.class);
     }
 
     private void assertAuthority(Class<?> controller, String methodName, String expectedAuthority) {
@@ -158,18 +207,6 @@ class ControllerAuthorizationMatrixTest {
             assertThat(methodLevel)
                     .as("%s.%s must declare @PreAuthorize", controller.getSimpleName(), method.getName())
                     .isNotNull();
-        }
-    }
-
-    private void assertEveryMappedMethodIsGuarded(Class<?> controller) {
-        PreAuthorize classLevel = AnnotatedElementUtils.findMergedAnnotation(controller, PreAuthorize.class);
-        for (Method method : PreAuthorityInspector.allSecuredMethods(controller)) {
-            PreAuthorize methodLevel = AnnotatedElementUtils.findMergedAnnotation(method, PreAuthorize.class);
-            boolean guarded = methodLevel != null || classLevel != null;
-            assertThat(guarded)
-                    .as("%s.%s must be guarded by a method- or class-level @PreAuthorize",
-                            controller.getSimpleName(), method.getName())
-                    .isTrue();
         }
     }
 }

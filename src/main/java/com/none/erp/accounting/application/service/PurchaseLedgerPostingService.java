@@ -1,6 +1,6 @@
 package com.none.erp.accounting.application.service;
 
-import com.none.erp.accounting.application.contract.AccountingPostingContract;
+import com.none.erp.purchasing.application.contract.AccountingPostingContract;
 import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.jooq.Table;

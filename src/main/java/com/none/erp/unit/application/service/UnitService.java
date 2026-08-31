@@ -22,11 +22,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import com.none.erp.shared.infrastructure.validator.PageRequestValidator;
+import com.none.erp.shared.domain.type.ActionType;
 
 @Service
 public class UnitService {
 
-    private static final int MAX_PAGE_SIZE = 100;
 
     private final UnitRepository unitRepository;
     private final AuditLogWriter auditLogWriter;
@@ -69,7 +70,7 @@ public class UnitService {
                 currentUserId(),
                 "UNIT",
                 saved.getId(),
-                "CREATE",
+                ActionType.CREATE.name(),
                 null,
                 toAuditJson(saved)
         );
@@ -86,7 +87,7 @@ public class UnitService {
 
     @Transactional(readOnly = true)
     public PageResponse<UnitResponse> getUnits(int page, int size, String search) {
-        validatePage(page, size);
+        PageRequestValidator.validate(page, size);
         Long organizationId = effectiveOrganizationId();
         int offset = page * size;
         long totalElements = unitRepository.countByOrganizationId(organizationId, search);
@@ -126,7 +127,7 @@ public class UnitService {
                 currentUserId(),
                 "UNIT",
                 saved.getId(),
-                "UPDATE",
+                ActionType.UPDATE.name(),
                 toAuditJson(existing),
                 toAuditJson(saved)
         );
@@ -154,14 +155,6 @@ public class UnitService {
         return value.trim();
     }
 
-    private void validatePage(int page, int size) {
-        if (page < 0) {
-            throw new IllegalArgumentException("Page must be greater than or equal to zero");
-        }
-        if (size <= 0 || size > MAX_PAGE_SIZE) {
-            throw new IllegalArgumentException("Page size must be between 1 and " + MAX_PAGE_SIZE);
-        }
-    }
 
     private UnitResponse mapToResponse(Unit unit) {
         return new UnitResponse(

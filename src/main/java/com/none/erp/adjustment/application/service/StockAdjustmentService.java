@@ -31,11 +31,12 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import com.none.erp.shared.infrastructure.validator.PageRequestValidator;
+import com.none.erp.shared.domain.type.ActionType;
 
 @Service
 public class StockAdjustmentService {
 
-    private static final int MAX_PAGE_SIZE = 100;
 
     private final StockAdjustmentRepository adjustmentRepository;
     private final InventoryMovementRepository movementRepository;
@@ -105,7 +106,7 @@ public class StockAdjustmentService {
                 userId,
                 "STOCK_ADJUSTMENT",
                 complete.getId(),
-                "CREATE",
+                ActionType.CREATE.name(),
                 null,
                 toAuditJson(complete)
         );
@@ -122,7 +123,7 @@ public class StockAdjustmentService {
 
     @Transactional(readOnly = true)
     public PageResponse<StockAdjustmentDto.Response> list(int page, int size) {
-        validatePage(page, size);
+        PageRequestValidator.validate(page, size);
         Long organizationId = effectiveOrganizationId();
         long totalElements = adjustmentRepository.count(organizationId);
         List<StockAdjustmentDto.Response> content = adjustmentRepository
@@ -175,7 +176,7 @@ public class StockAdjustmentService {
                 requiredUserId(),
                 "STOCK_ADJUSTMENT",
                 saved.getId(),
-                "UPDATE",
+                ActionType.UPDATE.name(),
                 toAuditJson(existing),
                 toAuditJson(saved)
         );
@@ -235,7 +236,7 @@ public class StockAdjustmentService {
                 userId,
                 "STOCK_ADJUSTMENT",
                 approved.getId(),
-                "APPROVE",
+                ActionType.APPROVE.name(),
                 toAuditJson(existing),
                 toAuditJson(approved)
         );
@@ -439,12 +440,4 @@ public class StockAdjustmentService {
         );
     }
 
-    private void validatePage(int page, int size) {
-        if (page < 0) {
-            throw new IllegalArgumentException("Page must be greater than or equal to zero");
-        }
-        if (size <= 0 || size > MAX_PAGE_SIZE) {
-            throw new IllegalArgumentException("Page size must be between 1 and " + MAX_PAGE_SIZE);
-        }
-    }
 }

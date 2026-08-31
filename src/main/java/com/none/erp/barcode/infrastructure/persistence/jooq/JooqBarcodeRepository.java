@@ -45,6 +45,18 @@ public class JooqBarcodeRepository implements BarcodeRepository {
     }
 
     @Override
+    public Optional<ProductSummary> findProductSummary(Long productId, Long organizationId) {
+        return dsl.select(field("sku", String.class), field("name", String.class))
+                .from(table("products"))
+                .where(field("id", Long.class).eq(productId))
+                .and(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId))
+                .fetchOptional(record -> new ProductSummary(
+                        record.get("sku", String.class),
+                        record.get("name", String.class)
+                ));
+    }
+
+    @Override
     public Optional<Barcode> findByIdAndOrganizationId(Long id, Long organizationId) {
         return dsl.selectFrom(table("product_barcodes"))
                 .where(field("id", Long.class).eq(id))

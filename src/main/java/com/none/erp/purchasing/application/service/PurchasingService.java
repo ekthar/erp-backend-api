@@ -11,10 +11,10 @@ import com.none.erp.shared.domain.status.StatusTransitions;
 import com.none.erp.purchasing.domain.repository.PurchasingRepository;
 import com.none.erp.purchasing.domain.repository.PurchasingReadRepository;
 import com.none.erp.purchasing.domain.repository.PurchasingWorkflowRepository;
-import com.none.erp.accounting.application.contract.AccountingPostingContract;
+import com.none.erp.purchasing.application.contract.AccountingPostingContract;
 import com.none.erp.purchasing.event.PurchaseReceivedEvent;
 import com.none.erp.outbox.application.OutboxEventAppender;
-import com.none.erp.customer.contract.PartyContract;
+import com.none.erp.party.contract.PartyContract;
 import com.none.erp.product.contract.ProductContract;
 import com.none.erp.store.contract.StoreContract;
 import com.none.erp.warehouse.contract.WarehouseContract;
@@ -30,6 +30,9 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
+import com.none.erp.shared.infrastructure.validator.PageRequestValidator;
+import com.none.erp.shared.domain.type.ActionType;
+import com.none.erp.shared.infrastructure.util.FinancialYearUtil;
 
 @Service
 public class PurchasingService {
@@ -71,11 +74,10 @@ public class PurchasingService {
         this.outboxEventAppender = outboxEventAppender;
     }
 
-    private static final int MAX_PAGE_SIZE = 100;
 
     @Transactional(readOnly = true)
     public PageResponse<PurchasingDto.ReceiptResponse> listReceipts(int page, int size) {
-        validatePage(page, size);
+        PageRequestValidator.validate(page, size);
         Long organizationId = organizationId();
         List<PurchasingDto.ReceiptResponse> content = readRepository
                 .listReceipts(organizationId, size, page * size)
@@ -91,7 +93,7 @@ public class PurchasingService {
 
     @Transactional(readOnly = true)
     public PageResponse<PurchasingDto.InvoiceResponse> listInvoices(Long supplierId, int page, int size) {
-        validatePage(page, size);
+        PageRequestValidator.validate(page, size);
         Long organizationId = organizationId();
         List<PurchasingDto.InvoiceResponse> content = readRepository
                 .listInvoices(organizationId, supplierId, size, page * size)
@@ -116,14 +118,6 @@ public class PurchasingService {
         return new PurchasingDto.PayableBalanceResponse(supplierId, balance, documents);
     }
 
-    private void validatePage(int page, int size) {
-        if (page < 0) {
-            throw new IllegalArgumentException("Page must be greater than or equal to zero");
-        }
-        if (size <= 0 || size > MAX_PAGE_SIZE) {
-            throw new IllegalArgumentException("Page size must be between 1 and " + MAX_PAGE_SIZE);
-        }
-    }
 
     @Transactional
     public PurchasingDto.OrderResponse create(PurchasingDto.CreateOrderRequest request) {
@@ -144,7 +138,7 @@ public class PurchasingService {
         String orderNumber = repository.nextOrderNumber(
                 organizationId,
                 request.storeId(),
-                financialYear(request.orderDate()));
+                FinancialYearUtil.financialYear(request.orderDate()));
         PurchaseOrder saved = repository.create(new PurchaseOrder(
                 null,
                 organizationId,
@@ -163,7 +157,7 @@ public class PurchasingService {
                 CurrentUserContext.getCurrentUserId().orElse(null),
                 "PURCHASE_ORDER",
                 saved.id(),
-                "CREATE",
+                ActionType.CREATE.name(),
                 null,
                 saved.toString());
         return map(saved);
@@ -187,7 +181,7 @@ public class PurchasingService {
                 CurrentUserContext.getCurrentUserId().orElse(null),
                 "PURCHASE_ORDER",
                 orderId,
-                "APPROVE",
+                ActionType.APPROVE.name(),
                 current.toString(),
                 approved.toString());
         return map(approved);
@@ -242,7 +236,7 @@ public class PurchasingService {
                 actorId,
                 "GOODS_RECEIPT",
                 receiptId,
-                "CREATE",
+                ActionType.CREATE.name(),
                 null,
                 request.toString());
 
@@ -341,7 +335,7 @@ public class PurchasingService {
                 CurrentUserContext.getCurrentUserId().orElse(null),
                 "PURCHASE_INVOICE",
                 invoiceId,
-                "CREATE",
+                ActionType.CREATE.name(),
                 null,
                 request.toString());
         return invoiceId;
@@ -395,7 +389,7 @@ public class PurchasingService {
                 CurrentUserContext.getCurrentUserId().orElse(null),
                 "PURCHASE_RETURN",
                 returnId,
-                "CREATE",
+                ActionType.CREATE.name(),
                 null,
                 request.toString());
         return returnId;
@@ -488,10 +482,6 @@ public class PurchasingService {
                         .toList());
     }
 
-    private String financialYear(LocalDate date) {
-        int year = date.getMonthValue() >= 4 ? date.getYear() : date.getYear() - 1;
-        return year + "-" + String.valueOf(year + 1).substring(2);
-    }
 
     private Long organizationId() {
         return CurrentUserContext.getCurrentOrganizationId()

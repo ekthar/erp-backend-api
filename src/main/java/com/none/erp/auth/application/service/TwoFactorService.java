@@ -22,7 +22,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Map;
 import java.util.UUID;
+import com.none.erp.shared.domain.type.ActionType;
 
 /**
  * Two-factor authentication lifecycle with single-responsibility methods:
@@ -88,7 +90,7 @@ public class TwoFactorService {
         settings.enable(resolvedChannel);
         TwoFactorSettings saved = settingsRepository.save(settings);
 
-        auditLogWriter.write(organizationId, userId, ENTITY_TYPE, userId, "TWO_FACTOR_ENABLED",
+        auditLogWriter.write(organizationId, userId, ENTITY_TYPE, userId, ActionType.TWO_FACTOR_ENABLED.name(),
                 "{\"enabled\":" + previouslyEnabled + "}",
                 "{\"enabled\":true,\"channel\":\"" + resolvedChannel.name() + "\"}");
         return toStatus(saved);
@@ -105,7 +107,7 @@ public class TwoFactorService {
         TwoFactorSettings saved = settingsRepository.save(settings);
         challengeRepository.consumePendingForUser(userId, organizationId, OffsetDateTime.now(ZoneOffset.UTC));
 
-        auditLogWriter.write(organizationId, userId, ENTITY_TYPE, userId, "TWO_FACTOR_DISABLED",
+        auditLogWriter.write(organizationId, userId, ENTITY_TYPE, userId, ActionType.TWO_FACTOR_DISABLED.name(),
                 "{\"enabled\":" + previouslyEnabled + "}", "{\"enabled\":false}");
         return toStatus(saved);
     }
@@ -141,7 +143,7 @@ public class TwoFactorService {
         }
 
         auditLogWriter.write(organizationId, actingUserId, ENTITY_TYPE, target.getId(),
-                enabled ? "TWO_FACTOR_ADMIN_ENABLED" : "TWO_FACTOR_ADMIN_DISABLED",
+                enabled ? ActionType.TWO_FACTOR_ADMIN_ENABLED.name() : ActionType.TWO_FACTOR_ADMIN_DISABLED.name(),
                 "{\"enabled\":" + previouslyEnabled + "}",
                 "{\"enabled\":" + enabled + "}");
         return toStatus(saved);
@@ -225,9 +227,8 @@ public class TwoFactorService {
     private String deliverCode(User user, DeliveryChannel channel, String code) {
         if (channel == DeliveryChannel.SMS) {
             smsNotificationService.enqueueSecurityNotification(
-                    user.getOrganizationId(), user.getId(), user.getUsername(), user.getPhoneNumber(),
-                    NotificationType.TWO_FACTOR_OTP,
-                    "Your ERP verification code is " + code + ". It can be used only once and expires shortly.");
+                    user.getOrganizationId(), user.getId(), user.getPhoneNumber(),
+                    NotificationType.TWO_FACTOR_OTP, Map.of("code", code));
             return maskPhone(user.getPhoneNumber());
         }
         // EMAIL: enqueue to the email outbox, never letting delivery failures break login.

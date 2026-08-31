@@ -34,6 +34,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import com.none.erp.shared.domain.type.ActionType;
 
 @Service
 public class SaleReturnService {
@@ -168,7 +169,7 @@ public class SaleReturnService {
                 organizationId, saved.getId(), saved.getSaleId(), saved.getReturnNo(), saved.getReason(),
                 saved.getStatus(), saved.getRefundAmount(), sale.getCurrency(), eventLines,
                 saved.getReturnedAt(), saved.getReturnedAt()));
-        auditLogWriter.write(organizationId, userId, "SALE_RETURN", saved.getId(), "CREATE", null,
+        auditLogWriter.write(organizationId, userId, "SALE_RETURN", saved.getId(), ActionType.CREATE.name(), null,
                 toAuditJson(saved));
         return mapToResponse(saved);
     }

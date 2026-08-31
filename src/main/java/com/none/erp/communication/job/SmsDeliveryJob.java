@@ -1,7 +1,9 @@
 package com.none.erp.communication.job;
 
+import com.none.erp.communication.application.service.CommunicationAuditRecorder;
 import com.none.erp.communication.domain.model.CommunicationModels.Channel;
 import com.none.erp.communication.domain.model.CommunicationModels.DeliveryResult;
+import com.none.erp.communication.domain.model.CommunicationModels.DeliveryStatus;
 import com.none.erp.communication.domain.model.CommunicationModels.SmsMessage;
 import com.none.erp.communication.domain.model.CommunicationOutboxMessage;
 import com.none.erp.communication.domain.port.CommunicationOutboxRepository;
@@ -23,13 +25,16 @@ public class SmsDeliveryJob {
     private final CommunicationOutboxRepository outboxRepository;
     private final ObjectProvider<TransactionalSmsPort> smsPortProvider;
     private final SmsProperties properties;
+    private final CommunicationAuditRecorder auditRecorder;
 
     public SmsDeliveryJob(CommunicationOutboxRepository outboxRepository,
                           ObjectProvider<TransactionalSmsPort> smsPortProvider,
-                          SmsProperties properties) {
+                          SmsProperties properties,
+                          CommunicationAuditRecorder auditRecorder) {
         this.outboxRepository = outboxRepository;
         this.smsPortProvider = smsPortProvider;
         this.properties = properties;
+        this.auditRecorder = auditRecorder;
     }
 
     @Scheduled(fixedDelayString = "${communications.sms.worker-fixed-delay-ms:5000}")
@@ -46,16 +51,15 @@ public class SmsDeliveryJob {
                 DeliveryResult result = smsPort.send(new SmsMessage(message.recipient(), message.bodyText()));
                 if (result.accepted()) {
                     outboxRepository.markSent(message.id(), result.providerMessageId(), now);
+                    auditRecorder.recordSent(message, result.providerMessageId(), now);
                 } else {
                     markFailure(message, result, now);
                 }
             } catch (RuntimeException exception) {
                 log.error("Unexpected SMS delivery failure for outbox id {}", message.id(), exception);
-                outboxRepository.markFailure(
-                        message.id(), true, "SMS_DELIVERY_WORKER_ERROR",
+                applyFailure(message, true, "SMS_DELIVERY_WORKER_ERROR",
                         "The SMS delivery worker failed temporarily",
-                        now.plusSeconds(properties.getRetryDelaySeconds()),
-                        properties.getMaxAttempts(), now);
+                        now.plusSeconds(properties.getRetryDelaySeconds()), now);
             }
         }
     }
@@ -64,8 +68,20 @@ public class SmsDeliveryJob {
         OffsetDateTime nextAttempt = result.retryable()
                 ? now.plusSeconds(properties.getRetryDelaySeconds())
                 : null;
-        outboxRepository.markFailure(
-                message.id(), result.retryable(), result.errorCode(), result.errorMessage(),
-                nextAttempt, properties.getMaxAttempts(), now);
+        applyFailure(message, result.retryable(), result.errorCode(), result.errorMessage(), nextAttempt, now);
+    }
+
+    private void applyFailure(CommunicationOutboxMessage message,
+                              boolean retryable,
+                              String errorCode,
+                              String errorMessage,
+                              OffsetDateTime nextAttemptAt,
+                              OffsetDateTime now) {
+        DeliveryStatus outcome = outboxRepository.markFailure(
+                message.id(), retryable, errorCode, errorMessage,
+                nextAttemptAt, properties.getMaxAttempts(), now);
+        if (outcome == DeliveryStatus.PERMANENT_FAILURE) {
+            auditRecorder.recordPermanentFailure(message, errorCode, errorMessage, now);
+        }
     }
 }

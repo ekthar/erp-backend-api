@@ -45,6 +45,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
+import com.none.erp.shared.domain.type.ActionType;
 
 @Service
 public class ProductExcelService {
@@ -260,7 +261,7 @@ public class ProductExcelService {
                 details.put("categoryId", category.getId());
                 details.put("subcategoryId", subcategory == null ? null : subcategory.getId());
                 auditLogWriter.write(organizationId, CurrentUserContext.getCurrentUserId().orElse(null),
-                        "PRODUCT_IMPORT_BATCH", id, "CATEGORY_BULK_ASSIGN", current.fileHash(),
+                        "PRODUCT_IMPORT_BATCH", id, ActionType.CATEGORY_BULK_ASSIGN.name(), current.fileHash(),
                         objectMapper.writeValueAsString(details));
             }
             return updated;

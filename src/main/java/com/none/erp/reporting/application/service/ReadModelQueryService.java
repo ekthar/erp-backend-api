@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.List;
+import com.none.erp.shared.infrastructure.validator.PageRequestValidator;
 
 /**
  * Org-scoped, paginated query service for the event-fed reporting read models.
@@ -24,7 +25,7 @@ import java.util.List;
 @Service
 public class ReadModelQueryService {
 
-    static final int MAX_PAGE_SIZE = 200;
+    static final int MAX_READ_MODEL_PAGE_SIZE = 200;
 
     private final ReportingReadModelRepository repository;
 
@@ -66,9 +67,7 @@ public class ReadModelQueryService {
         if (from == null || to == null || to.isBefore(from)) {
             throw new IllegalArgumentException("Report dates must be present and ordered");
         }
-        if (page < 0 || size <= 0 || size > MAX_PAGE_SIZE) {
-            throw new IllegalArgumentException("Page must be >= 0 and size must be between 1 and " + MAX_PAGE_SIZE);
-        }
+        PageRequestValidator.validate(page, size, MAX_READ_MODEL_PAGE_SIZE);
     }
 
     private int offset(int page, int size) {

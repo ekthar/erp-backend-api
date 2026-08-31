@@ -1,7 +1,9 @@
 package com.none.erp.communication.job;
 
+import com.none.erp.communication.application.service.CommunicationAuditRecorder;
 import com.none.erp.communication.domain.model.CommunicationModels.Channel;
 import com.none.erp.communication.domain.model.CommunicationModels.DeliveryResult;
+import com.none.erp.communication.domain.model.CommunicationModels.DeliveryStatus;
 import com.none.erp.communication.domain.model.CommunicationModels.EmailMessage;
 import com.none.erp.communication.domain.model.CommunicationOutboxMessage;
 import com.none.erp.communication.domain.port.CommunicationOutboxRepository;
@@ -31,13 +33,16 @@ public class CommunicationDeliveryJob {
     private final CommunicationOutboxRepository outboxRepository;
     private final ObjectProvider<TransactionalEmailPort> emailPortProvider;
     private final SesEmailProperties properties;
+    private final CommunicationAuditRecorder auditRecorder;
 
     public CommunicationDeliveryJob(CommunicationOutboxRepository outboxRepository,
                                     ObjectProvider<TransactionalEmailPort> emailPortProvider,
-                                    SesEmailProperties properties) {
+                                    SesEmailProperties properties,
+                                    CommunicationAuditRecorder auditRecorder) {
         this.outboxRepository = outboxRepository;
         this.emailPortProvider = emailPortProvider;
         this.properties = properties;
+        this.auditRecorder = auditRecorder;
     }
 
     @Scheduled(fixedDelayString = "${communications.email.worker-fixed-delay-ms:5000}")
@@ -54,15 +59,15 @@ public class CommunicationDeliveryJob {
                         message.recipient(), message.subject(), message.bodyText(), message.bodyHtml()));
                 if (result.accepted()) {
                     outboxRepository.markSent(message.id(), result.providerMessageId(), now);
+                    auditRecorder.recordSent(message, result.providerMessageId(), now);
                 } else {
                     markFailure(message, result, now);
                 }
             } catch (RuntimeException exception) {
                 log.error("Unexpected communication delivery failure for outbox id {}", message.id(), exception);
-                outboxRepository.markFailure(
-                        message.id(), true, "DELIVERY_WORKER_ERROR",
-                        "The delivery worker failed temporarily", now.plusSeconds(properties.getRetryDelaySeconds()),
-                        properties.getMaxAttempts(), now);
+                applyFailure(
+                        message, true, "DELIVERY_WORKER_ERROR", "The delivery worker failed temporarily",
+                        now.plusSeconds(properties.getRetryDelaySeconds()), now);
             }
         }
     }
@@ -96,14 +101,21 @@ public class CommunicationDeliveryJob {
         OffsetDateTime nextAttempt = result.retryable()
                 ? now.plusSeconds(properties.getRetryDelaySeconds())
                 : null;
-        outboxRepository.markFailure(
-                message.id(),
-                result.retryable(),
-                result.errorCode(),
-                result.errorMessage(),
-                nextAttempt,
-                properties.getMaxAttempts(),
-                now
-        );
+        applyFailure(message, result.retryable(), result.errorCode(), result.errorMessage(),
+                nextAttempt, now);
+    }
+
+    private void applyFailure(CommunicationOutboxMessage message,
+                              boolean retryable,
+                              String errorCode,
+                              String errorMessage,
+                              OffsetDateTime nextAttemptAt,
+                              OffsetDateTime now) {
+        DeliveryStatus outcome = outboxRepository.markFailure(
+                message.id(), retryable, errorCode, errorMessage,
+                nextAttemptAt, properties.getMaxAttempts(), now);
+        if (outcome == DeliveryStatus.PERMANENT_FAILURE) {
+            auditRecorder.recordPermanentFailure(message, errorCode, errorMessage, now);
+        }
     }
 }

@@ -5,57 +5,37 @@ import com.none.erp.auth.application.dto.LoginRequest;
 import com.none.erp.auth.application.dto.CurrentUserAuthorizationResponse;
 import com.none.erp.auth.application.service.AuthenticationApplicationService;
 import com.none.erp.auth.application.service.CurrentUserPermissionService;
-import com.none.erp.auth.application.service.PasswordResetService;
-import com.none.erp.auth.application.service.TwoFactorService;
-import com.none.erp.auth.application.dto.PasswordManagementDto.ForgotPasswordRequest;
-import com.none.erp.auth.application.dto.PasswordManagementDto.ResetPasswordRequest;
-import com.none.erp.auth.application.dto.TwoFactorDto.AdminSetTwoFactorRequest;
-import com.none.erp.auth.application.dto.TwoFactorDto.EnableTwoFactorRequest;
-import com.none.erp.auth.application.dto.TwoFactorDto.TwoFactorStatusResponse;
-import com.none.erp.auth.application.dto.TwoFactorDto.VerifyTwoFactorRequest;
 import com.none.erp.shared.infrastructure.util.NetworkUtils;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
 import jakarta.servlet.http.HttpServletRequest;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/auth")
-@Tag(name = "Authentication", description = "Endpoints for managing authentication")
+@Tag(name = "Authentication", description = "Login, session, and identity endpoints")
 public class AuthController {
 
     private final AuthenticationApplicationService authService;
-    private final PasswordResetService passwordResetService;
     private final CurrentUserPermissionService currentUserPermissionService;
-    private final TwoFactorService twoFactorService;
 
     public AuthController(AuthenticationApplicationService authService,
-                          PasswordResetService passwordResetService,
-                          CurrentUserPermissionService currentUserPermissionService,
-                          TwoFactorService twoFactorService) {
+                          CurrentUserPermissionService currentUserPermissionService) {
         this.authService = authService;
-        this.passwordResetService = passwordResetService;
         this.currentUserPermissionService = currentUserPermissionService;
-        this.twoFactorService = twoFactorService;
-    }
-
-    @PostMapping("/forgot-password")
-    public ResponseEntity<Map<String, String>> forgotPassword(
-            @Valid @RequestBody ForgotPasswordRequest request) {
-        return ResponseEntity.ok(Map.of("message", passwordResetService.requestReset(request)));
-    }
-
-    @PostMapping("/reset-password")
-    public ResponseEntity<Void> resetPassword(
-            @Valid @RequestBody ResetPasswordRequest request) {
-        passwordResetService.resetPassword(request);
-        return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/login")
@@ -68,33 +48,6 @@ public class AuthController {
         return ResponseEntity
                 .status(HttpStatus.OK)
                 .body(response);
-    }
-
-    @PostMapping("/2fa/verify")
-    public ResponseEntity<AuthTokenResponse> verifyTwoFactor(@Valid @RequestBody VerifyTwoFactorRequest request,
-                                                             HttpServletRequest servletRequest) {
-        String deviceInfo = servletRequest.getHeader("User-Agent");
-        String clientIp = NetworkUtils.extractClientIp(servletRequest);
-        AuthTokenResponse response = authService.verifyTwoFactor(
-                request.challengeRef(), request.code(), deviceInfo, clientIp);
-        return ResponseEntity.ok(response);
-    }
-
-    @PostMapping("/2fa/enable")
-    public ResponseEntity<TwoFactorStatusResponse> enableTwoFactor(@Valid @RequestBody EnableTwoFactorRequest request) {
-        return ResponseEntity.ok(twoFactorService.enableForCurrentUser(request.channel()));
-    }
-
-    @PostMapping("/2fa/disable")
-    public ResponseEntity<TwoFactorStatusResponse> disableTwoFactor() {
-        return ResponseEntity.ok(twoFactorService.disableForCurrentUser());
-    }
-
-    @PreAuthorize("hasAuthority('auth:2fa-admin')")
-    @PostMapping("/2fa/admin/{userId}")
-    public ResponseEntity<TwoFactorStatusResponse> adminSetTwoFactor(@PathVariable Long userId,
-                                                                    @Valid @RequestBody AdminSetTwoFactorRequest request) {
-        return ResponseEntity.ok(twoFactorService.adminSetTwoFactor(userId, request.enabled()));
     }
 
     @PostMapping("/refresh")
@@ -137,5 +90,11 @@ public class AuthController {
         response.put("roles", authorization.roles());
         response.put("permissions", authorization.permissions());
         return ResponseEntity.ok(response);
+    }
+
+    @PreAuthorize("hasAuthority('auth:me')")
+    @GetMapping("/permissions")
+    public ResponseEntity<List<String>> getCurrentUserPermissions() {
+        return ResponseEntity.ok(currentUserPermissionService.getCurrentUserPermissionKeys());
     }
 }

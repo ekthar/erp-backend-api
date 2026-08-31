@@ -4,10 +4,14 @@ import com.none.erp.barcode.application.dto.BarcodeDto;
 import com.none.erp.barcode.application.service.BarcodeService;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -50,5 +54,31 @@ public class BarcodeController {
             @Valid @RequestBody BarcodeDto.ManualBarcodeRequest request
     ) {
         return ResponseEntity.ok(barcodeService.replaceManualBarcode(productId, request));
+    }
+
+    @PostMapping(
+            value = "/labels",
+            consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = MediaType.IMAGE_PNG_VALUE
+    )
+    @PreAuthorize("hasAuthority('barcodes:print')")
+    public ResponseEntity<byte[]> printLabels(
+            @Valid @RequestBody BarcodeDto.LabelPrintRequest request
+    ) {
+        return attachment("barcode-labels.png", barcodeService.printLabels(request));
+    }
+
+    @GetMapping(value = "/labels/preview", produces = MediaType.IMAGE_PNG_VALUE)
+    @PreAuthorize("hasAuthority('barcodes:print')")
+    public ResponseEntity<byte[]> previewLabel(@RequestParam String barcode) {
+        return attachment("barcode-label.png", barcodeService.previewLabel(barcode));
+    }
+
+    private ResponseEntity<byte[]> attachment(String filename, byte[] content) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.IMAGE_PNG);
+        headers.setContentDisposition(ContentDisposition.attachment().filename(filename).build());
+        headers.setCacheControl("no-store");
+        return ResponseEntity.ok().headers(headers).body(content);
     }
 }
