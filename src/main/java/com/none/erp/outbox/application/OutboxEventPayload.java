@@ -1,5 +1,6 @@
 package com.none.erp.outbox.application;
 
+import com.none.erp.shared.event.DomainEvent;
 import java.time.OffsetDateTime;
 
 /**
@@ -12,8 +13,14 @@ import java.time.OffsetDateTime;
  * <p>Implementations must be self-contained: they carry every field a consumer
  * needs (ids, amounts, quantities, before/after values where meaningful) so no
  * consumer ever reads back into the producing module.</p>
+ *
+ * <p>Every catalog payload is also a {@link com.none.erp.shared.event.DomainEvent},
+ * so the appender can fan the same typed record out in-process to
+ * {@code @TransactionalEventListener(AFTER_COMMIT)} handlers (for example the
+ * accounting ledger listeners) while the transactional-outbox row serves
+ * at-least-once delivery to external consumers.</p>
  */
-public interface OutboxEventPayload {
+public interface OutboxEventPayload extends DomainEvent {
 
     /** Owning tenant. Never null. */
     Long organizationId();

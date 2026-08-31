@@ -2,6 +2,8 @@ package com.none.erp.outbox.application;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.none.erp.outbox.domain.repository.OutboxEventRepository;
+import com.none.erp.shared.event.DomainEvent;
+import com.none.erp.shared.event.DomainEventPublisher;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -20,6 +22,9 @@ class OutboxEventAppenderTest {
     @Mock
     private OutboxEventRepository outboxEventRepository;
 
+    @Mock
+    private DomainEventPublisher domainEventPublisher;
+
     private final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
 
     private record SamplePayload(
@@ -35,7 +40,8 @@ class OutboxEventAppenderTest {
 
     @Test
     void serializesPayloadRecordAndAppendsPendingRow() {
-        OutboxEventAppender appender = new OutboxEventAppender(outboxEventRepository, objectMapper);
+        OutboxEventAppender appender =
+                new OutboxEventAppender(outboxEventRepository, objectMapper, domainEventPublisher);
         OffsetDateTime occurredAt = OffsetDateTime.parse("2026-08-27T10:00:00Z");
         SamplePayload payload = new SamplePayload(42L, 90L, "SALE", "SALE_DONE", 1, occurredAt, "hello");
 
@@ -46,11 +52,14 @@ class OutboxEventAppenderTest {
                 eq(42L), eq("SALE"), eq(90L), eq("SALE_DONE"), eq(1), json.capture(), eq(occurredAt));
         assertThat(json.getValue()).contains("\"note\":\"hello\"");
         assertThat(json.getValue()).contains("\"aggregateId\":90");
+        // Catalog payload records double as DomainEvents and must be fanned out in-process.
+        verify(domainEventPublisher).publish(payload);
     }
 
     @Test
     void explicitEnvelopeOverloadSerializesArbitraryPayload() {
-        OutboxEventAppender appender = new OutboxEventAppender(outboxEventRepository, objectMapper);
+        OutboxEventAppender appender =
+                new OutboxEventAppender(outboxEventRepository, objectMapper, domainEventPublisher);
         OffsetDateTime occurredAt = OffsetDateTime.parse("2026-08-27T10:00:00Z");
 
         appender.append(1L, "PAYMENT", 5L, "PAYMENT_CAPTURED", 2,
@@ -60,5 +69,7 @@ class OutboxEventAppenderTest {
         verify(outboxEventRepository).append(
                 eq(1L), eq("PAYMENT"), eq(5L), eq("PAYMENT_CAPTURED"), eq(2), json.capture(), eq(occurredAt));
         assertThat(json.getValue()).contains("\"amount\":\"10.00\"");
+        // Non-DomainEvent payloads ride the outbox only; nothing is published in-process.
+        org.mockito.Mockito.verifyNoInteractions(domainEventPublisher);
     }
 }

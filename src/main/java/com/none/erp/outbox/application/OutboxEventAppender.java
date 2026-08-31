@@ -3,6 +3,8 @@ package com.none.erp.outbox.application;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.none.erp.outbox.domain.repository.OutboxEventRepository;
+import com.none.erp.shared.event.DomainEvent;
+import com.none.erp.shared.event.DomainEventPublisher;
 import org.springframework.stereotype.Component;
 
 import java.time.OffsetDateTime;
@@ -22,16 +24,28 @@ public class OutboxEventAppender {
 
     private final OutboxEventRepository outboxEventRepository;
     private final ObjectMapper objectMapper;
+    private final DomainEventPublisher domainEventPublisher;
 
-    public OutboxEventAppender(OutboxEventRepository outboxEventRepository, ObjectMapper objectMapper) {
+    public OutboxEventAppender(
+            OutboxEventRepository outboxEventRepository,
+            ObjectMapper objectMapper,
+            DomainEventPublisher domainEventPublisher) {
         this.outboxEventRepository = outboxEventRepository;
         this.objectMapper = objectMapper;
+        this.domainEventPublisher = domainEventPublisher;
     }
 
     /**
      * Appends a catalog payload record. The envelope (organization, aggregate,
      * event type/version, occurred-at) is derived from the record itself and the
      * record is serialized as the JSON payload.
+     *
+     * <p>The same typed record is also published in-process via
+     * {@link DomainEventPublisher}, so {@code AFTER_COMMIT} listeners (accounting
+     * ledger posting, etc.) react once the caller's transaction commits, while the
+     * outbox row remains the at-least-once channel for external consumers.
+     * In-process handlers must be idempotent — the ledger posting engine already
+     * deduplicates on {@code (organizationId, sourceType, sourceId)}.</p>
      */
     public void append(OutboxEventPayload payload) {
         append(
@@ -69,6 +83,12 @@ public class OutboxEventAppender {
                 json,
                 occurredAt
         );
+        // Fan out in-process to @TransactionalEventListener(AFTER_COMMIT) handlers.
+        // Only catalog payload records qualify; the AFTER_COMMIT phase guarantees
+        // listeners never observe uncommitted state or a rolled-back transaction.
+        if (payload instanceof DomainEvent domainEvent) {
+            domainEventPublisher.publish(domainEvent);
+        }
     }
 
     private String serialize(Object payload) {
