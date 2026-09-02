@@ -34,6 +34,18 @@ public class JooqOrganizationRepository implements OrganizationRepository {
     }
 
     @Override
+    public Optional<Organization> findByIdAndOrganizationId(Long id, Long organizationId) {
+        Condition condition = field("id", Long.class).eq(id);
+        if (organizationId != null) {
+            condition = condition.and(field("id", Long.class).eq(organizationId));
+        }
+        return dsl.selectFrom(table("organizations"))
+                .where(condition)
+                .fetchOptional()
+                .map(this::mapRecordToOrganization);
+    }
+
+    @Override
     public Optional<Organization> findByCode(String code) {
         return dsl.selectFrom(table("organizations"))
                 .where(field("code", String.class).eq(code))

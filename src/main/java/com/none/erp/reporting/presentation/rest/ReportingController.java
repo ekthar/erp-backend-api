@@ -3,6 +3,7 @@ package com.none.erp.reporting.presentation.rest;
 import com.none.erp.reporting.application.dto.ReportingDto;
 import com.none.erp.reporting.application.service.ReportingService;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -20,9 +21,9 @@ public class ReportingController {
 
     @GetMapping("/dashboard")
     @PreAuthorize("hasAuthority('reports:read')")
-    public ReportingDto.DashboardResponse dashboard(
+    public ResponseEntity<ReportingDto.DashboardResponse> dashboard(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
-        return service.dashboard(from, to);
+        return ResponseEntity.ok(service.dashboard(from, to));
     }
 }

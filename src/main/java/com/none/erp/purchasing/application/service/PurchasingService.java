@@ -204,6 +204,9 @@ public class PurchasingService {
         PurchaseOrder order = workflowRepository.lockOrder(organizationId, orderId)
                 .orElseThrow(() -> new PurchasingExceptions.OrderNotFound(orderId));
         requireApproved(order);
+        if (!warehouseContract.belongsToStore(organizationId, order.storeId(), request.warehouseId())) {
+            throw new IllegalArgumentException("Warehouse is outside the selected store or organization");
+        }
 
         ensureUniqueReceiptLines(request);
         boolean overage = false;
@@ -346,7 +349,10 @@ public class PurchasingService {
     public Long returnGoods(PurchasingDto.ReturnRequest request) {
         Long organizationId = organizationId();
         ensureUniqueReturnLines(request);
-        if (workflowRepository.findReceipt(organizationId, request.goodsReceiptId()).isEmpty()) {
+        // Serialize concurrent returns of the same receipt: the coverage check below is
+        // check-then-act against purchase_return_lines, so the receipt and its lines must
+        // be locked FOR UPDATE first (same mechanism as receive()/invoice() lockOrder).
+        if (!workflowRepository.lockReceipt(organizationId, request.goodsReceiptId())) {
             throw new PurchasingExceptions.ReceiptNotFound(request.goodsReceiptId());
         }
         if (!workflowRepository.receiptCoversReturnLines(organizationId, request.goodsReceiptId(), request)) {
@@ -372,6 +378,12 @@ public class PurchasingService {
                 returnAmounts.total(),
                 LocalDate.now()));
         for (var line : request.lines()) {
+            // Inventory left the warehouse at landed cost (unit_cost + landed_cost/qty),
+            // so the return OUT must be valued on the same basis, not the raw line cost.
+            BigDecimal inventoryUnitCost = workflowRepository
+                    .findReceiptInventoryUnitCost(organizationId, request.goodsReceiptId(), line.goodsReceiptLineId())
+                    .orElseThrow(() -> new IllegalStateException(
+                            "Receipt inventory cost was not found for line " + line.goodsReceiptLineId()));
             inventoryMovementService.post(new InventoryDto.CreateMovementRequest(
                     warehouseId,
                     line.productId(),
@@ -379,7 +391,7 @@ public class PurchasingService {
                     line.productUnitId(),
                     "OUT",
                     line.quantity().negate(),
-                    line.unitCost(),
+                    inventoryUnitCost,
                     "PURCHASE_RETURN",
                     returnId,
                     OffsetDateTime.now(),

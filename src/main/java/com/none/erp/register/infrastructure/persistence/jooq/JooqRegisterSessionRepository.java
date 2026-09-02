@@ -1,5 +1,8 @@
 package com.none.erp.register.infrastructure.persistence.jooq;
 
+import com.none.erp.payment.domain.enums.PaymentStatus;
+import com.none.erp.payment.domain.enums.RefundStatus;
+import com.none.erp.sale.domain.model.SaleStatus;
 import com.none.erp.shared.domain.security.DataScopeType;
 import com.none.erp.register.domain.model.Register;
 import com.none.erp.register.domain.model.RegisterSession;
@@ -12,10 +15,12 @@ import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.jooq.SelectOnConditionStep;
+import org.jooq.exception.DataAccessException;
 import org.jooq.impl.DSL;
 import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
+import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -87,22 +92,35 @@ public class JooqRegisterSessionRepository implements RegisterSessionRepository 
     @Override
     public RegisterSession save(RegisterSession session) {
         if (session.getId() == null) {
-            Record result = dsl.insertInto(table("register_sessions"))
-                    .set(field("register_id", Long.class), session.getRegisterId())
-                    .set(field("opened_by", Long.class), session.getOpenedBy())
-                    .set(field("closed_by", Long.class), session.getClosedBy())
-                    .set(field("opened_at", OffsetDateTime.class), session.getOpenedAt())
-                    .set(field("closed_at", OffsetDateTime.class), session.getClosedAt())
-                    .set(field("opening_cash", BigDecimal.class), session.getOpeningCash())
-                    .set(field("expected_cash", BigDecimal.class), session.getExpectedCash())
-                    .set(field("closing_cash", BigDecimal.class), session.getClosingCash())
-                    .set(field("variance", BigDecimal.class), session.getVariance())
-                    .set(field("status", String.class), session.getStatus())
-                    .set(field("business_date", LocalDate.class), session.getBusinessDate()) // Fixes business_date binding
-                    .set(field("created_at", OffsetDateTime.class), session.getCreatedAt())
-                    .set(field("updated_at", OffsetDateTime.class), session.getUpdatedAt())
-                    .returning(field("id", Long.class))
-                    .fetchOne();
+            Record result;
+            try {
+                result = dsl.insertInto(table("register_sessions"))
+                        .set(field("register_id", Long.class), session.getRegisterId())
+                        .set(field("opened_by", Long.class), session.getOpenedBy())
+                        .set(field("closed_by", Long.class), session.getClosedBy())
+                        .set(field("opened_at", OffsetDateTime.class), session.getOpenedAt())
+                        .set(field("closed_at", OffsetDateTime.class), session.getClosedAt())
+                        .set(field("opening_cash", BigDecimal.class), session.getOpeningCash())
+                        .set(field("expected_cash", BigDecimal.class), session.getExpectedCash())
+                        .set(field("closing_cash", BigDecimal.class), session.getClosingCash())
+                        .set(field("variance", BigDecimal.class), session.getVariance())
+                        .set(field("status", String.class), session.getStatus())
+                        .set(field("business_date", LocalDate.class), session.getBusinessDate()) // Fixes business_date binding
+                        .set(field("created_at", OffsetDateTime.class), session.getCreatedAt())
+                        .set(field("updated_at", OffsetDateTime.class), session.getUpdatedAt())
+                        .returning(field("id", Long.class))
+                        .fetchOne();
+            } catch (DataAccessException exception) {
+                // Two sessions opened concurrently for the same register: the partial unique
+                // index uk_register_sessions_open surfaces SQLSTATE 23505. Surface the race
+                // as the module's standard conflict (IllegalStateException -> 409) instead
+                // of a raw database error.
+                if (isUniqueViolation(exception)) {
+                    throw new IllegalStateException(String.format(
+                            "An active session already exists for register ID %d.", session.getRegisterId()));
+                }
+                throw exception;
+            }
 
             if (result == null || result.get("id", Long.class) == null) {
                 throw new IllegalStateException("Failed to insert register session.");
@@ -250,5 +268,70 @@ public class JooqRegisterSessionRepository implements RegisterSessionRepository 
                 .where(condition)
                 .fetchOne(0, Long.class);
         return count != null ? count : 0L;
+    }
+
+    @Override
+    public BigDecimal sumNetCashMovement(Long sessionId) {
+        BigDecimal cashIn = dsl.select(DSL.coalesce(DSL.sum(field("p.amount", BigDecimal.class)), BigDecimal.ZERO))
+                .from(table("payments").as("p"))
+                .join(table("sales").as("s")).on(field("s.id", Long.class).eq(field("p.sale_id", Long.class)))
+                .join(table("payment_methods").as("pm")).on(field("pm.id", Long.class).eq(field("p.payment_method_id", Long.class)))
+                .where(field("s.register_session_id", Long.class).eq(sessionId))
+                .and(field("s.status", String.class).ne(SaleStatus.VOIDED.code()))
+                .and(DSL.upper(field("pm.method_type", String.class)).eq("CASH"))
+                .and(field("p.status", String.class).in(
+                        PaymentStatus.COMPLETED.name(),
+                        PaymentStatus.PARTIALLY_REFUNDED.name(),
+                        PaymentStatus.REFUNDED.name()))
+                .fetchOne(0, BigDecimal.class);
+
+        BigDecimal cashOut = dsl.select(DSL.coalesce(DSL.sum(field("rf.amount", BigDecimal.class)), BigDecimal.ZERO))
+                .from(table("refunds").as("rf"))
+                .join(table("sales").as("s")).on(field("s.id", Long.class).eq(field("rf.sale_id", Long.class)))
+                .join(table("payments").as("p")).on(field("p.id", Long.class).eq(field("rf.payment_id", Long.class)))
+                .join(table("payment_methods").as("pm")).on(field("pm.id", Long.class).eq(field("p.payment_method_id", Long.class)))
+                .where(field("s.register_session_id", Long.class).eq(sessionId))
+                .and(field("s.status", String.class).ne(SaleStatus.VOIDED.code()))
+                .and(DSL.upper(field("pm.method_type", String.class)).eq("CASH"))
+                .and(field("rf.status", String.class).in(
+                        RefundStatus.APPROVED.code(),
+                        RefundStatus.PROCESSING.code(),
+                        RefundStatus.PROCESSED.code()))
+                .fetchOne(0, BigDecimal.class);
+
+        return nvl(cashIn).subtract(nvl(cashOut));
+    }
+
+    @Override
+    public boolean hasAnyRole(Long userId, Long organizationId, List<String> roleCodes) {
+        if (userId == null || roleCodes == null || roleCodes.isEmpty()) {
+            return false;
+        }
+        Condition condition = field("ur.user_id", Long.class).eq(userId)
+                .and(field("r.code", String.class).in(roleCodes));
+        if (organizationId != null) {
+            condition = condition.and(field("r.organization_id", Long.class).eq(organizationId));
+        }
+        Long count = dsl.selectCount()
+                .from(table("user_roles").as("ur"))
+                .join(table("roles").as("r")).on(field("r.id", Long.class).eq(field("ur.role_id", Long.class)))
+                .where(condition)
+                .fetchOne(0, Long.class);
+        return count != null && count > 0;
+    }
+
+    private boolean isUniqueViolation(DataAccessException ex) {
+        SQLException sql = findSqlException(ex);
+        return sql != null && "23505".equals(sql.getSQLState());
+    }
+
+    private SQLException findSqlException(Throwable throwable) {
+        Throwable current = throwable;
+        while (current != null && !(current instanceof SQLException)) current = current.getCause();
+        return current instanceof SQLException sql ? sql : null;
+    }
+
+    private BigDecimal nvl(BigDecimal value) {
+        return value != null ? value : BigDecimal.ZERO;
     }
 }

@@ -52,6 +52,34 @@ public class JooqRestaurantRepository implements RestaurantRepository {
     }
 
     @Override
+    public Optional<String> findTableStatus(Long tableId, Long organizationId) {
+        return dsl.select(field("status", String.class))
+                .from(table("restaurant_tables"))
+                .where(field("id", Long.class).eq(tableId))
+                .and(field("organization_id", Long.class).eq(organizationId))
+                .fetchOptional(field("status", String.class));
+    }
+
+    @Override
+    public Optional<String> findOrderStatus(Long orderId, Long organizationId) {
+        return dsl.select(field("status", String.class))
+                .from(table("restaurant_orders"))
+                .where(field("id", Long.class).eq(orderId))
+                .and(field("organization_id", Long.class).eq(organizationId))
+                .fetchOptional(field("status", String.class));
+    }
+
+    @Override
+    public Long nextOrderNumber() {
+        Long value = dsl.select(field("nextval('restaurant_order_number_seq')", Long.class))
+                .fetchOne(0, Long.class);
+        if (value == null) {
+            throw new IllegalStateException("restaurant_order_number_seq returned no value");
+        }
+        return value;
+    }
+
+    @Override
     public Optional<RestaurantOrderRow> insertOrder(Long organizationId, Long storeId, Long tableId,
                                                     String orderNo, BigDecimal total, OffsetDateTime openedAt,
                                                     Long createdBy) {

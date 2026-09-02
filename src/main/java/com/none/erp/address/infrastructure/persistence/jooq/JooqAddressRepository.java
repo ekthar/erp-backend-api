@@ -138,6 +138,17 @@ public class JooqAddressRepository implements AddressRepository {
                 .execute() > 0;
     }
 
+    @Override
+    public boolean deleteByIdAndOrganizationId(Long id, Long organizationId) {
+        if (organizationId == null) {
+            return false;
+        }
+        return dsl.deleteFrom(table("addresses"))
+                .where(field("id", Long.class).eq(id))
+                .and(field("organization_id", Long.class).eq(organizationId))
+                .execute() > 0;
+    }
+
     private Address mapRecordToAddress(Record r) {
         return new Address(
                 r.get("id", Long.class),

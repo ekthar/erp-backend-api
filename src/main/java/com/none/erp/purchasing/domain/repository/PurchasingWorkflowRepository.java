@@ -8,6 +8,7 @@ import java.util.Optional;
 
 public interface PurchasingWorkflowRepository {
     Optional<PurchaseOrder> lockOrder(Long organizationId, Long orderId);
+    boolean lockReceipt(Long organizationId, Long receiptId);
     Long createReceipt(Long organizationId, PurchaseOrder order, PurchasingDto.ReceiveRequest request, boolean overReceiptApproved, Long approvedBy, String overReceiptReason);
     Optional<Long> findReceipt(Long organizationId, Long receiptId);
     Optional<Long> findReceiptStore(Long organizationId, Long receiptId);

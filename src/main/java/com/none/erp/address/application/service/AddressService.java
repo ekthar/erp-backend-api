@@ -97,10 +97,7 @@ public class AddressService {
     @Transactional
     public void deleteAddress(Long id) {
         Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
-        addressRepository.findById(id, organizationId)
-                .orElseThrow(() -> new IllegalArgumentException("Address not found with ID: " + id));
-
-        boolean deleted = addressRepository.deleteById(id);
+        boolean deleted = addressRepository.deleteByIdAndOrganizationId(id, organizationId);
         if (!deleted) {
             throw new IllegalArgumentException("Address not found with ID: " + id);
         }

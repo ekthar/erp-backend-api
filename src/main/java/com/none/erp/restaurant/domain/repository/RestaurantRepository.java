@@ -37,6 +37,13 @@ public interface RestaurantRepository {
 
     Long findTableStoreId(Long tableId);
 
+    Optional<String> findTableStatus(Long tableId, Long organizationId);
+
+    Optional<String> findOrderStatus(Long orderId, Long organizationId);
+
+    /** Next concurrency-safe number from the restaurant_order_number_seq DB sequence. */
+    Long nextOrderNumber();
+
     Optional<RestaurantOrderRow> insertOrder(
             Long organizationId,
             Long storeId,

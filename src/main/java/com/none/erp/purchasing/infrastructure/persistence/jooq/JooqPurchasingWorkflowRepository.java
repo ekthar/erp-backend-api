@@ -125,6 +125,27 @@ public class JooqPurchasingWorkflowRepository implements PurchasingWorkflowRepos
   }
 
   @Override
+  public boolean lockReceipt(Long org, Long receiptId) {
+    boolean locked =
+        dsl.select(field("id", Long.class))
+            .from(RECEIPTS)
+            .where(field("organization_id", Long.class).eq(org))
+            .and(field("id", Long.class).eq(receiptId))
+            .forUpdate()
+            .fetchOptional()
+            .isPresent();
+    if (!locked) return false;
+    // Lock the receipt lines too so concurrent returns of the same receipt serialize
+    // before the check-then-act coverage validation in receiptCoversReturnLines.
+    dsl.select(field("id", Long.class))
+        .from(RECEIPT_LINES)
+        .where(field("goods_receipt_id", Long.class).eq(receiptId))
+        .forUpdate()
+        .fetch();
+    return true;
+  }
+
+  @Override
   public Optional<Long> findReceipt(Long org, Long id) {
     return dsl.select(field("id", Long.class))
         .from(RECEIPTS)
@@ -368,50 +389,59 @@ public class JooqPurchasingWorkflowRepository implements PurchasingWorkflowRepos
     Long invoiceId = null;
     List<ReturnTaxSnapshot> snapshots = new ArrayList<>();
     for (var line : request.lines()) {
-      Record invoiceLine =
+      // Aggregate every invoice line that covered this receipt line. With split
+      // invoicing a single (receipt line, product, unit) can appear on several
+      // invoice lines, so prorating against the latest one alone can exceed 1.
+      var qtyField = field("coalesce(sum(quantity), 0)", BigDecimal.class);
+      var taxField = field("coalesce(sum(tax_amount), 0)", BigDecimal.class);
+      var cgstField = field("coalesce(sum(cgst_amount), 0)", BigDecimal.class);
+      var sgstField = field("coalesce(sum(sgst_amount), 0)", BigDecimal.class);
+      var igstField = field("coalesce(sum(igst_amount), 0)", BigDecimal.class);
+      var cessField = field("coalesce(sum(cess_amount), 0)", BigDecimal.class);
+      Record covered =
           dsl.select(
-                  field("purchase_invoice_id", Long.class),
-                  field("quantity", BigDecimal.class),
-                  field("tax_amount", BigDecimal.class),
-                  field("cgst_amount", BigDecimal.class),
-                  field("sgst_amount", BigDecimal.class),
-                  field("igst_amount", BigDecimal.class),
-                  field("cess_amount", BigDecimal.class))
+                  field("max(purchase_invoice_id)", Long.class).as("invoice_id"),
+                  qtyField,
+                  taxField,
+                  cgstField,
+                  sgstField,
+                  igstField,
+                  cessField)
               .from(INVOICE_LINES)
               .where(field("goods_receipt_line_id", Long.class).eq(line.goodsReceiptLineId()))
               .and(field("product_id", Long.class).eq(line.productId()))
               .and(field("product_unit_id", Long.class).eq(line.productUnitId()))
-              .orderBy(field("purchase_invoice_id", Long.class).desc())
-              .limit(1)
               .fetchOne();
-      if (invoiceLine == null)
+      if (covered == null || covered.get(qtyField).signum() <= 0)
         throw new IllegalStateException("Purchase return requires a posted purchase invoice line");
-      if (invoiceId == null) invoiceId = invoiceLine.get(field("purchase_invoice_id", Long.class));
-      BigDecimal sourceQty = invoiceLine.get(field("quantity", BigDecimal.class));
+      Long coveredInvoiceId = covered.get(field("invoice_id", Long.class));
+      if (invoiceId == null) invoiceId = coveredInvoiceId;
+      BigDecimal sourceQty = covered.get(qtyField);
       BigDecimal ratio = line.quantity().divide(sourceQty, 8, java.math.RoundingMode.HALF_UP);
+      if (ratio.compareTo(BigDecimal.ONE) > 0) ratio = BigDecimal.ONE;
       BigDecimal tax =
-          invoiceLine
-              .get(field("tax_amount", BigDecimal.class))
+          covered
+              .get(taxField)
               .multiply(ratio)
               .setScale(2, java.math.RoundingMode.HALF_UP);
       BigDecimal cgst =
-          invoiceLine
-              .get(field("cgst_amount", BigDecimal.class))
+          covered
+              .get(cgstField)
               .multiply(ratio)
               .setScale(2, java.math.RoundingMode.HALF_UP);
       BigDecimal sgst =
-          invoiceLine
-              .get(field("sgst_amount", BigDecimal.class))
+          covered
+              .get(sgstField)
               .multiply(ratio)
               .setScale(2, java.math.RoundingMode.HALF_UP);
       BigDecimal igst =
-          invoiceLine
-              .get(field("igst_amount", BigDecimal.class))
+          covered
+              .get(igstField)
               .multiply(ratio)
               .setScale(2, java.math.RoundingMode.HALF_UP);
       BigDecimal cess =
-          invoiceLine
-              .get(field("cess_amount", BigDecimal.class))
+          covered
+              .get(cessField)
               .multiply(ratio)
               .setScale(2, java.math.RoundingMode.HALF_UP);
       snapshots.add(new ReturnTaxSnapshot(line, tax, cgst, sgst, igst, cess));

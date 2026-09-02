@@ -8,6 +8,7 @@ import com.none.erp.restaurant.domain.repository.RestaurantRepository.Restaurant
 import com.none.erp.restaurant.domain.repository.RestaurantRepository.RestaurantTableRow;
 import com.none.erp.shared.infrastructure.exception.MissingOrganizationContextException;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
+import com.none.erp.shared.domain.status.StatusTransitions;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -43,18 +44,22 @@ public class RestaurantService {
     @Transactional
     public RestaurantDto.RestaurantOrderResponse createOrder(RestaurantDto.CreateRestaurantOrderRequest request) {
         Long org = requiredOrg();
-        if (request.tableId() != null && !restaurantRepository.tableExistsInOrganization(request.tableId(), org)) {
-            throw new IllegalArgumentException("Restaurant table does not belong to the organization");
-        }
-        String orderNo = "RO-" + System.currentTimeMillis();
+        String orderNo = "RO-" + restaurantRepository.nextOrderNumber();
         // Derive store_id from the table when possible — restaurant_tables is restaurant-owned.
         // Do NOT query cross-module registers/register_sessions; V509 makes those columns nullable.
         Long storeId = null;
         if (request.tableId() != null) {
-            try {
-                storeId = restaurantRepository.findTableStoreId(request.tableId());
-            } catch (Exception ignored) {
-                // store derivation is best-effort; the order stays store-less
+            if (!restaurantRepository.tableExistsInOrganization(request.tableId(), org)) {
+                throw new IllegalArgumentException("Restaurant table does not belong to the organization");
+            }
+            String tableStatus = restaurantRepository.findTableStatus(request.tableId(), org)
+                    .orElseThrow(() -> new IllegalArgumentException("Restaurant table does not belong to the organization"));
+            if (!RestaurantTableStatus.AVAILABLE.code().equals(tableStatus)) {
+                throw new IllegalStateException("Restaurant table is not available: " + request.tableId());
+            }
+            storeId = restaurantRepository.findTableStoreId(request.tableId());
+            if (storeId == null) {
+                throw new IllegalArgumentException("Restaurant table has no store assigned: " + request.tableId());
             }
         }
         OffsetDateTime now = OffsetDateTime.now();
@@ -80,6 +85,11 @@ public class RestaurantService {
         if (!API_ORDER_STATUSES.contains(orderStatus)) {
             throw new IllegalArgumentException("Invalid restaurant order status");
         }
+        String currentStatus = restaurantRepository.findOrderStatus(id, org)
+                .orElseThrow(() -> new IllegalArgumentException("Restaurant order was not found"));
+        StatusTransitions.require(RestaurantOrderStatus.fromCode(currentStatus), orderStatus,
+                () -> new IllegalStateException("Illegal restaurant order status transition from "
+                        + currentStatus + " to " + normalized));
         RestaurantOrderRow row = restaurantRepository
                 .updateOrderStatus(id, org, orderStatus.code(), OffsetDateTime.now())
                 .orElseThrow(() -> new IllegalArgumentException("Restaurant order was not found"));

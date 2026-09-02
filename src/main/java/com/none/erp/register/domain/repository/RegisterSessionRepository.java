@@ -5,6 +5,7 @@ import com.none.erp.shared.application.dto.ResponseDto;
 import com.none.erp.shared.domain.security.DataScopeType;
 import jakarta.validation.constraints.NotNull;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
 
@@ -15,4 +16,20 @@ public interface RegisterSessionRepository {
     RegisterSession save(RegisterSession session);
     Long sessionExists(@NotNull Long registerId, Long storeId);
     Long findByOpenedUser(@NotNull Long openedById, Long storeId, Long organizationId);
+
+    /**
+     * Sums the net cash movement recorded for a register session: completed CASH payments
+     * on the session's non-voided sales minus completed CASH refunds against those sales.
+     * Used to compute the expected drawer cash server-side when closing a session.
+     *
+     * @return net cash movement (cash in minus cash out); never null
+     */
+    BigDecimal sumNetCashMovement(Long sessionId);
+
+    /**
+     * Whether the given user holds any of the supplied role codes (scoped to the
+     * organization when one is provided). Backs privileged operations such as a
+     * manager closing a session opened by another user.
+     */
+    boolean hasAnyRole(Long userId, Long organizationId, List<String> roleCodes);
 }

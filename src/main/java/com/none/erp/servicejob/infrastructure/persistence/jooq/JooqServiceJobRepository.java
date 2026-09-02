@@ -36,6 +36,16 @@ public class JooqServiceJobRepository implements ServiceJobRepository {
     }
 
     @Override
+    public Long nextJobNumber() {
+        Long value = dsl.select(field("nextval('service_job_number_seq')", Long.class))
+                .fetchOne(0, Long.class);
+        if (value == null) {
+            throw new IllegalStateException("service_job_number_seq returned no value");
+        }
+        return value;
+    }
+
+    @Override
     public Optional<ServiceJobRow> updateStatus(Long id, Long organizationId, String status,
                                                 OffsetDateTime closedAt, OffsetDateTime updatedAt) {
         Record row = dsl.update(table("service_jobs"))

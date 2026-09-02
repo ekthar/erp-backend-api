@@ -3,7 +3,6 @@ package com.none.erp.organization.application.service;
 import com.none.erp.organization.application.dto.OrganizationDto;
 import com.none.erp.organization.application.dto.OrganizationDto.*;
 import com.none.erp.organization.domain.exception.OrganizationAlreadyExistsException;
-import com.none.erp.organization.domain.exception.OrganizationNotFoundException;
 import com.none.erp.organization.domain.model.Organization;
 import com.none.erp.organization.domain.repository.OrganizationRepository;
 import com.none.erp.shared.application.dto.PageResponse;
@@ -51,9 +50,10 @@ public class OrganizationService {
 
     @Transactional(readOnly = true)
     public OrganizationResponse getOrganizationById(Long id) {
-        return organizationRepository.findById(id)
+        Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
+        return organizationRepository.findByIdAndOrganizationId(id, organizationId)
                 .map(this::mapToResponse)
-                .orElseThrow(() -> new OrganizationNotFoundException(id));
+                .orElseThrow(() -> new IllegalArgumentException("Organization not found"));
     }
 
     @Transactional(readOnly = true)
@@ -69,8 +69,9 @@ public class OrganizationService {
 
     @Transactional
     public OrganizationResponse updateOrganization(Long id, UpdateOrganizationRequest request) {
-        Organization existing = organizationRepository.findById(id)
-                .orElseThrow(() -> new OrganizationNotFoundException(id));
+        Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
+        Organization existing = organizationRepository.findByIdAndOrganizationId(id, organizationId)
+                .orElseThrow(() -> new IllegalArgumentException("Organization not found"));
 
         boolean activeStatus = request.isActive() != null ? request.isActive() : existing.isActive();
 

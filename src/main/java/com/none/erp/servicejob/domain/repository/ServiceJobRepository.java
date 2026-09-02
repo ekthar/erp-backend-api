@@ -26,6 +26,9 @@ public interface ServiceJobRepository {
             OffsetDateTime receivedAt
     );
 
+    /** Next concurrency-safe number from the service_job_number_seq DB sequence. */
+    Long nextJobNumber();
+
     Optional<ServiceJobRow> updateStatus(
             Long id,
             Long organizationId,

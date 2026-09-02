@@ -6,6 +6,7 @@ import com.none.erp.servicejob.domain.repository.ServiceJobRepository;
 import com.none.erp.servicejob.domain.repository.ServiceJobRepository.ServiceJobRow;
 import com.none.erp.shared.infrastructure.exception.MissingOrganizationContextException;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
+import com.none.erp.shared.domain.status.StatusTransitions;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,7 +32,7 @@ public class ServiceJobService {
     @Transactional
     public ServiceJobDto.ServiceJobResponse createJob(ServiceJobDto.CreateServiceJobRequest request) {
         Long org = requiredOrg();
-        String jobNo = "JOB-" + System.currentTimeMillis();
+        String jobNo = "JOB-" + serviceJobRepository.nextJobNumber();
         String desc = request.description().trim();
         OffsetDateTime now = OffsetDateTime.now();
         Long id = serviceJobRepository.insert(org, request.customerId(), jobNo, desc, now, now);
@@ -56,6 +57,12 @@ public class ServiceJobService {
         if (!API_STATUSES.contains(jobStatus)) {
             throw new IllegalArgumentException("Invalid service job status");
         }
+        String currentStatus = serviceJobRepository.findByIdAndOrganizationId(id, org)
+                .orElseThrow(() -> new IllegalArgumentException("Service job was not found"))
+                .status();
+        StatusTransitions.require(ServiceJobStatus.fromCode(currentStatus), jobStatus,
+                () -> new IllegalStateException("Illegal service job status transition from "
+                        + currentStatus + " to " + normalized));
         OffsetDateTime now = OffsetDateTime.now();
         ServiceJobRow row = serviceJobRepository
                 .updateStatus(id, org, jobStatus.code(),

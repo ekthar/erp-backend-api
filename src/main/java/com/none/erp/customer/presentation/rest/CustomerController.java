@@ -47,28 +47,28 @@ public class CustomerController {
 
     @GetMapping("/{id}")
     @PreAuthorize("hasAuthority('customers:read')")
-    public CustomerDto.CustomerResponse get(@PathVariable Long id) {
-        return service.get(id);
+    public ResponseEntity<CustomerDto.CustomerResponse> get(@PathVariable Long id) {
+        return ResponseEntity.ok(service.get(id));
     }
 
     @PutMapping("/{id}")
     @PreAuthorize("hasAuthority('customers:update')")
-    public CustomerDto.CustomerResponse update(
+    public ResponseEntity<CustomerDto.CustomerResponse> update(
             @PathVariable Long id, @Valid @RequestBody CustomerDto.UpdateCustomerRequest request) {
-        return service.update(id, request);
+        return ResponseEntity.ok(service.update(id, request));
     }
 
     @PostMapping("/{id}/activate")
     @PreAuthorize("hasAuthority('customers:activate')")
-    public CustomerDto.CustomerResponse activate(
+    public ResponseEntity<CustomerDto.CustomerResponse> activate(
             @PathVariable Long id, @Valid @RequestBody CustomerDto.StatusChangeRequest request) {
-        return service.changeStatus(id, true, request);
+        return ResponseEntity.ok(service.changeStatus(id, true, request));
     }
 
     @PostMapping("/{id}/deactivate")
     @PreAuthorize("hasAuthority('customers:deactivate')")
-    public CustomerDto.CustomerResponse deactivate(
+    public ResponseEntity<CustomerDto.CustomerResponse> deactivate(
             @PathVariable Long id, @Valid @RequestBody CustomerDto.StatusChangeRequest request) {
-        return service.changeStatus(id, false, request);
+        return ResponseEntity.ok(service.changeStatus(id, false, request));
     }
 }

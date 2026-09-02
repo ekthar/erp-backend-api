@@ -96,8 +96,9 @@ public class JooqCategoryRepository implements CategoryRepository {
         Condition condition = JooqConditions.organizationScope(field("organization_id", Long.class), organizationId);
         if (search != null && !search.isBlank()) {
             String pattern = "%" + search.trim().toLowerCase() + "%";
-            condition = condition.and(lower(field("code", String.class)).like(pattern.toLowerCase()))
+            Condition searchMatch = lower(field("code", String.class)).like(pattern.toLowerCase())
                     .or(lower(field("name", String.class)).like(pattern.toLowerCase()));
+            condition = condition.and(searchMatch);
         }
         return condition;
     }

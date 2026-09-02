@@ -5,11 +5,11 @@ import com.none.erp.employee.application.service.EmployeeAttendanceService;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -24,9 +24,8 @@ public class EmployeeAttendanceController {
     }
 
     @PostMapping
-    @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAuthority('employees:attendance')")
-    public EmployeeDto.AttendanceResponse record(@Valid @RequestBody EmployeeDto.AttendanceRequest request) {
-        return service.recordAttendance(request);
+    public ResponseEntity<EmployeeDto.AttendanceResponse> record(@Valid @RequestBody EmployeeDto.AttendanceRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(service.recordAttendance(request));
     }
 }

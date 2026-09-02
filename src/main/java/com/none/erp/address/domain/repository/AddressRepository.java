@@ -11,4 +11,5 @@ public interface AddressRepository {
     long count();
     Address save(Address address);
     boolean deleteById(Long id);
+    boolean deleteByIdAndOrganizationId(Long id, Long organizationId);
 }

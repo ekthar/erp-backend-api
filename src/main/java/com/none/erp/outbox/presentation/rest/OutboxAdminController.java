@@ -5,6 +5,7 @@ import com.none.erp.outbox.application.service.OutboxAdminService;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -35,14 +36,14 @@ public class OutboxAdminController {
 
     @GetMapping("/dead-letter")
     @PreAuthorize("hasAuthority('outbox:manage')")
-    public List<OutboxDto.DeadLetterResponse> listDeadLettered(
+    public ResponseEntity<List<OutboxDto.DeadLetterResponse>> listDeadLettered(
             @RequestParam(defaultValue = "50") @Min(1) @Max(200) int limit) {
-        return outboxAdminService.listDeadLettered(limit);
+        return ResponseEntity.ok(outboxAdminService.listDeadLettered(limit));
     }
 
     @PostMapping("/dead-letter/{id}/requeue")
     @PreAuthorize("hasAuthority('outbox:manage')")
-    public OutboxDto.RequeueResponse requeue(@PathVariable @NotNull Long id) {
-        return outboxAdminService.requeue(id);
+    public ResponseEntity<OutboxDto.RequeueResponse> requeue(@PathVariable @NotNull Long id) {
+        return ResponseEntity.ok(outboxAdminService.requeue(id));
     }
 }
