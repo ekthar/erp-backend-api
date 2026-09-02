@@ -23,6 +23,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -31,6 +32,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -49,6 +51,7 @@ class TwoFactorServiceTest {
     @Mock private EmailNotificationService emailNotificationService;
     @Mock private SmsNotificationService smsNotificationService;
     @Mock private AuditLogWriter auditLogWriter;
+    @Mock private PasswordEncoder passwordEncoder;
 
     private final OtpCodeService otpCodeService = new OtpCodeService();
     private TwoFactorService service;
@@ -59,7 +62,8 @@ class TwoFactorServiceTest {
     @BeforeEach
     void setUp() {
         service = new TwoFactorService(settingsRepository, challengeRepository, userRepository,
-                otpCodeService, emailNotificationService, smsNotificationService, auditLogWriter);
+                otpCodeService, emailNotificationService, smsNotificationService, auditLogWriter,
+                passwordEncoder);
     }
 
     @AfterEach
@@ -124,16 +128,46 @@ class TwoFactorServiceTest {
     @Test
     void disableForCurrentUserDisablesRevokesChallengesAndAudits() {
         CurrentUserContext.set(USER_ID, ORG_ID);
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user(USER_ID, ORG_ID, true)));
+        when(passwordEncoder.matches("password", "hash")).thenReturn(true);
         when(settingsRepository.findByUserIdAndOrganizationId(USER_ID, ORG_ID))
                 .thenReturn(Optional.of(enabledSettings(DeliveryChannel.EMAIL)));
         when(settingsRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        TwoFactorStatusResponse status = service.disableForCurrentUser();
+        TwoFactorStatusResponse status = service.disableForCurrentUser("password");
 
         assertThat(status.enabled()).isFalse();
         verify(challengeRepository).consumePendingForUser(eq(USER_ID), eq(ORG_ID), any());
         verify(auditLogWriter).write(eq(ORG_ID), eq(USER_ID), eq("TWO_FACTOR_SETTINGS"), eq(USER_ID),
                 eq("TWO_FACTOR_DISABLED"), anyString(), anyString());
+    }
+
+    @Test
+    void disableForCurrentUserRejectsWrongPasswordAndDoesNotDisable() {
+        CurrentUserContext.set(USER_ID, ORG_ID);
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user(USER_ID, ORG_ID, true)));
+        when(passwordEncoder.matches("wrong", "hash")).thenReturn(false);
+
+        assertThatThrownBy(() -> service.disableForCurrentUser("wrong"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Password confirmation is required");
+
+        verify(settingsRepository, never()).save(any());
+        verify(challengeRepository, never()).consumePendingForUser(anyLong(), anyLong(), any());
+    }
+
+    @Test
+    void disableForCurrentUserRejectsMissingPasswordWithoutEncoding() {
+        CurrentUserContext.set(USER_ID, ORG_ID);
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user(USER_ID, ORG_ID, true)));
+
+        assertThatThrownBy(() -> service.disableForCurrentUser(null))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.disableForCurrentUser("  "))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        verify(passwordEncoder, never()).matches(anyString(), anyString());
+        verify(settingsRepository, never()).save(any());
     }
 
     // ---- admin force -----------------------------------------------------
@@ -267,6 +301,8 @@ class TwoFactorServiceTest {
         when(challengeRepository.findByChallengeRef("ref")).thenReturn(Optional.of(challenge));
         when(settingsRepository.findByUserIdAndOrganizationId(USER_ID, ORG_ID))
                 .thenReturn(Optional.of(enabledSettings(DeliveryChannel.EMAIL)));
+        when(challengeRepository.markConsumed(eq(1L), eq(ORG_ID), any()))
+                .thenReturn(1);
         User user = user(USER_ID, ORG_ID, true);
         when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
 
@@ -274,7 +310,7 @@ class TwoFactorServiceTest {
 
         assertThat(result).isSameAs(user);
         verify(challengeRepository).markConsumed(eq(1L), eq(ORG_ID), any());
-        verify(challengeRepository, never()).incrementAttempt(anyLong(), anyLong());
+        verify(challengeRepository, never()).incrementAttemptIfOpen(anyLong(), anyLong(), anyInt());
     }
 
     @Test
@@ -284,10 +320,11 @@ class TwoFactorServiceTest {
         when(challengeRepository.findByChallengeRef("ref")).thenReturn(Optional.of(challenge));
         when(settingsRepository.findByUserIdAndOrganizationId(USER_ID, ORG_ID))
                 .thenReturn(Optional.of(enabledSettings(DeliveryChannel.EMAIL)));
+        when(challengeRepository.incrementAttemptIfOpen(1L, ORG_ID, TwoFactorService.MAX_ATTEMPTS)).thenReturn(1);
 
         assertThatThrownBy(() -> service.verifyChallenge("ref", "000000"))
                 .isInstanceOf(BadCredentialsException.class);
-        verify(challengeRepository).incrementAttempt(1L, ORG_ID);
+        verify(challengeRepository).incrementAttemptIfOpen(1L, ORG_ID, TwoFactorService.MAX_ATTEMPTS);
         verify(challengeRepository, never()).markConsumed(anyLong(), anyLong(), any());
     }
 
@@ -319,7 +356,7 @@ class TwoFactorServiceTest {
                 .isInstanceOf(BadCredentialsException.class);
         // A non-LOGIN challenge must never complete a login, regardless of a correct code.
         verify(challengeRepository, never()).markConsumed(anyLong(), anyLong(), any());
-        verify(challengeRepository, never()).incrementAttempt(anyLong(), anyLong());
+        verify(challengeRepository, never()).incrementAttemptIfOpen(anyLong(), anyLong(), anyInt());
         verify(userRepository, never()).findById(anyLong());
     }
 
@@ -332,7 +369,7 @@ class TwoFactorServiceTest {
         assertThatThrownBy(() -> service.verifyChallenge("ref", "123456"))
                 .isInstanceOf(BadCredentialsException.class);
         verify(challengeRepository, never()).markConsumed(anyLong(), anyLong(), any());
-        verify(challengeRepository, never()).incrementAttempt(anyLong(), anyLong());
+        verify(challengeRepository, never()).incrementAttemptIfOpen(anyLong(), anyLong(), anyInt());
     }
 
     @Test

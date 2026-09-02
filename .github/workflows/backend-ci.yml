@@ -47,11 +47,24 @@ jobs:
           fi
       - name: Verify migrations and tests
         run: ./mvnw -B test
+      - name: Run Testcontainers integration tests
+        # *IT.java classes are excluded from the default surefire run; execute them
+        # explicitly. ubuntu-latest provides Docker for the Testcontainers engine.
+        run: ./mvnw -B test -Dtest=SalePaymentLedgerFlowIT -DfailIfNoTests=false
       - name: Publish test reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: surefire-reports
           path: target/surefire-reports/**
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Upload JaCoCo coverage report
+        # Report-only: coverage is published for inspection, no thresholds gate the build.
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jacoco-report
+          path: target/site/jacoco/**
           if-no-files-found: warn
           retention-days: 7

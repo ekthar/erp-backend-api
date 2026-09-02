@@ -281,12 +281,36 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
-                    <!-- Load Mockito as a static javaagent instead of self-attaching.
+                    <!-- Load Mockito as a static javaagent instead of self-attaching, and
+                         prepend @{argLine} which jacoco-maven-plugin's prepare-agent sets so
+                         test runs execute with the coverage agent attached.
                          Uses @{...} (not ${...}) so the property is resolved at test
                          runtime, after dependency:properties has run.
                          (see https://javadoc.io/doc/org.mockito/mockito-core/latest/org/mockito/org/mockito/Mockito.html#0.3) -->
-                    <argLine>-javaagent:@{org.mockito:mockito-core:jar} -XX:+EnableDynamicAgentLoading</argLine>
+                    <argLine>@{argLine} -javaagent:@{org.mockito:mockito-core:jar} -XX:+EnableDynamicAgentLoading</argLine>
                 </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>prepare-agent</id>
+                        <goals>
+                            <goal>prepare-agent</goal>
+                        </goals>
+                    </execution>
+                    <!-- Report-only for now (no coverage gate): the HTML/XML report is
+                         produced at the end of `mvn test` so CI and local runs both
+                         publish coverage without failing the build on thresholds. -->
+                    <execution>
+                        <id>report</id>
+                        <phase>test</phase>
+                        <goals>
+                            <goal>report</goal>
+                        </goals>
+                    </execution>
+                </executions>
             </plugin>
             <plugin>
                 <groupId>org.springframework.boot</groupId>

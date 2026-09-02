@@ -6,6 +6,7 @@ import com.none.erp.payment.domain.model.Payment;
 import com.none.erp.payment.domain.repository.PaymentRepository;
 import com.none.erp.payment.event.PaymentCapturedEvent;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
+import org.mockito.ArgumentCaptor;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -25,10 +26,12 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 class PaymentServiceTest {
     @Mock PaymentRepository payments;
+    @Mock com.none.erp.payment.domain.repository.RefundRepository refundRepository;
+    @Mock com.none.erp.sale.domain.repository.SaleRepository saleRepository;
     @Mock OutboxEventAppender outboxEventAppender;
 
     private PaymentService service() {
-        return new PaymentService(payments, outboxEventAppender);
+        return new PaymentService(payments, refundRepository, saleRepository, outboxEventAppender);
     }
 
     @AfterEach
@@ -59,11 +62,19 @@ class PaymentServiceTest {
                 .hasMessageContaining("not found");
     }
 
+    private com.none.erp.sale.domain.model.Sale orgSale() {
+        com.none.erp.sale.domain.model.Sale sale = org.mockito.Mockito.mock(com.none.erp.sale.domain.model.Sale.class);
+        when(sale.getOrganizationId()).thenReturn(42L);
+        when(saleRepository.findById(90L, 42L)).thenReturn(java.util.Optional.of(sale));
+        return sale;
+    }
+
     @Test
     void regularUserCannotOverrideWriteOrganization() {
         CurrentUserContext.set(7L, 42L);
         var request = new PaymentDto.CreatePaymentRequest(90L, 3L, new BigDecimal("25.00"),
-                "INR", "pay_1", "auth_1", "COMPLETED", OffsetDateTime.now(), 7L);
+                "INR", "pay_1", "auth_1", "COMPLETED", OffsetDateTime.now(), 7L, null);
+        orgSale();
         when(payments.save(any(Payment.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         var response = service().createPayment(99L, request);
@@ -73,28 +84,16 @@ class PaymentServiceTest {
     }
 
     @Test
-    void createPaymentAppendsPaymentCapturedEventToTheOutbox() {
+    void createPaymentForcesPendingStatusAndDoesNotEmitCapturedEvent() {
         CurrentUserContext.set(7L, 42L);
         var request = new PaymentDto.CreatePaymentRequest(90L, 3L, new BigDecimal("25.00"),
-                "INR", "pay_1", "auth_1", "COMPLETED", OffsetDateTime.now(), 7L);
-        when(payments.save(any(Payment.class))).thenAnswer(invocation -> {
-            Payment p = invocation.getArgument(0);
-            return new Payment(11L, p.getOrganizationId(), p.getSaleId(), p.getPaymentMethodId(),
-                    p.getAmount(), p.getCurrency(), p.getReferenceNo(), p.getAuthorizationCode(),
-                    p.getStatus(), p.getPaidAt(), p.getReceivedBy(), OffsetDateTime.now());
-        });
+                "INR", "pay_1", "auth_1", "COMPLETED", OffsetDateTime.now(), 7L, "idem-1");
+        orgSale();
+        when(payments.save(any(Payment.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        service().createPayment(99L, request);
+        var response = service().createPayment(99L, request);
 
-        ArgumentCaptor<PaymentCapturedEvent> captor = ArgumentCaptor.forClass(PaymentCapturedEvent.class);
-        verify(outboxEventAppender).append(captor.capture());
-        PaymentCapturedEvent event = captor.getValue();
-        assertThat(event.organizationId()).isEqualTo(42L);
-        assertThat(event.paymentId()).isEqualTo(11L);
-        assertThat(event.saleId()).isEqualTo(90L);
-        assertThat(event.aggregateType()).isEqualTo("PAYMENT");
-        assertThat(event.eventType()).isEqualTo("PAYMENT_CAPTURED");
-        assertThat(event.eventVersion()).isEqualTo(1);
-        assertThat(event.amount()).isEqualByComparingTo("25.00");
+        assertThat(response.status()).isEqualTo("PENDING");
+        verify(outboxEventAppender, never()).append(any());
     }
 }

@@ -76,9 +76,15 @@ class RegisterSessionConcurrencyTest {
         CurrentUserContextSupport.clear();
     }
 
+    private void stubStoreInOrganization() {
+        when(storeRepository.findByIdAndOrganizationId(STORE_ID, ORG_ID))
+                .thenReturn(Optional.of(DomainFixtures.store(STORE_ID, ORG_ID)));
+    }
+
     @Test
     void openSessionRejectsSecondOpenWhenRegisterAlreadyHasActiveSession() {
         CurrentUserContextSupport.asUserInStore(USER_ID, ORG_ID, STORE_ID);
+        stubStoreInOrganization();
         when(registerRepository.findByIdAndStoreId(REGISTER_ID, STORE_ID))
                 .thenReturn(Optional.of(DomainFixtures.register(REGISTER_ID, ORG_ID, STORE_ID)));
         when(sessionRepository.sessionExists(REGISTER_ID, STORE_ID)).thenReturn(1L);
@@ -94,6 +100,7 @@ class RegisterSessionConcurrencyTest {
     @Test
     void openSessionRejectsSecondOpenWhenUserAlreadyHoldsActiveSession() {
         CurrentUserContextSupport.asUserInStore(USER_ID, ORG_ID, STORE_ID);
+        stubStoreInOrganization();
         when(registerRepository.findByIdAndStoreId(REGISTER_ID, STORE_ID))
                 .thenReturn(Optional.of(DomainFixtures.register(REGISTER_ID, ORG_ID, STORE_ID)));
         when(sessionRepository.sessionExists(REGISTER_ID, STORE_ID)).thenReturn(0L);
@@ -110,6 +117,7 @@ class RegisterSessionConcurrencyTest {
     @Test
     void closeSessionRejectsDoubleCloseOnAlreadyClosedSession() {
         CurrentUserContextSupport.asUserInStore(USER_ID, ORG_ID, STORE_ID);
+        stubStoreInOrganization();
         when(sessionRepository.findByIdAndStoreId(SESSION_ID, STORE_ID))
                 .thenReturn(Optional.of(DomainFixtures.closedSession(SESSION_ID, REGISTER_ID, USER_ID, USER_ID)));
 
@@ -124,6 +132,7 @@ class RegisterSessionConcurrencyTest {
     @Test
     void closeSessionShortCircuitsToNotFoundWhenSessionConcurrentlyDeleted() {
         CurrentUserContextSupport.asUserInStore(USER_ID, ORG_ID, STORE_ID);
+        stubStoreInOrganization();
         when(sessionRepository.findByIdAndStoreId(SESSION_ID, STORE_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.closeSession(SESSION_ID,

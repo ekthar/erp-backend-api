@@ -84,7 +84,7 @@ class SaleServiceTest {
                 salePriceRepository, sessionRepository, movementRepository, inventoryMovementService,
                 auditLogWriter, mapper(), paymentPortProvider, saleFailureStateService,
                 saleCalculator, taxContextResolver, recalculationService, domainEventPublisher,
-                pricingSnapshotWriterProvider);
+                pricingSnapshotWriterProvider, false);
     }
 
     private Register register() {

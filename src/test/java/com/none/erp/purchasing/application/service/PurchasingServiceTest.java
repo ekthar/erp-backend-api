@@ -210,6 +210,8 @@ class PurchasingServiceTest {
     @Test
     void rejectsDuplicateReceiptProductLines() {
         when(workflow.lockOrder(42L, 10L)).thenReturn(Optional.of(order("APPROVED", 1L)));
+        // Warehouse binding is validated before line-level validation.
+        when(warehouseContract.belongsToStore(42L, 1L, 3L)).thenReturn(true);
         PurchasingDto.ReceiveRequest request = new PurchasingDto.ReceiveRequest(
                 3L,
                 List.of(

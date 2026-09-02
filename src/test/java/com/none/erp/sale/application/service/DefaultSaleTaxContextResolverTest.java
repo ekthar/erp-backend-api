@@ -34,10 +34,12 @@ class DefaultSaleTaxContextResolverTest {
     @Mock private TaxRegistrationRepository taxRegistrationRepository;
     @Mock private EffectiveTaxRateRepository effectiveTaxRateRepository;
     @Mock private CustomerShipToStateResolver customerShipToStateResolver;
+    @Mock private com.none.erp.sale.domain.repository.SalePriceRepository salePriceRepository;
 
     private DefaultSaleTaxContextResolver resolver() {
         return new DefaultSaleTaxContextResolver(
-                taxRegistrationRepository, effectiveTaxRateRepository, customerShipToStateResolver);
+                taxRegistrationRepository, effectiveTaxRateRepository, customerShipToStateResolver,
+                salePriceRepository);
     }
 
     private Sale saleWithLine() {

@@ -160,9 +160,9 @@ class AddressServiceTest {
     }
 
     @Test
-    void deleteAddressThrowsWhenNotFound() {
+    void deleteAddressThrowsWhenScopedDeleteAffectsNoRows() {
         CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
-        when(addressRepository.findById(5L, ORG_ID)).thenReturn(Optional.empty());
+        when(addressRepository.deleteByIdAndOrganizationId(5L, ORG_ID)).thenReturn(false);
 
         assertThatThrownBy(() -> service.deleteAddress(5L))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -171,26 +171,14 @@ class AddressServiceTest {
     }
 
     @Test
-    void deleteAddressThrowsWhenDeleteReturnsFalse() {
+    void deleteAddressSucceedsWhenScopedDeleteAffectsRows() {
         CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
-        when(addressRepository.findById(5L, ORG_ID)).thenReturn(Optional.of(DomainFixtures.address(5L, ORG_ID, null)));
-        when(addressRepository.deleteById(5L)).thenReturn(false);
-
-        assertThatThrownBy(() -> service.deleteAddress(5L))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("Address not found");
-    }
-
-    @Test
-    void deleteAddressSucceedsWhenExistingAndDeleted() {
-        CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
-        when(addressRepository.findById(5L, ORG_ID)).thenReturn(Optional.of(DomainFixtures.address(5L, ORG_ID, null)));
-        when(addressRepository.deleteById(5L)).thenReturn(true);
+        when(addressRepository.deleteByIdAndOrganizationId(5L, ORG_ID)).thenReturn(true);
 
         service.deleteAddress(5L);
 
-        verify(addressRepository).findById(5L, ORG_ID);
-        verify(addressRepository).deleteById(5L);
+        verify(addressRepository).deleteByIdAndOrganizationId(5L, ORG_ID);
+        verify(addressRepository, never()).deleteById(5L);
     }
 
     private void CurrentUserContext_setOrgOnly() {

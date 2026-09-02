@@ -17,6 +17,8 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -77,12 +79,26 @@ class ServiceJobServiceTest {
     @Test
     void setJobStatusThrowsWhenRowNotFound() {
         CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
-        when(serviceJobRepository.updateStatus(eq(1L), eq(ORG_ID), eq("CLOSED"), any(), any()))
-                .thenReturn(Optional.empty());
+        // The current status lookup happens before any status update is attempted.
+        when(serviceJobRepository.findByIdAndOrganizationId(1L, ORG_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.setJobStatus(1L, new StatusRequest("closed")))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Service job was not found");
+    }
+
+    @Test
+    void setJobStatusRejectsIllegalTransition() {
+        CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
+        ServiceJobRepository.ServiceJobRow closedRow = new ServiceJobRepository.ServiceJobRow(
+                1L, ORG_ID, "JOB-1", 2L, "CLOSED", "fix printer",
+                java.time.OffsetDateTime.now(), java.time.OffsetDateTime.now());
+        when(serviceJobRepository.findByIdAndOrganizationId(1L, ORG_ID)).thenReturn(Optional.of(closedRow));
+
+        assertThatThrownBy(() -> service.setJobStatus(1L, new StatusRequest("open")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Illegal service job status transition from CLOSED to OPEN");
+        verify(serviceJobRepository, never()).updateStatus(any(), any(), any(), any(), any());
     }
 
     @Test

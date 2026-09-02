@@ -10,6 +10,7 @@ import com.none.erp.auth.domain.repository.UserRepository;
 import com.none.erp.communication.application.service.SmsNotificationService;
 import com.none.erp.communication.domain.model.CommunicationModels.NotificationType;
 import com.none.erp.shared.infrastructure.security.JwtTokenService;
+import com.none.erp.shared.infrastructure.security.TokenDenylistService;
 import com.none.erp.user.domain.repository.UserStoreRepository;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import org.junit.jupiter.api.AfterEach;
@@ -52,6 +53,7 @@ class AuthenticationApplicationServiceTest {
     @Mock private TwoFactorService twoFactorService;
     @Mock private RefreshTokenService refreshTokenService;
     @Mock private LoginAttemptService loginAttemptService;
+    @Mock private TokenDenylistService tokenDenylistService;
 
     private AuthenticationApplicationService service;
 
@@ -62,7 +64,7 @@ class AuthenticationApplicationServiceTest {
         service = new AuthenticationApplicationService(
                 userRepository, passwordEncoder, jwtTokenService, permissionRepository,
                 userStoreRepository, refreshTokenRepository, smsNotificationService, userIdentifierResolver,
-                twoFactorService, refreshTokenService, loginAttemptService);
+                twoFactorService, refreshTokenService, loginAttemptService, tokenDenylistService);
     }
 
     private void stubAuthorizationLoad(User user) {
@@ -148,7 +150,7 @@ class AuthenticationApplicationServiceTest {
                 .hasMessage(GENERIC_MESSAGE);
 
         verifyNoInteractions(jwtTokenService, smsNotificationService, refreshTokenService);
-        verify(loginAttemptService).recordFailure("john");
+        verify(loginAttemptService).recordFailure("john", "1.2.3.4");
     }
 
     @Test
@@ -162,12 +164,12 @@ class AuthenticationApplicationServiceTest {
 
         verifyNoInteractions(passwordEncoder, jwtTokenService, smsNotificationService);
         // Failures against unknown identifiers still count, so username spraying is throttled too.
-        verify(loginAttemptService).recordFailure("ghost");
+        verify(loginAttemptService).recordFailure("ghost", "1.2.3.4");
     }
 
     @Test
     void loginWhenLockedIsRejectedBeforePasswordCheckWithGenericMessage() {
-        when(loginAttemptService.isLocked("john")).thenReturn(true);
+        when(loginAttemptService.isLocked("john", "1.2.3.4")).thenReturn(true);
 
         assertThatThrownBy(() -> service.login(
                 new LoginRequest(null, "john", "secret"), "device", "1.2.3.4"))
@@ -176,7 +178,7 @@ class AuthenticationApplicationServiceTest {
 
         // A lockout must not reveal whether the account exists or reach the password check.
         verifyNoInteractions(userIdentifierResolver, passwordEncoder, jwtTokenService, smsNotificationService);
-        verify(loginAttemptService, never()).recordFailure(anyString());
+        verify(loginAttemptService, never()).recordFailure(anyString(), anyString());
     }
 
     @Test
@@ -187,8 +189,8 @@ class AuthenticationApplicationServiceTest {
 
         service.login(new LoginRequest(null, "john", "secret"), "device", "1.2.3.4");
 
-        verify(loginAttemptService).recordSuccess("john");
-        verify(loginAttemptService, never()).recordFailure(anyString());
+        verify(loginAttemptService).recordSuccess("john", "1.2.3.4");
+        verify(loginAttemptService, never()).recordFailure(anyString(), anyString());
     }
 
     @Test

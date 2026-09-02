@@ -22,6 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -96,6 +97,9 @@ class RestaurantServiceTest {
     void createOrderThrowsWhenInsertReturnsNullRow() {
         CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
         when(restaurantRepository.tableExistsInOrganization(5L, ORG_ID)).thenReturn(true);
+        when(restaurantRepository.findTableStatus(5L, ORG_ID)).thenReturn(Optional.of("AVAILABLE"));
+        when(restaurantRepository.findTableStoreId(5L)).thenReturn(3L);
+        when(restaurantRepository.nextOrderNumber()).thenReturn(1L);
         when(restaurantRepository.insertOrder(eq(ORG_ID), any(), eq(5L), any(), eq(BigDecimal.TEN), any(), any()))
                 .thenReturn(Optional.empty());
 
@@ -108,13 +112,42 @@ class RestaurantServiceTest {
     void createOrderMarksTableOccupiedOnHappyPath() {
         CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
         when(restaurantRepository.tableExistsInOrganization(5L, ORG_ID)).thenReturn(true);
+        when(restaurantRepository.findTableStatus(5L, ORG_ID)).thenReturn(Optional.of("AVAILABLE"));
+        when(restaurantRepository.findTableStoreId(5L)).thenReturn(3L);
+        when(restaurantRepository.nextOrderNumber()).thenReturn(1L);
         when(restaurantRepository.insertOrder(eq(ORG_ID), any(), eq(5L), any(), eq(BigDecimal.TEN), any(), any()))
                 .thenReturn(Optional.of(new RestaurantOrderRow(21L, ORG_ID, 5L, "RO-1", "OPEN", BigDecimal.TEN)));
 
         service.createOrder(new CreateRestaurantOrderRequest(5L, BigDecimal.TEN));
 
+        // The order number now comes from the DB sequence and the store is derived from the table.
+        verify(restaurantRepository).nextOrderNumber();
+        verify(restaurantRepository).insertOrder(eq(ORG_ID), eq(3L), eq(5L), eq("RO-1"), eq(BigDecimal.TEN), any(), any());
         // The follow-up update flips the table to OCCUPIED.
         verify(restaurantRepository).updateTableStatus(5L, ORG_ID, "OCCUPIED");
+    }
+
+    @Test
+    void createOrderRejectsTableThatIsNotAvailable() {
+        CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
+        when(restaurantRepository.tableExistsInOrganization(5L, ORG_ID)).thenReturn(true);
+        when(restaurantRepository.findTableStatus(5L, ORG_ID)).thenReturn(Optional.of("OCCUPIED"));
+
+        assertThatThrownBy(() -> service.createOrder(new CreateRestaurantOrderRequest(5L, BigDecimal.TEN)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("not available");
+    }
+
+    @Test
+    void createOrderRejectsTableWithoutAnAssignedStore() {
+        CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
+        when(restaurantRepository.tableExistsInOrganization(5L, ORG_ID)).thenReturn(true);
+        when(restaurantRepository.findTableStatus(5L, ORG_ID)).thenReturn(Optional.of("AVAILABLE"));
+        when(restaurantRepository.findTableStoreId(5L)).thenReturn(null);
+
+        assertThatThrownBy(() -> service.createOrder(new CreateRestaurantOrderRequest(5L, BigDecimal.TEN)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("no store assigned");
     }
 
     @Test
@@ -129,8 +162,7 @@ class RestaurantServiceTest {
     @Test
     void setOrderStatusThrowsWhenRowNotFound() {
         CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
-        when(restaurantRepository.updateOrderStatus(eq(1L), eq(ORG_ID), eq("SERVED"), any()))
-                .thenReturn(Optional.empty());
+        when(restaurantRepository.findOrderStatus(1L, ORG_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.setOrderStatus(1L, new StatusRequest("served")))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -138,8 +170,20 @@ class RestaurantServiceTest {
     }
 
     @Test
+    void setOrderStatusRejectsIllegalTransition() {
+        CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
+        when(restaurantRepository.findOrderStatus(1L, ORG_ID)).thenReturn(Optional.of("CLOSED"));
+
+        assertThatThrownBy(() -> service.setOrderStatus(1L, new StatusRequest("served")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Illegal restaurant order status transition from CLOSED to SERVED");
+        verify(restaurantRepository, never()).updateOrderStatus(any(), any(), any(), any());
+    }
+
+    @Test
     void setOrderStatusReleasesTableOnClosed() {
         CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
+        when(restaurantRepository.findOrderStatus(1L, ORG_ID)).thenReturn(Optional.of("SERVED"));
         when(restaurantRepository.updateOrderStatus(eq(1L), eq(ORG_ID), eq("CLOSED"), any()))
                 .thenReturn(Optional.of(new RestaurantOrderRow(21L, ORG_ID, 5L, "RO-1", "CLOSED", BigDecimal.TEN)));
 

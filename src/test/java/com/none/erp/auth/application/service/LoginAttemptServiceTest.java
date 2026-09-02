@@ -24,6 +24,8 @@ import static org.mockito.Mockito.when;
 @MockitoSettings(strictness = Strictness.LENIENT)
 class LoginAttemptServiceTest {
 
+    private static final String CLIENT_IP = "127.0.0.1";
+
     @Mock private RedisTemplate<String, String> redis;
     @Mock private ValueOperations<String, String> valueOps;
 
@@ -37,54 +39,62 @@ class LoginAttemptServiceTest {
 
     @Test
     void firstFailureStartsTheWindow() {
-        when(valueOps.increment("login:attempts:john")).thenReturn(1L);
+        when(valueOps.increment("login:attempts:john:" + CLIENT_IP)).thenReturn(1L);
 
-        service.recordFailure("John"); // identifiers are normalised to lowercase
+        service.recordFailure("John", CLIENT_IP); // identifiers are normalised to lowercase
 
-        verify(redis).expire("login:attempts:john", Duration.ofSeconds(900));
+        verify(redis).expire("login:attempts:john:" + CLIENT_IP, Duration.ofSeconds(900));
         verify(valueOps, never()).set(anyString(), anyString(), any(Duration.class));
     }
 
     @Test
     void reachingThresholdLocksAndResetsCounter() {
-        when(valueOps.increment("login:attempts:john")).thenReturn(5L);
+        when(valueOps.increment("login:attempts:john:" + CLIENT_IP)).thenReturn(5L);
 
-        service.recordFailure("john");
+        service.recordFailure("john", CLIENT_IP);
 
-        verify(valueOps).set(eq("login:lock:john"), eq("1"), eq(Duration.ofSeconds(900)));
-        verify(redis).delete("login:attempts:john");
+        verify(valueOps).set(eq("login:lock:john:" + CLIENT_IP), eq("1"), eq(Duration.ofSeconds(900)));
+        verify(redis).delete("login:attempts:john:" + CLIENT_IP);
     }
 
     @Test
     void belowThresholdDoesNotLock() {
-        when(valueOps.increment("login:attempts:john")).thenReturn(3L);
+        when(valueOps.increment("login:attempts:john:" + CLIENT_IP)).thenReturn(3L);
 
-        service.recordFailure("john");
+        service.recordFailure("john", CLIENT_IP);
 
         verify(valueOps, never()).set(anyString(), anyString(), any(Duration.class));
     }
 
     @Test
     void isLockedReflectsLockKeyPresence() {
-        when(redis.hasKey("login:lock:john")).thenReturn(true);
-        assertThat(service.isLocked("john")).isTrue();
+        when(redis.hasKey("login:lock:john:" + CLIENT_IP)).thenReturn(true);
+        assertThat(service.isLocked("john", CLIENT_IP)).isTrue();
 
-        when(redis.hasKey("login:lock:jane")).thenReturn(false);
-        assertThat(service.isLocked("jane")).isFalse();
+        when(redis.hasKey("login:lock:jane:" + CLIENT_IP)).thenReturn(false);
+        assertThat(service.isLocked("jane", CLIENT_IP)).isFalse();
+    }
+
+    @Test
+    void lockoutIsScopedToIdentifierAndIpPair() {
+        when(redis.hasKey("login:lock:john:" + CLIENT_IP)).thenReturn(true);
+        assertThat(service.isLocked("john", CLIENT_IP)).isTrue();
+        // A different source address is a different pair: one attacker cannot lock a victim out.
+        assertThat(service.isLocked("john", "10.0.0.2")).isFalse();
     }
 
     @Test
     void successClearsCounterAndLock() {
-        service.recordSuccess("john");
+        service.recordSuccess("john", CLIENT_IP);
 
-        verify(redis).delete("login:attempts:john");
-        verify(redis).delete("login:lock:john");
+        verify(redis).delete("login:attempts:john:" + CLIENT_IP);
+        verify(redis).delete("login:lock:john:" + CLIENT_IP);
     }
 
     @Test
     void blankIdentifierIsIgnored() {
-        assertThat(service.isLocked("  ")).isFalse();
-        service.recordFailure(null);
+        assertThat(service.isLocked("  ", CLIENT_IP)).isFalse();
+        service.recordFailure(null, CLIENT_IP);
         verify(valueOps, never()).increment(any());
     }
 }

@@ -6,6 +6,13 @@ import com.none.erp.adjustment.event.InventoryAdjustedEvent;
 import com.none.erp.payment.event.PaymentCapturedEvent;
 import com.none.erp.payment.event.PaymentRefundedEvent;
 import com.none.erp.sale.event.SaleReturnedEvent;
+import org.jooq.DSLContext;
+import org.jooq.Field;
+import org.jooq.Record;
+import org.jooq.Result;
+import org.jooq.impl.DSL;
+import org.jooq.tools.jdbc.MockConnection;
+import org.jooq.tools.jdbc.MockResult;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -16,6 +23,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.jooq.impl.DSL.field;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -32,13 +40,15 @@ class EventLedgerPostingServiceTest {
 
     private JournalPostingEngine postingEngine;
     private PostingRuleResolver postingRules;
+    private DSLContext dsl;
     private EventLedgerPostingService service;
 
     @BeforeEach
     void setUp() {
         postingEngine = mock(JournalPostingEngine.class);
         postingRules = mock(PostingRuleResolver.class);
-        service = new EventLedgerPostingService(postingEngine, postingRules);
+        dsl = mock(DSLContext.class);
+        service = new EventLedgerPostingService(postingEngine, postingRules, dsl);
     }
 
     @Test
@@ -108,6 +118,48 @@ class EventLedgerPostingServiceTest {
         verifyNoInteractions(postingEngine, postingRules);
     }
 
+    /**
+     * The refund is prorated against the grand total captured in the sale_taxes snapshot, so a
+     * partial return reverses only its share of the output tax: a 118.00 refund of a sale whose
+     * snapshot shows 1000.00 taxable + 180.00 IGST is 10% of the grand total, reversing 18.00 of
+     * output IGST and debiting the remaining 100.00 to revenue against a 118.00 receivable credit.
+     */
+    @Test
+    void saleReturnProratesOutputTaxReversalFromSaleTaxSnapshot() {
+        when(postingRules.resolveOptional(ORGANIZATION_ID, "SALE_RETURNED", "REVENUE"))
+                .thenReturn(Optional.of(31L));
+        when(postingRules.resolveOptional(ORGANIZATION_ID, "SALE_RETURNED", "RECEIVABLE"))
+                .thenReturn(Optional.of(32L));
+        when(postingRules.resolveOptional(ORGANIZATION_ID, "SALE_RETURNED", "OUTPUT_IGST"))
+                .thenReturn(Optional.of(33L));
+
+        DSLContext snapshotDsl = DSL.using(new MockConnection(context -> {
+            if (context.sql().contains("sale_taxes")) {
+                return new MockResult[] { saleTaxSnapshotRow("IGST",
+                        new BigDecimal("1000.00"), new BigDecimal("180.00")) };
+            }
+            return new MockResult[] { new MockResult() };
+        }));
+        EventLedgerPostingService snapshotService =
+                new EventLedgerPostingService(postingEngine, postingRules, snapshotDsl);
+
+        SaleReturnedEvent event = new SaleReturnedEvent(ORGANIZATION_ID, 77L, 100L, "RET-1", "Broken",
+                "COMPLETED", new BigDecimal("118.00"), "INR", List.of(), OffsetDateTime.now(), OffsetDateTime.now());
+
+        snapshotService.onSaleReturned(event);
+
+        PostingRequest request = captureSinglePosting();
+        assertThat(request.sourceType()).isEqualTo("SALE_RETURNED");
+        assertThat(request.lines()).hasSize(3);
+        assertThat(request.lines().get(0).accountId()).isEqualTo(31L);
+        assertThat(request.lines().get(0).debit()).isEqualByComparingTo("100.00");
+        assertThat(request.lines().get(1).accountId()).isEqualTo(33L);
+        assertThat(request.lines().get(1).debit()).isEqualByComparingTo("18.00");
+        assertThat(request.lines().get(2).accountId()).isEqualTo(32L);
+        assertThat(request.lines().get(2).credit()).isEqualByComparingTo("118.00");
+        assertThat(request.lines().get(2).debit()).isNull();
+    }
+
     @Test
     void inventoryAdjustmentBuildsBalancedLinesForMixedVariances() {
         when(postingRules.resolveOptional(ORGANIZATION_ID, "INVENTORY_ADJUSTED", "INVENTORY"))
@@ -175,5 +227,24 @@ class EventLedgerPostingServiceTest {
         ArgumentCaptor<PostingRequest> captor = ArgumentCaptor.forClass(PostingRequest.class);
         verify(postingEngine).post(captor.capture());
         return captor.getValue();
+    }
+
+    /**
+     * A single sale_taxes snapshot row matching the shape the service queries:
+     * one grouped row per tax component with its taxable and tax totals.
+     */
+    private static MockResult saleTaxSnapshotRow(String component, BigDecimal taxable, BigDecimal tax) {
+        Field<String> componentField = field("tax_component", String.class);
+        Field<BigDecimal> taxableField = field("coalesce(sum(taxable_amount), 0)", BigDecimal.class);
+        Field<BigDecimal> taxField = field("coalesce(sum(tax_amount), 0)", BigDecimal.class);
+        Field<?>[] fields = { componentField, taxableField, taxField };
+        DSLContext helper = DSL.using(new MockConnection(ctx -> new MockResult[] { new MockResult() }));
+        Result<Record> rows = helper.newResult(fields);
+        Record row = helper.newRecord(fields);
+        row.setValue(componentField, component);
+        row.setValue(taxableField, taxable);
+        row.setValue(taxField, tax);
+        rows.add(row);
+        return new MockResult(rows.size(), rows);
     }
 }

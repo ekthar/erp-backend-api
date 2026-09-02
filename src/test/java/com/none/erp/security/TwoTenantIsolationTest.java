@@ -326,16 +326,18 @@ class TwoTenantIsolationTest {
         void deleterFromTenantACannotTouchTenantBAddressAndNeverDeletes() {
             CurrentUserContextSupport.asUser(CALLER_USER_ID, TENANT_A_ORG);
             AddressService service = new AddressService(addressRepository);
-            when(addressRepository.findById(FOREIGN_ID, TENANT_A_ORG)).thenReturn(Optional.empty());
+            // Single org-scoped delete: the affected-rows check replaces the findById pre-check.
+            when(addressRepository.deleteByIdAndOrganizationId(FOREIGN_ID, TENANT_A_ORG)).thenReturn(false);
 
             assertThatThrownBy(() -> service.deleteAddress(FOREIGN_ID))
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessageContaining("Address not found");
 
             ArgumentCaptor<Long> orgCaptor = ArgumentCaptor.forClass(Long.class);
-            verify(addressRepository).findById(eq(FOREIGN_ID), orgCaptor.capture());
+            verify(addressRepository).deleteByIdAndOrganizationId(eq(FOREIGN_ID), orgCaptor.capture());
             assertThat(orgCaptor.getValue()).isEqualTo(TENANT_A_ORG);
             verify(addressRepository, never()).deleteById(any());
+            verify(addressRepository, never()).save(any());
         }
     }
 

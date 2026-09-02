@@ -28,6 +28,8 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -60,9 +62,15 @@ class RegisterSessionServiceTest {
         CurrentUserContextSupport.clear();
     }
 
+    private void stubStoreInOrganization() {
+        when(storeRepository.findByIdAndOrganizationId(STORE_ID, ORG_ID))
+                .thenReturn(Optional.of(DomainFixtures.store(STORE_ID, ORG_ID)));
+    }
+
     @Test
     void openSessionBuildsOpenSessionForResolvedStoreAndUser() {
         CurrentUserContextSupport.asUserInStore(USER_ID, ORG_ID, STORE_ID);
+        stubStoreInOrganization();
         when(registerRepository.findByIdAndStoreId(REGISTER_ID, STORE_ID))
                 .thenReturn(Optional.of(DomainFixtures.register(REGISTER_ID, ORG_ID, STORE_ID)));
         when(sessionRepository.sessionExists(REGISTER_ID, STORE_ID)).thenReturn(0L);
@@ -84,6 +92,7 @@ class RegisterSessionServiceTest {
     @Test
     void openSessionThrowsWhenRegisterNotInStore() {
         CurrentUserContextSupport.asUserInStore(USER_ID, ORG_ID, STORE_ID);
+        stubStoreInOrganization();
         when(registerRepository.findByIdAndStoreId(REGISTER_ID, STORE_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.openSession(
@@ -96,6 +105,7 @@ class RegisterSessionServiceTest {
     @Test
     void openSessionRejectsWhenActiveSessionExistsForRegister() {
         CurrentUserContextSupport.asUserInStore(USER_ID, ORG_ID, STORE_ID);
+        stubStoreInOrganization();
         when(registerRepository.findByIdAndStoreId(REGISTER_ID, STORE_ID))
                 .thenReturn(Optional.of(DomainFixtures.register(REGISTER_ID, ORG_ID, STORE_ID)));
         when(sessionRepository.sessionExists(REGISTER_ID, STORE_ID)).thenReturn(1L);
@@ -110,6 +120,7 @@ class RegisterSessionServiceTest {
     @Test
     void openSessionRejectsWhenActiveSessionExistsForUser() {
         CurrentUserContextSupport.asUserInStore(USER_ID, ORG_ID, STORE_ID);
+        stubStoreInOrganization();
         when(registerRepository.findByIdAndStoreId(REGISTER_ID, STORE_ID))
                 .thenReturn(Optional.of(DomainFixtures.register(REGISTER_ID, ORG_ID, STORE_ID)));
         when(sessionRepository.sessionExists(REGISTER_ID, STORE_ID)).thenReturn(0L);
@@ -125,6 +136,7 @@ class RegisterSessionServiceTest {
     @Test
     void closeSessionThrowsWhenNotFound() {
         CurrentUserContextSupport.asUserInStore(USER_ID, ORG_ID, STORE_ID);
+        stubStoreInOrganization();
         when(sessionRepository.findByIdAndStoreId(1L, STORE_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.closeSession(1L,
@@ -137,6 +149,7 @@ class RegisterSessionServiceTest {
     @Test
     void closeSessionThrowsWhenAlreadyClosed() {
         CurrentUserContextSupport.asUserInStore(USER_ID, ORG_ID, STORE_ID);
+        stubStoreInOrganization();
         when(sessionRepository.findByIdAndStoreId(1L, STORE_ID))
                 .thenReturn(Optional.of(DomainFixtures.closedSession(1L, REGISTER_ID, USER_ID, USER_ID)));
 
@@ -150,8 +163,10 @@ class RegisterSessionServiceTest {
     @Test
     void closeSessionThrowsWhenClosingAnotherUsersSession() {
         CurrentUserContextSupport.asUserInStore(USER_ID, ORG_ID, STORE_ID);
+        stubStoreInOrganization();
         when(sessionRepository.findByIdAndStoreId(1L, STORE_ID))
                 .thenReturn(Optional.of(DomainFixtures.openSession(1L, REGISTER_ID, 99L)));
+        when(sessionRepository.hasAnyRole(eq(USER_ID), eq(ORG_ID), anyList())).thenReturn(false);
 
         assertThatThrownBy(() -> service.closeSession(1L,
                 new CloseSessionRequest(BigDecimal.valueOf(1200), null), null))
@@ -161,29 +176,76 @@ class RegisterSessionServiceTest {
     }
 
     @Test
-    void closeSessionComputesVarianceAgainstExpectedCashWhenProvided() {
+    void closeSessionAllowsPrivilegedManagerToCloseAnotherUsersSession() {
         CurrentUserContextSupport.asUserInStore(USER_ID, ORG_ID, STORE_ID);
+        stubStoreInOrganization();
+        when(sessionRepository.findByIdAndStoreId(1L, STORE_ID))
+                .thenReturn(Optional.of(DomainFixtures.openSession(1L, REGISTER_ID, 99L)));
+        when(sessionRepository.hasAnyRole(eq(USER_ID), eq(ORG_ID), anyList())).thenReturn(true);
+        when(sessionRepository.sumNetCashMovement(1L)).thenReturn(BigDecimal.ZERO);
+        when(sessionRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+
+        var response = service.closeSession(1L,
+                new CloseSessionRequest(BigDecimal.valueOf(500), null), null);
+
+        assertThat(response.status()).isEqualTo("CLOSED");
+        assertThat(response.closingCash()).isEqualByComparingTo(BigDecimal.valueOf(500));
+        // Expected cash stays server-side: opening cash (500) + zero net movement.
+        assertThat(response.expectedCash()).isEqualByComparingTo(BigDecimal.valueOf(500));
+        verify(sessionRepository).hasAnyRole(eq(USER_ID), eq(ORG_ID), anyList());
+    }
+
+    @Test
+    void closeSessionComputesExpectedCashFromOpeningCashPlusNetCashMovement() {
+        CurrentUserContextSupport.asUserInStore(USER_ID, ORG_ID, STORE_ID);
+        stubStoreInOrganization();
+        // openSession fixture uses openingCash = 500
         when(sessionRepository.findByIdAndStoreId(1L, STORE_ID))
                 .thenReturn(Optional.of(DomainFixtures.openSession(1L, REGISTER_ID, USER_ID)));
+        when(sessionRepository.sumNetCashMovement(1L)).thenReturn(BigDecimal.valueOf(50));
         when(sessionRepository.save(any())).thenAnswer(i -> i.getArgument(0));
 
         service.closeSession(1L,
-                new CloseSessionRequest(BigDecimal.valueOf(1200), BigDecimal.valueOf(1180)), null);
+                new CloseSessionRequest(BigDecimal.valueOf(560), null), null);
 
         ArgumentCaptor<RegisterSession> captor = ArgumentCaptor.forClass(RegisterSession.class);
         verify(sessionRepository).save(captor.capture());
         RegisterSession saved = captor.getValue();
         assertThat(saved.getStatus()).isEqualTo("CLOSED");
-        assertThat(saved.getClosedBy()).isEqualTo(USER_ID);
+        assertThat(saved.getExpectedCash()).isEqualByComparingTo(BigDecimal.valueOf(550));
+        assertThat(saved.getVariance()).isEqualByComparingTo(BigDecimal.valueOf(10));
+    }
+
+    @Test
+    void closeSessionIgnoresTheClientProvidedExpectedCash() {
+        CurrentUserContextSupport.asUserInStore(USER_ID, ORG_ID, STORE_ID);
+        stubStoreInOrganization();
+        // openSession fixture uses openingCash = 500
+        when(sessionRepository.findByIdAndStoreId(1L, STORE_ID))
+                .thenReturn(Optional.of(DomainFixtures.openSession(1L, REGISTER_ID, USER_ID)));
+        when(sessionRepository.sumNetCashMovement(1L)).thenReturn(BigDecimal.ZERO);
+        when(sessionRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+
+        // The client claims an expected cash of 1180; the server must ignore it and
+        // compute expected = opening (500) + net cash movement (0) = 500 instead.
+        service.closeSession(1L,
+                new CloseSessionRequest(BigDecimal.valueOf(520), BigDecimal.valueOf(1180)), null);
+
+        ArgumentCaptor<RegisterSession> captor = ArgumentCaptor.forClass(RegisterSession.class);
+        verify(sessionRepository).save(captor.capture());
+        RegisterSession saved = captor.getValue();
+        assertThat(saved.getExpectedCash()).isEqualByComparingTo(BigDecimal.valueOf(500));
         assertThat(saved.getVariance()).isEqualByComparingTo(BigDecimal.valueOf(20));
     }
 
     @Test
-    void closeSessionComputesVarianceAgainstOpeningCashWhenExpectedNull() {
+    void closeSessionComputesVarianceAgainstOpeningCashWhenNetMovementIsZero() {
         CurrentUserContextSupport.asUserInStore(USER_ID, ORG_ID, STORE_ID);
+        stubStoreInOrganization();
         // openSession fixture uses openingCash = 500
         when(sessionRepository.findByIdAndStoreId(1L, STORE_ID))
                 .thenReturn(Optional.of(DomainFixtures.openSession(1L, REGISTER_ID, USER_ID)));
+        when(sessionRepository.sumNetCashMovement(1L)).thenReturn(BigDecimal.ZERO);
         when(sessionRepository.save(any())).thenAnswer(i -> i.getArgument(0));
 
         service.closeSession(1L, new CloseSessionRequest(BigDecimal.valueOf(650), null), null);

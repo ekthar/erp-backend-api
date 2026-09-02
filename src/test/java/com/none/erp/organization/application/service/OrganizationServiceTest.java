@@ -3,7 +3,6 @@ package com.none.erp.organization.application.service;
 import com.none.erp.organization.application.dto.OrganizationDto.CreateOrganizationRequest;
 import com.none.erp.organization.application.dto.OrganizationDto.UpdateOrganizationRequest;
 import com.none.erp.organization.domain.exception.OrganizationAlreadyExistsException;
-import com.none.erp.organization.domain.exception.OrganizationNotFoundException;
 import com.none.erp.organization.domain.model.Organization;
 import com.none.erp.organization.domain.repository.OrganizationRepository;
 import com.none.erp.shared.application.dto.PageResponse;
@@ -86,7 +85,7 @@ class OrganizationServiceTest {
     @Test
     void getOrganizationByIdReturnsMappedResponse() {
         CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
-        when(organizationRepository.findById(5L)).thenReturn(Optional.of(DomainFixtures.organization(5L, ORG_ID)));
+        when(organizationRepository.findByIdAndOrganizationId(5L, ORG_ID)).thenReturn(Optional.of(DomainFixtures.organization(5L, ORG_ID)));
 
         var response = service.getOrganizationById(5L);
 
@@ -96,10 +95,11 @@ class OrganizationServiceTest {
     @Test
     void getOrganizationByIdThrowsWhenNotFound() {
         CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
-        when(organizationRepository.findById(5L)).thenReturn(Optional.empty());
+        when(organizationRepository.findByIdAndOrganizationId(5L, ORG_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.getOrganizationById(5L))
-                .isInstanceOf(OrganizationNotFoundException.class);
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Organization not found");
     }
 
     @Test
@@ -117,11 +117,12 @@ class OrganizationServiceTest {
     @Test
     void updateOrganizationThrowsWhenNotFound() {
         CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
-        when(organizationRepository.findById(5L)).thenReturn(Optional.empty());
+        when(organizationRepository.findByIdAndOrganizationId(5L, ORG_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.updateOrganization(5L,
                 new UpdateOrganizationRequest("New", "New Ltd", "EUR", "CET", true)))
-                .isInstanceOf(OrganizationNotFoundException.class);
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Organization not found");
         verify(organizationRepository, never()).save(any());
     }
 
@@ -129,7 +130,7 @@ class OrganizationServiceTest {
     void updateOrganizationPreservesCodeAndCreatedAt() {
         CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
         Organization existing = DomainFixtures.organization(5L, "ACME", "Acme", ORG_ID);
-        when(organizationRepository.findById(5L)).thenReturn(Optional.of(existing));
+        when(organizationRepository.findByIdAndOrganizationId(5L, ORG_ID)).thenReturn(Optional.of(existing));
         when(organizationRepository.save(any())).thenAnswer(i -> i.getArgument(0));
 
         service.updateOrganization(5L, new UpdateOrganizationRequest("New", "New Ltd", "EUR", "CET", true));
@@ -146,7 +147,7 @@ class OrganizationServiceTest {
     void updateOrganizationFallsBackToExistingValuesWhenNull() {
         CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
         Organization existing = DomainFixtures.organization(5L, "ACME", "Acme", ORG_ID);
-        when(organizationRepository.findById(5L)).thenReturn(Optional.of(existing));
+        when(organizationRepository.findByIdAndOrganizationId(5L, ORG_ID)).thenReturn(Optional.of(existing));
         when(organizationRepository.save(any())).thenAnswer(i -> i.getArgument(0));
 
         var response = service.updateOrganization(5L,

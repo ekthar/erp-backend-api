@@ -108,8 +108,21 @@ class SaleCalculatorTest {
 
         assertThat(result.totals().subtotal()).isEqualByComparingTo("30.03");
         assertThat(result.totals().tax()).isEqualByComparingTo("2.90");
-        assertThat(result.taxes()).singleElement()
-                .satisfies(t -> assertThat(t.taxAmount()).isEqualByComparingTo("2.90"));
+        // One snapshot per distinct rate combination, each with its own aggregated base,
+        // so per-row rate * base = amount holds (5% of 10.01 and 12% of 20.02).
+        assertThat(result.taxes()).hasSize(2);
+
+        SaleTax igst5 = result.taxes().get(0);
+        assertThat(igst5.taxComponent()).isEqualTo("IGST");
+        assertThat(igst5.rate()).isEqualByComparingTo("5");
+        assertThat(igst5.taxableAmount()).isEqualByComparingTo("10.01");
+        assertThat(igst5.taxAmount()).isEqualByComparingTo("0.50");
+
+        SaleTax igst12 = result.taxes().get(1);
+        assertThat(igst12.taxComponent()).isEqualTo("IGST");
+        assertThat(igst12.rate()).isEqualByComparingTo("12");
+        assertThat(igst12.taxableAmount()).isEqualByComparingTo("20.02");
+        assertThat(igst12.taxAmount()).isEqualByComparingTo("2.40");
     }
 
     @Test
