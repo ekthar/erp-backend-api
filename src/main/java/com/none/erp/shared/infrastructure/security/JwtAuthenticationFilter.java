@@ -77,9 +77,18 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
     }
 
+    /**
+     * Rejects revoked tokens. Checks both granularities: the per-token {@code jti} list and the
+     * subject-level list used by force logout (refresh-token rows do not record the access-token
+     * {@code jti}, so a forced logout can only denylist the user as a whole). Only called after
+     * {@link JwtTokenService#validateToken(String)} has succeeded, so parsing cannot fail here.
+     */
     private boolean isRevoked(String token) {
-        String tokenId = jwtTokenService.extractTokenId(token);
-        return tokenDenylistService.isRevoked(tokenId);
+        Claims claims = jwtTokenService.extractAllClaims(token);
+        if (tokenDenylistService.isUserRevoked(claimAsLong(claims, "userId"))) {
+            return true;
+        }
+        return tokenDenylistService.isRevoked(claims.getId());
     }
 
     private void authenticate(HttpServletRequest request, String token) {

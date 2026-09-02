@@ -10,10 +10,12 @@ import org.springframework.stereotype.Service;
 import java.time.Duration;
 
 /**
- * Bounds password-guessing on the login endpoint. Failed attempts are counted per identifier in
- * Redis with a sliding window; once the threshold is reached the account is locked for a cooldown
- * period and further attempts are rejected before the password is ever checked. A successful login
- * clears the counter.
+ * Bounds password-guessing on the login endpoint. Failed attempts are counted per identifier and
+ * client IP pair in Redis with a sliding window; once the threshold is reached that pair is locked
+ * for a cooldown period and further attempts are rejected before the password is ever checked. A
+ * successful login clears the counter. Keying on both identifier AND client IP means an attacker
+ * cannot lock arbitrary users out of their accounts from a different source address, while still
+ * throttling guessing attempts from the attacker's own address.
  *
  * <p>Redis is the right home for this state: the counters and the lock are inherently short-lived,
  * expire on their own, and are shared across application instances without a schema change. The
@@ -44,11 +46,12 @@ public class LoginAttemptService {
     }
 
     /**
-     * Returns true when the identifier is currently locked out. Callers should treat a locked
-     * identifier exactly like invalid credentials so a lockout does not confirm the account exists.
+     * Returns true when the identifier and client IP pair is currently locked out. Callers should
+     * treat a locked pair exactly like invalid credentials so a lockout does not confirm the
+     * account exists.
      */
-    public boolean isLocked(String identifier) {
-        String key = normalize(identifier);
+    public boolean isLocked(String identifier, String clientIp) {
+        String key = attemptKey(identifier, clientIp);
         if (key == null) {
             return false;
         }
@@ -61,11 +64,11 @@ public class LoginAttemptService {
     }
 
     /**
-     * Records a failed authentication for the identifier. When the count reaches the configured
-     * threshold the identifier is locked for the cooldown period and the counter is reset.
+     * Records a failed authentication for the identifier and client IP pair. When the count reaches
+     * the configured threshold that pair is locked for the cooldown period and the counter is reset.
      */
-    public void recordFailure(String identifier) {
-        String key = normalize(identifier);
+    public void recordFailure(String identifier, String clientIp) {
+        String key = attemptKey(identifier, clientIp);
         if (key == null) {
             return;
         }
@@ -88,8 +91,8 @@ public class LoginAttemptService {
     }
 
     /** Clears the failure counter and any lock after a successful authentication. */
-    public void recordSuccess(String identifier) {
-        String key = normalize(identifier);
+    public void recordSuccess(String identifier, String clientIp) {
+        String key = attemptKey(identifier, clientIp);
         if (key == null) {
             return;
         }
@@ -99,6 +102,21 @@ public class LoginAttemptService {
         } catch (DataAccessException redisUnavailable) {
             LOGGER.warn("Login counter not cleared; Redis unavailable: {}", redisUnavailable.getMessage());
         }
+    }
+
+    private String attemptKey(String identifier, String clientIp) {
+        String normalizedIdentifier = normalize(identifier);
+        if (normalizedIdentifier == null) {
+            return null;
+        }
+        return normalizedIdentifier + ":" + normalizeIp(clientIp);
+    }
+
+    private String normalizeIp(String clientIp) {
+        if (clientIp == null || clientIp.isBlank()) {
+            return "unknown";
+        }
+        return clientIp.trim().toLowerCase();
     }
 
     private String normalize(String identifier) {

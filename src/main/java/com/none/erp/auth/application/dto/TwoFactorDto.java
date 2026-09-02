@@ -28,6 +28,15 @@ public final class TwoFactorDto {
     ) {
     }
 
+    /**
+     * Disabling 2FA weakens account security, so the caller must re-confirm the account
+     * password; the service rejects the request when it is missing or wrong.
+     */
+    public record DisableTwoFactorRequest(
+            @NotBlank String password
+    ) {
+    }
+
     public record TwoFactorStatusResponse(
             boolean enabled,
             String deliveryChannel

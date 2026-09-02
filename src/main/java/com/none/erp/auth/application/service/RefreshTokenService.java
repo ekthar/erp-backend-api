@@ -76,10 +76,19 @@ public class RefreshTokenService {
         Long userId = record.userId();
         Long currentId = record.id();
 
+        // Insert the replacement first so the conditional claim can link to it. If the claim below
+        // loses the race, the new token belongs to the same family and is revoked along with it.
         String newRawToken = insertToken(userId, family, deviceInfo, ipAddress);
         Long newId = refreshTokenRepository.findIdByTokenHash(TokenHasher.sha256(newRawToken));
 
-        refreshTokenRepository.markReplaced(currentId, newId, OffsetDateTime.now());
+        // Atomic check-and-claim: a single conditional UPDATE refuses a token that was already
+        // revoked or rotated, closing the read-then-write window between the lookup above and the
+        // rotation. Losing the race means two clients presented the same token — reuse detection.
+        int claimed = refreshTokenRepository.markReplaced(currentId, newId, OffsetDateTime.now());
+        if (claimed == 0) {
+            refreshTokenRepository.revokeFamily(family);
+            throw new BadCredentialsException("Refresh token reuse detected");
+        }
 
         return new Rotation(userId, newRawToken);
     }

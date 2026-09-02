@@ -151,6 +151,11 @@ public class JwtTokenService {
         return expirationInMs / 1000;
     }
 
+    /** Full lifetime of an issued access token in milliseconds; used to TTL denylist entries. */
+    public long getExpirationInMs() {
+        return expirationInMs;
+    }
+
     /**
      * Parses and fully validates a token: signature, issuer, and audience. During a rotation two
      * signing secrets are trusted at once (the active one and the previous verify-only one), so the

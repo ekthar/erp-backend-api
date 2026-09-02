@@ -80,12 +80,16 @@ public class JooqRefreshTokenRepository implements RefreshTokenRepository {
     }
 
     @Override
-    public void markReplaced(Long tokenId, Long replacedById, OffsetDateTime rotatedAt) {
-        dsl.update(table("user_refresh_tokens"))
+    public int markReplaced(Long tokenId, Long replacedById, OffsetDateTime rotatedAt) {
+        // Single conditional UPDATE: the check-and-mark is atomic, so a token being rotated twice
+        // concurrently (or replayed after rotation) can only ever claim it once.
+        return dsl.update(table("user_refresh_tokens"))
                 .set(field("revoked"), true)
                 .set(field("rotated_at"), rotatedAt)
                 .set(field("replaced_by_id"), replacedById)
                 .where(field("id", Long.class).eq(tokenId))
+                .and(field("revoked", Boolean.class).eq(false))
+                .and(field("replaced_by_id").isNull())
                 .execute();
     }
 

@@ -7,7 +7,10 @@ import com.none.erp.auth.domain.repository.RefreshTokenRepository;
 import com.none.erp.auth.domain.repository.UserRepository;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import com.none.erp.shared.infrastructure.security.JwtTokenService;
+import com.none.erp.shared.infrastructure.security.TokenDenylistService;
 import com.none.erp.user.domain.repository.UserStoreRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -16,12 +19,15 @@ import com.none.erp.auth.domain.repository.PermissionRepository;
 import com.none.erp.communication.application.service.SmsNotificationService;
 import com.none.erp.communication.domain.model.CommunicationModels.NotificationType;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 @Service
 public class AuthenticationApplicationService {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(AuthenticationApplicationService.class);
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
@@ -34,6 +40,7 @@ public class AuthenticationApplicationService {
     private final TwoFactorService twoFactorService;
     private final RefreshTokenService refreshTokenService;
     private final LoginAttemptService loginAttemptService;
+    private final TokenDenylistService tokenDenylistService;
 
     public AuthenticationApplicationService(UserRepository userRepository,
                                             PasswordEncoder passwordEncoder,
@@ -45,7 +52,8 @@ public class AuthenticationApplicationService {
                                             UserIdentifierResolver userIdentifierResolver,
                                             TwoFactorService twoFactorService,
                                             RefreshTokenService refreshTokenService,
-                                            LoginAttemptService loginAttemptService) {
+                                            LoginAttemptService loginAttemptService,
+                                            TokenDenylistService tokenDenylistService) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtTokenService = jwtTokenService;
@@ -57,6 +65,7 @@ public class AuthenticationApplicationService {
         this.twoFactorService = twoFactorService;
         this.refreshTokenService = refreshTokenService;
         this.loginAttemptService = loginAttemptService;
+        this.tokenDenylistService = tokenDenylistService;
     }
 
     /**
@@ -69,21 +78,21 @@ public class AuthenticationApplicationService {
     public Object login(LoginRequest request, String deviceInfo, String ipAddress) {
         String identifier = request.resolveIdentifier();
 
-        // A locked identifier is rejected before the password is checked, and with the same generic
-        // message as a bad password so a lockout cannot be used to confirm an account exists.
-        if (loginAttemptService.isLocked(identifier)) {
+        // A locked identifier/IP pair is rejected before the password is checked, and with the same
+        // generic message as a bad password so a lockout cannot be used to confirm an account exists.
+        if (loginAttemptService.isLocked(identifier, ipAddress)) {
             throw new BadCredentialsException("Invalid username or password");
         }
 
         Optional<User> resolved = userIdentifierResolver.resolve(identifier);
         if (resolved.isEmpty()) {
-            loginAttemptService.recordFailure(identifier);
+            loginAttemptService.recordFailure(identifier, ipAddress);
             throw new BadCredentialsException("Invalid username or password");
         }
         User user = resolved.get();
 
         if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
-            loginAttemptService.recordFailure(identifier);
+            loginAttemptService.recordFailure(identifier, ipAddress);
             throw new BadCredentialsException("Invalid username or password");
         }
 
@@ -93,7 +102,7 @@ public class AuthenticationApplicationService {
 
         // Credentials are valid: clear the failure counter so a legitimate user is never penalised
         // by earlier typos, then continue to token issuance (or the 2FA challenge).
-        loginAttemptService.recordSuccess(identifier);
+        loginAttemptService.recordSuccess(identifier, ipAddress);
 
         if (twoFactorService.isEnabled(user.getId(), user.getOrganizationId())) {
             // Two-step login: password verified, but tokens are withheld until the OTP is verified.
@@ -168,6 +177,13 @@ public class AuthenticationApplicationService {
         }
 
         refreshTokenRepository.revokeAllForUserInOrganization(userId, target.getOrganizationId());
+
+        // Refresh tokens are revoked above, but outstanding access tokens remain valid until
+        // expiry. Refresh-token rows do not record the access-token jti, so per-token revocation
+        // is impossible retroactively; denylist the subject for one access-token lifetime, which
+        // covers every outstanding token and self-cleans afterwards.
+        tokenDenylistService.revokeAllForUser(userId, Duration.ofMillis(jwtTokenService.getExpirationInMs()));
+        LOGGER.info("Force logout completed for user {}", userId);
     }
 
     @Transactional

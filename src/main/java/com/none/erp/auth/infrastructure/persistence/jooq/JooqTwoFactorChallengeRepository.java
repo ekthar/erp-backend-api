@@ -69,21 +69,32 @@ public class JooqTwoFactorChallengeRepository implements TwoFactorChallengeRepos
     }
 
     @Override
-    public void markConsumed(Long id, Long organizationId, OffsetDateTime consumedAt) {
-        dsl.update(table("two_factor_challenges"))
+    public int markConsumed(Long id, Long organizationId, OffsetDateTime consumedAt) {
+        // Conditional on an unconsumed row: two concurrent correct submissions race on this single
+        // UPDATE and exactly one of them can affect a row.
+        return dsl.update(table("two_factor_challenges"))
                 .set(field("consumed_at"), consumedAt)
                 .where(field("id", Long.class).eq(id))
                 .and(field("organization_id", Long.class).eq(organizationId))
+                .and(field("consumed_at").isNull())
                 .execute();
     }
 
     @Override
-    public void incrementAttempt(Long id, Long organizationId) {
-        dsl.update(table("two_factor_challenges"))
+    public int incrementAttemptIfOpen(Long id, Long organizationId, int maxAttempts) {
+        // Guarded increment: the WHERE clause is evaluated atomically against the current row, so
+        // the counter can never be driven past maxAttempts by concurrent submissions. Postgres
+        // RETURNING reads back the post-update count in the same round trip.
+        return dsl.update(table("two_factor_challenges"))
                 .set(field("attempt_count"), field("attempt_count", Integer.class).plus(1))
                 .where(field("id", Long.class).eq(id))
                 .and(field("organization_id", Long.class).eq(organizationId))
-                .execute();
+                .and(field("consumed_at").isNull())
+                .and(field("attempt_count", Integer.class).lt(maxAttempts))
+                .returning(field("attempt_count", Integer.class))
+                .fetchOptional()
+                .map(record -> record.get("attempt_count", Integer.class))
+                .orElse(0);
     }
 
     @Override

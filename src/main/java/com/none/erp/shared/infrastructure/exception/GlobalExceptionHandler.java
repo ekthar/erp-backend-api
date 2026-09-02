@@ -22,8 +22,6 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
-import java.time.Instant;
-import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -33,49 +31,48 @@ public class GlobalExceptionHandler {
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     @ExceptionHandler(ExpiredJwtException.class)
-    public ResponseEntity<Map<String, Object>> handleExpiredJwt(
+    public ResponseEntity<ApiErrorResponse> handleExpiredJwt(
             ExpiredJwtException exception,
             HttpServletRequest request
     ) {
-        Map<String, Object> body = new HashMap<>();
-        body.put("timestamp", Instant.now().toString());
-        body.put("status", HttpStatus.UNAUTHORIZED.value());
-        body.put("error", "Unauthorized");
-        body.put("code", "TOKEN_EXPIRED");
-        body.put("message", "JWT token has expired. Please refresh your token.");
-        body.put("path", request.getServletPath());
-        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(body);
+        return responseWithCode(
+                HttpStatus.UNAUTHORIZED,
+                "JWT token has expired. Please refresh your token.",
+                "TOKEN_EXPIRED",
+                request.getRequestURI()
+        );
     }
 
     @ExceptionHandler(JwtException.class)
-    public ResponseEntity<Map<String, Object>> handleJwt(
+    public ResponseEntity<ApiErrorResponse> handleJwt(
             JwtException exception,
             HttpServletRequest request
     ) {
-        Map<String, Object> body = new HashMap<>();
-        body.put("timestamp", Instant.now().toString());
-        body.put("status", HttpStatus.UNAUTHORIZED.value());
-        body.put("error", "Unauthorized");
-        body.put("code", "INVALID_TOKEN");
-        body.put("message", "Invalid authentication token signature or format.");
-        body.put("path", request.getServletPath());
-        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(body);
+        return responseWithCode(
+                HttpStatus.UNAUTHORIZED,
+                "Invalid authentication token signature or format.",
+                "INVALID_TOKEN",
+                request.getRequestURI()
+        );
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<Map<String, Object>> handleValidation(
-            MethodArgumentNotValidException exception
+    public ResponseEntity<ApiErrorResponse> handleValidation(
+            MethodArgumentNotValidException exception,
+            HttpServletRequest request
     ) {
         Map<String, String> errors = new HashMap<>();
         for (FieldError fieldError : exception.getBindingResult().getFieldErrors()) {
             errors.put(fieldError.getField(), fieldError.getDefaultMessage());
         }
 
-        Map<String, Object> body = new HashMap<>();
-        body.put("status", HttpStatus.BAD_REQUEST.value());
-        body.put("error", "Validation Failed");
-        body.put("errors", errors);
-        return ResponseEntity.badRequest().body(body);
+        return ResponseEntity.badRequest().body(ApiErrorResponse.of(
+                HttpStatus.BAD_REQUEST.value(),
+                "Validation Failed",
+                "One or more request fields are invalid.",
+                request.getRequestURI(),
+                errors
+        ));
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
@@ -217,17 +214,14 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(NoResourceFoundException.class)
-    public ResponseEntity<Map<String, Object>> handleMissingResource(
+    public ResponseEntity<ApiErrorResponse> handleMissingResource(
             NoResourceFoundException exception
     ) {
-        Map<String, Object> body = Map.of(
-                "timestamp", LocalDateTime.now(),
-                "status", HttpStatus.NOT_FOUND.value(),
-                "error", "Not Found",
-                "message", "The requested resource or endpoint was not found: " + exception.getResourcePath(),
-                "path", exception.getResourcePath()
+        return response(
+                HttpStatus.NOT_FOUND,
+                "The requested resource or endpoint was not found: " + exception.getResourcePath(),
+                exception.getResourcePath()
         );
-        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(body);
     }
 
     @ExceptionHandler(Exception.class)
@@ -250,6 +244,17 @@ public class GlobalExceptionHandler {
     ) {
         return ResponseEntity.status(status).body(
                 ApiErrorResponse.of(status.value(), status.getReasonPhrase(), message, path)
+        );
+    }
+
+    private ResponseEntity<ApiErrorResponse> responseWithCode(
+            HttpStatus status,
+            String message,
+            String code,
+            String path
+    ) {
+        return ResponseEntity.status(status).body(
+                ApiErrorResponse.of(status.value(), status.getReasonPhrase(), message, path, code)
         );
     }
 

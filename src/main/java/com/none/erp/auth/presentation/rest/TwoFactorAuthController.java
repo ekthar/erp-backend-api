@@ -3,6 +3,7 @@ package com.none.erp.auth.presentation.rest;
 import com.none.erp.auth.application.dto.AuthTokenResponse;
 import com.none.erp.auth.application.service.AuthenticationApplicationService;
 import com.none.erp.auth.application.dto.TwoFactorDto.AdminSetTwoFactorRequest;
+import com.none.erp.auth.application.dto.TwoFactorDto.DisableTwoFactorRequest;
 import com.none.erp.auth.application.dto.TwoFactorDto.EnableTwoFactorRequest;
 import com.none.erp.auth.application.dto.TwoFactorDto.TwoFactorStatusResponse;
 import com.none.erp.auth.application.dto.TwoFactorDto.VerifyTwoFactorRequest;
@@ -27,18 +28,21 @@ public class TwoFactorAuthController {
 
     private final AuthenticationApplicationService authService;
     private final TwoFactorService twoFactorService;
+    private final NetworkUtils networkUtils;
 
     public TwoFactorAuthController(AuthenticationApplicationService authService,
-                                   TwoFactorService twoFactorService) {
+                                   TwoFactorService twoFactorService,
+                                   NetworkUtils networkUtils) {
         this.authService = authService;
         this.twoFactorService = twoFactorService;
+        this.networkUtils = networkUtils;
     }
 
     @PostMapping("/verify")
     public ResponseEntity<AuthTokenResponse> verifyTwoFactor(@Valid @RequestBody VerifyTwoFactorRequest request,
                                                              HttpServletRequest servletRequest) {
         String deviceInfo = servletRequest.getHeader("User-Agent");
-        String clientIp = NetworkUtils.extractClientIp(servletRequest);
+        String clientIp = networkUtils.extractClientIp(servletRequest);
         AuthTokenResponse response = authService.verifyTwoFactor(
                 request.challengeRef(), request.code(), deviceInfo, clientIp);
         return ResponseEntity.ok(response);
@@ -52,8 +56,8 @@ public class TwoFactorAuthController {
 
     @PreAuthorize("isAuthenticated()")
     @PostMapping("/disable")
-    public ResponseEntity<TwoFactorStatusResponse> disableTwoFactor() {
-        return ResponseEntity.ok(twoFactorService.disableForCurrentUser());
+    public ResponseEntity<TwoFactorStatusResponse> disableTwoFactor(@Valid @RequestBody DisableTwoFactorRequest request) {
+        return ResponseEntity.ok(twoFactorService.disableForCurrentUser(request.password()));
     }
 
     @PreAuthorize("hasAuthority('auth:2fa-admin')")

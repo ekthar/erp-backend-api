@@ -26,8 +26,13 @@ public interface RefreshTokenRepository {
     void insertToken(Long userId, String tokenHash, UUID tokenFamily, String deviceInfo, String ipAddress,
                      OffsetDateTime expiresAt, OffsetDateTime createdAt);
 
-    /** Revokes the presented token and links it to its replacement (rotation). */
-    void markReplaced(Long tokenId, Long replacedById, OffsetDateTime rotatedAt);
+    /**
+     * Atomically revokes the presented token and links it to its replacement (rotation). The
+     * update only matches a token that is neither revoked nor already rotated, so two concurrent
+     * rotations of the same token cannot both succeed. Returns the number of affected rows:
+     * 0 means the token was already retired and the caller must treat it as reuse.
+     */
+    int markReplaced(Long tokenId, Long replacedById, OffsetDateTime rotatedAt);
 
     /** Revokes a single token by hash. Unknown tokens are silently ignored. */
     void revokeByTokenHash(String tokenHash);

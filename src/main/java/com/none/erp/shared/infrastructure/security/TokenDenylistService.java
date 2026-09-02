@@ -20,6 +20,7 @@ public class TokenDenylistService {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(TokenDenylistService.class);
     private static final String PREFIX = "jwt:denylist:";
+    private static final String USER_PREFIX = "jwt:denylist:user:";
 
     private final RedisTemplate<String, String> redisTemplate;
 
@@ -40,6 +41,41 @@ public class TokenDenylistService {
             redisTemplate.opsForValue().set(PREFIX + tokenId, "1", remainingLifetime);
         } catch (DataAccessException redisUnavailable) {
             LOGGER.warn("Token revocation not persisted; Redis unavailable: {}", redisUnavailable.getMessage());
+        }
+    }
+
+    /**
+     * Denylists every access token of a user for the remaining maximum lifetime of an access
+     * token. Used by force logout: refresh-token rows do not record the {@code jti} of the access
+     * tokens minted alongside them, so per-token revocation is impossible retroactively — a
+     * subject-level key is the finest granularity the current schema supports. The TTL equals the
+     * access-token lifetime so the entry self-cleans once every outstanding token has expired.
+     */
+    public void revokeAllForUser(Long userId, Duration remainingLifetime) {
+        if (userId == null || remainingLifetime == null
+                || remainingLifetime.isZero() || remainingLifetime.isNegative()) {
+            return;
+        }
+        try {
+            redisTemplate.opsForValue().set(USER_PREFIX + userId, "1", remainingLifetime);
+        } catch (DataAccessException redisUnavailable) {
+            LOGGER.warn("User token revocation not persisted; Redis unavailable: {}", redisUnavailable.getMessage());
+        }
+    }
+
+    /**
+     * Returns true when the subject has been denylisted (force logout). Like the per-token check,
+     * a Redis outage reports not-revoked so an outage cannot lock out every session.
+     */
+    public boolean isUserRevoked(Long userId) {
+        if (userId == null) {
+            return false;
+        }
+        try {
+            return Boolean.TRUE.equals(redisTemplate.hasKey(USER_PREFIX + userId));
+        } catch (DataAccessException redisUnavailable) {
+            LOGGER.warn("User token revocation check degraded; Redis unavailable: {}", redisUnavailable.getMessage());
+            return false;
         }
     }
 

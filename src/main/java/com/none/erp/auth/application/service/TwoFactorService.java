@@ -17,6 +17,7 @@ import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -53,6 +54,7 @@ public class TwoFactorService {
     private final EmailNotificationService emailNotificationService;
     private final SmsNotificationService smsNotificationService;
     private final AuditLogWriter auditLogWriter;
+    private final PasswordEncoder passwordEncoder;
 
     public TwoFactorService(TwoFactorSettingsRepository settingsRepository,
                             TwoFactorChallengeRepository challengeRepository,
@@ -60,7 +62,8 @@ public class TwoFactorService {
                             OtpCodeService otpCodeService,
                             EmailNotificationService emailNotificationService,
                             SmsNotificationService smsNotificationService,
-                            AuditLogWriter auditLogWriter) {
+                            AuditLogWriter auditLogWriter,
+                            PasswordEncoder passwordEncoder) {
         this.settingsRepository = settingsRepository;
         this.challengeRepository = challengeRepository;
         this.userRepository = userRepository;
@@ -68,6 +71,7 @@ public class TwoFactorService {
         this.emailNotificationService = emailNotificationService;
         this.smsNotificationService = smsNotificationService;
         this.auditLogWriter = auditLogWriter;
+        this.passwordEncoder = passwordEncoder;
     }
 
     /** True when the user has 2FA enabled within the organization. */
@@ -96,10 +100,22 @@ public class TwoFactorService {
         return toStatus(saved);
     }
 
+    /**
+     * Disables 2FA for the current user. Because disabling 2FA weakens account security, the
+     * caller must re-confirm the account password; a missing or wrong password aborts the change.
+     */
     @Transactional
-    public TwoFactorStatusResponse disableForCurrentUser() {
+    public TwoFactorStatusResponse disableForCurrentUser(String password) {
         Long userId = requireCurrentUserId();
         Long organizationId = requireCurrentOrganizationId();
+
+        // Re-confirm ownership of the account before weakening its security.
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new IllegalStateException("No authenticated user in context"));
+        if (password == null || password.isBlank()
+                || !passwordEncoder.matches(password, user.getPasswordHash())) {
+            throw new IllegalArgumentException("Password confirmation is required to disable two-factor authentication");
+        }
 
         TwoFactorSettings settings = loadOrCreate(userId, organizationId);
         boolean previouslyEnabled = settings.isEnabled();
@@ -211,12 +227,23 @@ public class TwoFactorService {
 
         String submittedHash = otpCodeService.hashCode(code == null ? "" : code);
         if (!otpCodeService.hashesMatch(submittedHash, challenge.getCodeHash())) {
-            challengeRepository.incrementAttempt(challenge.getId(), challenge.getOrganizationId());
+            // Guarded atomic increment: refuses an exhausted or consumed challenge, so concurrent
+            // wrong submissions can never drive the counter past the maximum.
+            int attempts = challengeRepository.incrementAttemptIfOpen(
+                    challenge.getId(), challenge.getOrganizationId(), MAX_ATTEMPTS);
+            if (attempts == 0) {
+                // The challenge is no longer open: exhausted, or consumed concurrently.
+                throw new BadCredentialsException("Too many verification attempts");
+            }
             throw new BadCredentialsException("Invalid or expired verification code");
         }
 
-        challengeRepository.markConsumed(
-                challenge.getId(), challenge.getOrganizationId(), OffsetDateTime.now(ZoneOffset.UTC));
+        // Conditional consume: two concurrent correct submissions race on this single UPDATE and
+        // exactly one of them affects a row, so exactly one token mint can ever happen.
+        if (challengeRepository.markConsumed(
+                challenge.getId(), challenge.getOrganizationId(), OffsetDateTime.now(ZoneOffset.UTC)) != 1) {
+            throw new BadCredentialsException("Invalid or expired verification code");
+        }
         return userRepository.findById(challenge.getUserId())
                 .filter(User::isActive)
                 .orElseThrow(() -> new BadCredentialsException("User no longer exists"));

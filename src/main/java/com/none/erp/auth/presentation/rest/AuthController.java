@@ -31,17 +31,20 @@ public class AuthController {
 
     private final AuthenticationApplicationService authService;
     private final CurrentUserPermissionService currentUserPermissionService;
+    private final NetworkUtils networkUtils;
 
     public AuthController(AuthenticationApplicationService authService,
-                          CurrentUserPermissionService currentUserPermissionService) {
+                          CurrentUserPermissionService currentUserPermissionService,
+                          NetworkUtils networkUtils) {
         this.authService = authService;
         this.currentUserPermissionService = currentUserPermissionService;
+        this.networkUtils = networkUtils;
     }
 
     @PostMapping("/login")
     public ResponseEntity<?> login(@Valid @RequestBody LoginRequest request, HttpServletRequest servletRequest) {
         String deviceInfo = servletRequest.getHeader("User-Agent");
-        String clientIp = NetworkUtils.extractClientIp(servletRequest);
+        String clientIp = networkUtils.extractClientIp(servletRequest);
 
         // Returns AuthTokenResponse (2FA disabled) or LoginChallengeResponse (2FA enabled).
         Object response = authService.login(request, deviceInfo, clientIp);
@@ -55,7 +58,7 @@ public class AuthController {
                                                      HttpServletRequest servletRequest) {
         String refreshToken = request.get("refreshToken");
         String deviceInfo = servletRequest.getHeader("User-Agent");
-        String clientIp = NetworkUtils.extractClientIp(servletRequest);
+        String clientIp = networkUtils.extractClientIp(servletRequest);
         return ResponseEntity.ok(authService.refreshAccessToken(refreshToken, deviceInfo, clientIp));
     }
 

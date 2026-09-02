@@ -38,15 +38,20 @@ public class JwtSecretGuard implements InitializingBean {
     @Override
     public void afterPropertiesSet() {
         Set<String> active = Set.of(environment.getActiveProfiles());
-        if (active.stream().noneMatch(PROD_PROFILES::contains)) {
+        // Enforce when a production profile is active AND when no profile is set at all: a default
+        // boot resolves jwt.secret from application.properties, whose committed fallback would
+        // otherwise silently sign tokens with a publicly known key.
+        boolean enforce = active.isEmpty() || active.stream().anyMatch(PROD_PROFILES::contains);
+        if (!enforce) {
             return;
         }
         String secret = environment.getProperty("jwt.secret");
         if (secret == null || KNOWN_DEFAULT_SECRETS.contains(secret)) {
             throw new IllegalStateException(
-                    "Refusing to start: a production profile is active but jwt.secret is missing or a known "
-                            + "development default. Configure JWT_SECRET through the deployment environment.");
+                    "Refusing to start: no profile is set or a production profile is active, but jwt.secret is "
+                            + "missing or a known development default. Configure JWT_SECRET through the deployment "
+                            + "environment.");
         }
-        LOGGER.info("JWT secret guard passed for production profile(s) {}", active);
+        LOGGER.info("JWT secret guard passed for active profile(s) {}", active);
     }
 }
