@@ -17,6 +17,8 @@ public class Payment {
     private final OffsetDateTime paidAt;
     private final Long receivedBy;
     private final OffsetDateTime createdAt;
+    private final String idempotencyKey;
+    private final Long version;
 
     public Payment(
             Long id,
@@ -31,6 +33,25 @@ public class Payment {
             OffsetDateTime paidAt,
             Long receivedBy,
             OffsetDateTime createdAt) {
+        this(id, organizationId, saleId, paymentMethodId, amount, currency, referenceNo,
+                authorizationCode, status, paidAt, receivedBy, createdAt, null, 0L);
+    }
+
+    public Payment(
+            Long id,
+            Long organizationId,
+            Long saleId,
+            Long paymentMethodId,
+            BigDecimal amount,
+            String currency,
+            String referenceNo,
+            String authorizationCode,
+            String status,
+            OffsetDateTime paidAt,
+            Long receivedBy,
+            OffsetDateTime createdAt,
+            String idempotencyKey,
+            Long version) {
         this.id = id;
         this.organizationId = organizationId;
         this.saleId = saleId;
@@ -43,6 +64,8 @@ public class Payment {
         this.paidAt = paidAt;
         this.receivedBy = receivedBy;
         this.createdAt = createdAt;
+        this.idempotencyKey = idempotencyKey;
+        this.version = version;
     }
 
     public Long getId() { return id; }
@@ -57,4 +80,6 @@ public class Payment {
     public OffsetDateTime getPaidAt() { return paidAt; }
     public Long getReceivedBy() { return receivedBy; }
     public OffsetDateTime getCreatedAt() { return createdAt; }
+    public String getIdempotencyKey() { return idempotencyKey; }
+    public Long getVersion() { return version; }
 }

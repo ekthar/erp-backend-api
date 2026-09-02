@@ -6,16 +6,23 @@ import com.none.erp.adjustment.event.InventoryAdjustedEvent;
 import com.none.erp.payment.event.PaymentCapturedEvent;
 import com.none.erp.payment.event.PaymentRefundedEvent;
 import com.none.erp.sale.event.SaleReturnedEvent;
+import org.jooq.DSLContext;
+import org.jooq.Record;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+
+import static org.jooq.impl.DSL.field;
+import static org.jooq.impl.DSL.table;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Event-driven ledger postings behind the accounting module's AFTER_COMMIT event listeners.
@@ -38,21 +45,30 @@ public class EventLedgerPostingService {
 
     private final JournalPostingEngine postingEngine;
     private final PostingRuleResolver postingRules;
+    private final DSLContext dsl;
 
-    public EventLedgerPostingService(JournalPostingEngine postingEngine, PostingRuleResolver postingRules) {
+    public EventLedgerPostingService(JournalPostingEngine postingEngine, PostingRuleResolver postingRules,
+                                     DSLContext dsl) {
         this.postingEngine = postingEngine;
         this.postingRules = postingRules;
+        this.dsl = dsl;
     }
 
     /**
-     * Reverses the revenue-side effect of a returned sale: debit revenue, credit receivable for
-     * the refunded amount. The cash payout leg is posted later by {@link #onPaymentRefunded};
-     * together the two entries net the receivable back out.
+     * Reverses the revenue-side effect of a returned sale: debit revenue and debit the
+     * output-tax liability accounts for the GST embedded in the refund, credit receivable
+     * for the full refunded amount. The refund is prorated against the sale's grand total
+     * (from the {@code sale_taxes} snapshot) so a partial return reverses only its share
+     * of the output CGST/SGST/IGST/cess credited at sale time. The cash payout leg is
+     * posted later by {@link #onPaymentRefunded}; together the two entries net the
+     * receivable back out. The entry is balanced by construction: the revenue debit is
+     * the refund minus the reversed tax, so total debits always equal the receivable
+     * credit.
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void onSaleReturned(SaleReturnedEvent event) {
-        BigDecimal amount = money(event.refundAmount());
-        if (amount.signum() <= 0) {
+        BigDecimal refundAmount = money(event.refundAmount());
+        if (refundAmount.signum() <= 0) {
             return;
         }
         Long revenueAccountId = postingRules
@@ -64,11 +80,95 @@ public class EventLedgerPostingService {
         if (revenueAccountId == null || receivableAccountId == null) {
             return;
         }
-        List<PostingLine> lines = List.of(
-                new PostingLine(revenueAccountId, amount, null, null, null, event.returnNo(), null),
-                new PostingLine(receivableAccountId, null, amount, null, null, event.returnNo(), null));
+
+        Map<String, BigDecimal> taxDebits = outputTaxReversals(event, refundAmount);
+        BigDecimal taxTotal = taxDebits.values().stream()
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .setScale(2, RoundingMode.HALF_UP);
+        BigDecimal revenueDebit = refundAmount.subtract(taxTotal).setScale(2, RoundingMode.HALF_UP);
+        if (revenueDebit.signum() < 0) {
+            // Pathological rounding on a near-zero refund: fall back to the pre-tax
+            // behaviour rather than emitting a negative revenue line.
+            taxDebits = Map.of();
+            revenueDebit = refundAmount;
+        }
+
+        List<PostingLine> lines = new ArrayList<>();
+        if (revenueDebit.signum() > 0) {
+            lines.add(new PostingLine(revenueAccountId, revenueDebit, null, null, null, event.returnNo(), null));
+        }
+        for (var taxDebit : taxDebits.entrySet()) {
+            Long taxAccountId = postingRules
+                    .resolveOptional(event.organizationId(), SOURCE_SALE_RETURNED, taxDebit.getKey())
+                    .or(() -> postingRules.resolveOptional(event.organizationId(), "SALE", taxDebit.getKey()))
+                    .orElse(null);
+            if (taxAccountId == null) {
+                // No output-tax account configured: keep the entry balanced by folding the
+                // tax share into the revenue debit instead of dropping the receivable credit.
+                revenueDebit = revenueDebit.add(taxDebit.getValue()).setScale(2, RoundingMode.HALF_UP);
+                continue;
+            }
+            lines.add(new PostingLine(taxAccountId, taxDebit.getValue(), null, null, null, event.returnNo(), null));
+        }
+        if (revenueDebit.signum() > 0) {
+            // Adjust the revenue line already added (or add it back when revenue was zero).
+            lines.removeIf(line -> line.accountId().equals(revenueAccountId));
+            lines.add(0, new PostingLine(revenueAccountId, revenueDebit, null, null, null, event.returnNo(), null));
+        }
+        lines.add(new PostingLine(receivableAccountId, null, refundAmount, null, null, event.returnNo(), null));
         postingEngine.post(new PostingRequest(event.organizationId(), null, entryDate(event.returnedAt()),
                 SOURCE_SALE_RETURNED, event.returnId(), "Sale return " + event.returnNo(), lines));
+    }
+
+    /**
+     * Computes the per-component output-tax debit for a refund by prorating the tax
+     * snapshot captured at sale time. Keys are posting-rule keys (OUTPUT_CGST, ...),
+     * values are the debit amounts; components with no snapshot or a zero share are
+     * omitted.
+     */
+    private Map<String, BigDecimal> outputTaxReversals(SaleReturnedEvent event, BigDecimal refundAmount) {
+        var componentField = field("tax_component", String.class);
+        var taxableField = field("coalesce(sum(taxable_amount), 0)", BigDecimal.class);
+        var taxField = field("coalesce(sum(tax_amount), 0)", BigDecimal.class);
+        var snapshot = dsl.select(componentField, taxableField, taxField)
+                .from(table("sale_taxes"))
+                .where(field("sale_id", Long.class).eq(event.saleId()))
+                .groupBy(componentField)
+                .fetch();
+
+        BigDecimal taxableTotal = snapshot.stream()
+                .map(r -> r.get(taxableField))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal grandTotal = taxableTotal.add(snapshot.stream()
+                        .map(r -> r.get(taxField))
+                        .reduce(BigDecimal.ZERO, BigDecimal::add))
+                .setScale(2, RoundingMode.HALF_UP);
+        BigDecimal ratio = grandTotal.signum() > 0
+                ? refundAmount.divide(grandTotal, 8, RoundingMode.HALF_UP).min(BigDecimal.ONE)
+                : BigDecimal.ZERO;
+
+        Map<String, BigDecimal> debits = new LinkedHashMap<>();
+        if (ratio.signum() <= 0) {
+            return debits;
+        }
+        for (Record row : snapshot) {
+            BigDecimal componentAmount = money(row.get(taxField).multiply(ratio));
+            if (componentAmount.signum() <= 0) {
+                continue;
+            }
+            String component = row.get(componentField) == null ? "" : row.get(componentField).trim().toUpperCase();
+            String ruleKey = switch (component) {
+                case "CGST" -> "OUTPUT_CGST";
+                case "SGST" -> "OUTPUT_SGST";
+                case "IGST" -> "OUTPUT_IGST";
+                case "CESS" -> "OUTPUT_CESS";
+                default -> null;
+            };
+            if (ruleKey != null) {
+                debits.merge(ruleKey, componentAmount, BigDecimal::add);
+            }
+        }
+        return debits;
     }
 
     /** Settles a captured customer payment: debit cash, credit receivable. */

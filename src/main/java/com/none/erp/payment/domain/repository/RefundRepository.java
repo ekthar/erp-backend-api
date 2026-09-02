@@ -22,6 +22,15 @@ public interface RefundRepository {
     boolean existsByPaymentIdAndStatusIn(Long paymentId, List<String> statuses);
 
     boolean claimApprovedForProcessing(Long refundId, Long organizationId);
+
+    /**
+     * Serializes refund-cap validation for one payment (or sale) within the current
+     * transaction by acquiring a PostgreSQL transaction-scoped advisory lock, mirroring
+     * the sale capture idempotency lock idiom. Closes the check-then-insert race on
+     * refund creation.
+     */
+    void lockRefundCapKey(Long organizationId, Long paymentId, Long saleId);
+
     default Optional<BigDecimal> findTotalRefundedAmountBySaleId(Long saleId, Long organizationId) {
         return findTotalRefundedAmountBySaleId(saleId);
     }

@@ -1,6 +1,7 @@
 package com.none.erp.accounting.event;
 
 import com.none.erp.accounting.application.service.EventLedgerPostingService;
+import com.none.erp.accounting.domain.repository.LedgerFailureRepository;
 import com.none.erp.sale.event.SaleReturnedEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,9 +22,12 @@ public class SaleReturnedAccountingListener {
     private static final Logger log = LoggerFactory.getLogger(SaleReturnedAccountingListener.class);
 
     private final EventLedgerPostingService postingService;
+    private final LedgerFailureRepository failureRepository;
 
-    public SaleReturnedAccountingListener(EventLedgerPostingService postingService) {
+    public SaleReturnedAccountingListener(EventLedgerPostingService postingService,
+                                          LedgerFailureRepository failureRepository) {
         this.postingService = postingService;
+        this.failureRepository = failureRepository;
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
@@ -33,7 +37,8 @@ public class SaleReturnedAccountingListener {
         } catch (RuntimeException exception) {
             log.error("Failed to post sale return {} (organization {})",
                     event.returnId(), event.organizationId(), exception);
-            throw exception;
+            failureRepository.record(event.organizationId(), "SALE_RETURN", event.returnId(),
+                    "SALE_RETURNED", exception.getMessage());
         }
     }
 }

@@ -58,4 +58,26 @@ public class JooqSalePriceRepository implements SalePriceRepository {
                 .fetchOne();
         return result == null ? Optional.empty() : Optional.ofNullable(result.get("sale_price", BigDecimal.class));
     }
+
+    @Override
+    public boolean isTaxInclusive(Long organizationId, Long storeId, Long registerId) {
+        OffsetDateTime now = OffsetDateTime.now();
+        Record result = dsl.select(field("pl.tax_inclusive", Boolean.class).as("tax_inclusive"))
+                .from(table("price_lists").as("pl"))
+                .join(table("registers").as("r"))
+                .on(field("r.default_price_list_id", Long.class).eq(field("pl.id", Long.class)))
+                .where(field("r.id", Long.class).eq(registerId))
+                .and(field("r.store_id", Long.class).eq(storeId))
+                .and(field("pl.organization_id", Long.class).eq(organizationId))
+                .and(field("pl.is_active", Boolean.class).eq(true))
+                .and(field("pl.store_id", Long.class).isNull()
+                        .or(field("pl.store_id", Long.class).eq(storeId)))
+                .and(field("pl.valid_from", OffsetDateTime.class).isNull()
+                        .or(field("pl.valid_from", OffsetDateTime.class).le(now)))
+                .and(field("pl.valid_to", OffsetDateTime.class).isNull()
+                        .or(field("pl.valid_to", OffsetDateTime.class).gt(now)))
+                .limit(1)
+                .fetchOne();
+        return result != null && Boolean.TRUE.equals(result.get("tax_inclusive", Boolean.class));
+    }
 }

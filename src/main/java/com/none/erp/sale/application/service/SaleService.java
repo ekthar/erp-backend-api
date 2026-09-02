@@ -63,6 +63,7 @@ public class SaleService {
     private final SaleRecalculationService recalculationService;
     private final DomainEventPublisher domainEventPublisher;
     private final ObjectProvider<SalePricingSnapshotWriter> pricingSnapshotWriterProvider;
+    private final boolean cashRoundingEnabled;
 
     public SaleService(SaleRepository saleRepository,
                        SaleTaxRepository saleTaxRepository,
@@ -80,7 +81,9 @@ public class SaleService {
                        SaleTaxContextResolver taxContextResolver,
                        SaleRecalculationService recalculationService,
                        DomainEventPublisher domainEventPublisher,
-                       ObjectProvider<SalePricingSnapshotWriter> pricingSnapshotWriterProvider) {
+                       ObjectProvider<SalePricingSnapshotWriter> pricingSnapshotWriterProvider,
+                       @org.springframework.beans.factory.annotation.Value(
+                               "${app.sale.cash-rounding.enabled:false}") boolean cashRoundingEnabled) {
         this.saleRepository = saleRepository;
         this.saleTaxRepository = saleTaxRepository;
         this.saleNumberRepository = saleNumberRepository;
@@ -98,6 +101,7 @@ public class SaleService {
         this.recalculationService = recalculationService;
         this.domainEventPublisher = domainEventPublisher;
         this.pricingSnapshotWriterProvider = pricingSnapshotWriterProvider;
+        this.cashRoundingEnabled = cashRoundingEnabled;
     }
 
     /**
@@ -134,7 +138,8 @@ public class SaleService {
                 organizationId, request, rawLines, saleBusinessDate);
         List<SaleLine> lines = applyServerAmounts(rawLines, calculation, now);
         List<SaleTax> taxes = calculation.taxes();
-        Totals totals = toTotals(calculation.totals());
+        RoundedTotals roundedTotals = applyCashRounding(toTotals(calculation.totals()));
+        Totals totals = roundedTotals.totals();
         reconcileClientTotals(request, totals, taxes);
         LocalDate financialYearStart = FinancialYearUtil.financialYearStart(saleBusinessDate);
         long sequence = saleNumberRepository.nextNumber(organizationId, request.storeId(), financialYearStart);
@@ -155,7 +160,7 @@ public class SaleService {
                 totals.subtotal(),
                 totals.discount(),
                 totals.tax(),
-                BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),
+                roundedTotals.roundingAmount(),
                 totals.grandTotal(),
                 request.currency().trim().toUpperCase(Locale.ROOT),
                 null,
@@ -418,6 +423,24 @@ public class SaleService {
     }
 
     /**
+     * Cash rounding: when {@code app.sale.cash-rounding.enabled} is true, the grand total is
+     * rounded to the nearest whole rupee (HALF_UP) and the difference is persisted as the
+     * sale's rounding amount. The rounding adjustment is pure cash convenience — line amounts
+     * and tax are untouched. When the feature is disabled the totals pass through unchanged
+     * and roundingAmount stays zero.
+     */
+    private RoundedTotals applyCashRounding(Totals totals) {
+        if (!cashRoundingEnabled) {
+            return new RoundedTotals(totals, BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
+        }
+        BigDecimal grandTotal = totals.grandTotal().setScale(2, RoundingMode.HALF_UP);
+        BigDecimal rounded = grandTotal.setScale(0, RoundingMode.HALF_UP).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal roundingAmount = rounded.subtract(grandTotal);
+        return new RoundedTotals(
+                new Totals(totals.subtotal(), totals.discount(), totals.tax(), rounded), roundingAmount);
+    }
+
+    /**
      * Guards against silently accepting divergent client tax: when the client sends
      * per-line taxable/tax or tax snapshots, they must reconcile with the server-computed
      * authoritative totals or the request is rejected. Absent client tax is accepted since
@@ -655,6 +678,9 @@ public class SaleService {
     }
 
     private record Totals(BigDecimal subtotal, BigDecimal discount, BigDecimal tax, BigDecimal grandTotal) {}
+
+    /** Server totals after optional cash rounding, plus the rounding amount to persist. */
+    private record RoundedTotals(Totals totals, BigDecimal roundingAmount) {}
 
     private record PaymentSettlement(List<SalePaymentPort.PaymentAllocation> appliedAllocations,
                                      BigDecimal tenderedAmount, BigDecimal appliedAmount,

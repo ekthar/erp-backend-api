@@ -16,9 +16,11 @@ import com.none.erp.tax.domain.repository.TaxRegistrationRepository;
 import com.none.erp.tax.domain.repository.TaxSaleSourceRepository;
 import com.none.erp.tax.domain.repository.TaxSaleSourceRepository.SaleSource;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.Locale;
 import java.util.Optional;
@@ -87,12 +89,24 @@ public class TaxDocumentService {
         String invoiceNumber = documentRepository.nextInvoiceNumber(
                 org, storeId, request.registrationId(), sale.businessDate());
 
-        TaxDocument document = documentRepository.create(
-                org, storeId, sale.customerId(), request.saleId(),
-                request.registrationId(), request.customerGstin(),
-                "TAX_INVOICE", invoiceNumber,
-                request.placeOfSupplyState().trim().toUpperCase(Locale.ROOT),
-                calculation.taxableAmount(), calculation.totalTax());
+        // The existsBySaleId check above narrows the common case, but only the
+        // uk_tax_documents_sale_active unique index can settle the check-then-act race
+        // between two concurrent creates for the same sale; surface it as the module's
+        // conflict exception.
+        TaxDocument document;
+        try {
+            document = documentRepository.create(
+                    org, storeId, sale.customerId(), request.saleId(),
+                    request.registrationId(), request.customerGstin(),
+                    "TAX_INVOICE", invoiceNumber,
+                    request.placeOfSupplyState().trim().toUpperCase(Locale.ROOT),
+                    calculation.taxableAmount(), calculation.totalTax());
+        } catch (DataAccessException exception) {
+            if (isUniqueViolation(exception)) {
+                throw new TaxExceptions.DocumentAlreadyExists(request.saleId());
+            }
+            throw exception;
+        }
 
         documentRepository.createLines(document.id(), calculation.lines());
         documentRepository.writeEvent(document.id(), "CREATED", null, null, "Tax document generated");
@@ -291,6 +305,17 @@ public class TaxDocumentService {
     private Long org() {
         return CurrentUserContext.getCurrentOrganizationId()
                 .orElseThrow(MissingOrganizationContextException::new);
+    }
+
+    private boolean isUniqueViolation(DataAccessException exception) {
+        SQLException sql = findSqlException(exception);
+        return sql != null && "23505".equals(sql.getSQLState());
+    }
+
+    private SQLException findSqlException(Throwable throwable) {
+        Throwable current = throwable;
+        while (current != null && !(current instanceof SQLException)) current = current.getCause();
+        return current instanceof SQLException sql ? sql : null;
     }
 
     private Long effectiveOrg() {

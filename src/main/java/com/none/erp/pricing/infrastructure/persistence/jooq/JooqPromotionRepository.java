@@ -1,5 +1,6 @@
 package com.none.erp.pricing.infrastructure.persistence.jooq;
 
+import com.none.erp.pricing.domain.exception.PricingExceptions;
 import com.none.erp.pricing.domain.model.PromotionModels.Promotion;
 import com.none.erp.pricing.domain.model.PromotionModels.Reward;
 import com.none.erp.pricing.domain.model.PromotionModels.Rule;
@@ -10,12 +11,16 @@ import org.jooq.Field;
 import org.jooq.JSONB;
 import org.jooq.Record;
 import org.jooq.Table;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.sql.SQLException;
 
 import static org.jooq.impl.DSL.coalesce;
 import static org.jooq.impl.DSL.field;
@@ -48,24 +53,30 @@ public class JooqPromotionRepository implements PromotionRepository {
 
     @Override
     public Promotion create(Promotion promotion) {
-        Record record = dsl.insertInto(PROMOTIONS)
-                .set(field("organization_id", Long.class), promotion.organizationId())
-                .set(field("code", String.class), promotion.code())
-                .set(field("name", String.class), promotion.name())
-                .set(field("promotion_type", String.class), promotion.promotionType())
-                .set(field("priority", Integer.class), promotion.priority())
-                .set(field("valid_from", OffsetDateTime.class), promotion.validFrom())
-                .set(field("valid_to", OffsetDateTime.class), promotion.validTo())
-                .set(field("is_exclusive", Boolean.class), promotion.exclusive())
-                .set(field("is_active", Boolean.class), promotion.active())
-                .set(field("stacking_mode", String.class), promotion.stackingMode())
-                .set(field("usage_limit", Long.class), promotion.usageLimit())
-                .set(field("redemption_count", Long.class), 0L)
-                .set(field("version", Long.class), 0L)
-                .set(field("created_at", OffsetDateTime.class), OffsetDateTime.now())
-                .set(field("updated_at", OffsetDateTime.class), OffsetDateTime.now())
-                .returning(field("id", Long.class))
-                .fetchOne();
+        Record record;
+        try {
+            record = dsl.insertInto(PROMOTIONS)
+                    .set(field("organization_id", Long.class), promotion.organizationId())
+                    .set(field("code", String.class), promotion.code())
+                    .set(field("name", String.class), promotion.name())
+                    .set(field("promotion_type", String.class), promotion.promotionType())
+                    .set(field("priority", Integer.class), promotion.priority())
+                    .set(field("valid_from", OffsetDateTime.class), promotion.validFrom())
+                    .set(field("valid_to", OffsetDateTime.class), promotion.validTo())
+                    .set(field("is_exclusive", Boolean.class), promotion.exclusive())
+                    .set(field("is_active", Boolean.class), promotion.active())
+                    .set(field("stacking_mode", String.class), promotion.stackingMode())
+                    .set(field("usage_limit", Long.class), promotion.usageLimit())
+                    .set(field("redemption_count", Long.class), 0L)
+                    .set(field("version", Long.class), 0L)
+                    .set(field("created_at", OffsetDateTime.class), OffsetDateTime.now())
+                    .set(field("updated_at", OffsetDateTime.class), OffsetDateTime.now())
+                    .returning(field("id", Long.class))
+                    .fetchOne();
+        } catch (DataAccessException ex) {
+            if (isUniqueViolation(ex)) throw new PricingExceptions.Conflict("Promotion code already exists: " + promotion.code());
+            throw ex;
+        }
         if (record == null) {
             throw new IllegalStateException("Promotion was not created");
         }
@@ -106,14 +117,35 @@ public class JooqPromotionRepository implements PromotionRepository {
 
     @Override
     public List<Promotion> findActive(Long organizationId, OffsetDateTime at) {
-        return dsl.select()
+        List<Record> records = dsl.select()
                 .from(PROMOTIONS)
                 .where(field("organization_id", Long.class).eq(organizationId))
                 .and(field("is_active", Boolean.class).eq(true))
                 .and(field("valid_from", OffsetDateTime.class).le(at))
                 .and(field("valid_to", OffsetDateTime.class).gt(at))
                 .orderBy(field("priority", Integer.class).asc())
-                .fetch(this::map);
+                .fetch();
+        if (records.isEmpty()) {
+            return List.of();
+        }
+
+        // Batch-load rules and rewards once for all active promotions instead of
+        // two queries per promotion (N+1) on every calculate call.
+        List<Long> ids = records.stream()
+                .map(record -> value(record, field("promotions.id", Long.class), field("id", Long.class)))
+                .toList();
+        Map<Long, List<Rule>> rulesByPromotion = loadRules(ids);
+        Map<Long, List<Reward>> rewardsByPromotion = loadRewards(ids);
+        return records.stream()
+                .map(record -> mapPromotion(
+                        record,
+                        rulesByPromotion.getOrDefault(
+                                value(record, field("promotions.id", Long.class), field("id", Long.class)),
+                                List.of()),
+                        rewardsByPromotion.getOrDefault(
+                                value(record, field("promotions.id", Long.class), field("id", Long.class)),
+                                List.of())))
+                .toList();
     }
 
     @Override
@@ -204,6 +236,11 @@ public class JooqPromotionRepository implements PromotionRepository {
 
     private Promotion map(Record record) {
         Long id = value(record, field("promotions.id", Long.class), field("id", Long.class));
+        return mapPromotion(record, loadRules(List.of(id)).getOrDefault(id, List.of()), loadRewards(List.of(id)).getOrDefault(id, List.of()));
+    }
+
+    private Promotion mapPromotion(Record record, List<Rule> rules, List<Reward> rewards) {
+        Long id = value(record, field("promotions.id", Long.class), field("id", Long.class));
         return new Promotion(
                 id,
                 value(record, field("promotions.organization_id", Long.class), field("organization_id", Long.class)),
@@ -219,8 +256,30 @@ public class JooqPromotionRepository implements PromotionRepository {
                 value(record, field("promotions.usage_limit", Long.class), field("usage_limit", Long.class)),
                 value(record, field("promotions.redemption_count", Long.class), field("redemption_count", Long.class)),
                 value(record, field("promotions.version", Long.class), field("version", Long.class)),
-                rules(id),
-                rewards(id));
+                rules,
+                rewards);
+    }
+
+    private Map<Long, List<Rule>> loadRules(List<Long> promotionIds) {
+        Map<Long, List<Rule>> rulesByPromotion = new HashMap<>();
+        dsl.selectFrom(RULES)
+                .where(field("promotion_id", Long.class).in(promotionIds))
+                .orderBy(field("id", Long.class))
+                .fetch(record -> rulesByPromotion
+                        .computeIfAbsent(record.get(field("promotion_id", Long.class)), key -> new java.util.ArrayList<>())
+                        .add(mapRule(record)));
+        return rulesByPromotion;
+    }
+
+    private Map<Long, List<Reward>> loadRewards(List<Long> promotionIds) {
+        Map<Long, List<Reward>> rewardsByPromotion = new HashMap<>();
+        dsl.selectFrom(REWARDS)
+                .where(field("promotion_id", Long.class).in(promotionIds))
+                .orderBy(field("id", Long.class))
+                .fetch(record -> rewardsByPromotion
+                        .computeIfAbsent(record.get(field("promotion_id", Long.class)), key -> new java.util.ArrayList<>())
+                        .add(mapReward(record)));
+        return rewardsByPromotion;
     }
 
     private <T> T value(Record record, Field<T> qualified, Field<T> plain) {
@@ -228,34 +287,41 @@ public class JooqPromotionRepository implements PromotionRepository {
         return qualifiedValue == null ? record.get(plain) : qualifiedValue;
     }
 
-    private List<Rule> rules(Long promotionId) {
-        return dsl.selectFrom(RULES)
-                .where(field("promotion_id", Long.class).eq(promotionId))
-                .orderBy(field("id", Long.class))
-                .fetch(record -> new Rule(
-                        record.get(field("id", Long.class)),
-                        promotionId,
-                        record.get(field("rule_type", String.class)),
-                        record.get(field("product_id", Long.class)),
-                        record.get(field("category_id", Long.class)),
-                        record.get(field("brand_id", Long.class)),
-                        record.get(field("min_qty", BigDecimal.class)),
-                        record.get(field("min_amount", BigDecimal.class)),
-                        jsonData(record.get(field("rule_json", JSONB.class)))));
+    private Rule mapRule(Record record) {
+        Long promotionId = record.get(field("promotion_id", Long.class));
+        return new Rule(
+                record.get(field("id", Long.class)),
+                promotionId,
+                record.get(field("rule_type", String.class)),
+                record.get(field("product_id", Long.class)),
+                record.get(field("category_id", Long.class)),
+                record.get(field("brand_id", Long.class)),
+                record.get(field("min_qty", BigDecimal.class)),
+                record.get(field("min_amount", BigDecimal.class)),
+                jsonData(record.get(field("rule_json", JSONB.class))));
     }
 
-    private List<Reward> rewards(Long promotionId) {
-        return dsl.selectFrom(REWARDS)
-                .where(field("promotion_id", Long.class).eq(promotionId))
-                .orderBy(field("id", Long.class))
-                .fetch(record -> new Reward(
-                        record.get(field("id", Long.class)),
-                        promotionId,
-                        record.get(field("reward_type", String.class)),
-                        record.get(field("product_id", Long.class)),
-                        record.get(field("discount_percent", BigDecimal.class)),
-                        record.get(field("discount_amount", BigDecimal.class)),
-                        record.get(field("free_qty", BigDecimal.class)),
-                        jsonData(record.get(field("reward_json", JSONB.class)))));
+    private Reward mapReward(Record record) {
+        Long promotionId = record.get(field("promotion_id", Long.class));
+        return new Reward(
+                record.get(field("id", Long.class)),
+                promotionId,
+                record.get(field("reward_type", String.class)),
+                record.get(field("product_id", Long.class)),
+                record.get(field("discount_percent", BigDecimal.class)),
+                record.get(field("discount_amount", BigDecimal.class)),
+                record.get(field("free_qty", BigDecimal.class)),
+                jsonData(record.get(field("reward_json", JSONB.class))));
+    }
+
+    private boolean isUniqueViolation(DataAccessException ex) {
+        SQLException sql = findSqlException(ex);
+        return sql != null && "23505".equals(sql.getSQLState());
+    }
+
+    private SQLException findSqlException(Throwable throwable) {
+        Throwable current = throwable;
+        while (current != null && !(current instanceof SQLException)) current = current.getCause();
+        return current instanceof SQLException sql ? sql : null;
     }
 }

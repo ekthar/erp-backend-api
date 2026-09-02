@@ -14,6 +14,7 @@ import com.none.erp.pricing.domain.repository.PricingRepository;
 import com.none.erp.pricing.domain.repository.PromotionRepository;
 import com.none.erp.pricing.event.PriceChangedEvent;
 import com.none.erp.outbox.application.OutboxEventAppender;
+import com.none.erp.product.contract.ProductContract;
 import com.none.erp.shared.application.dto.PageResponse;
 import com.none.erp.shared.infrastructure.audit.AuditLogWriter;
 import com.none.erp.shared.infrastructure.exception.MissingOrganizationContextException;
@@ -39,12 +40,13 @@ public class PricingService {
     private final PricingRepository repository;
     private final PromotionRepository promotionRepository;
     private final CouponRepository couponRepository;
+    private final ProductContract productContract;
     private final AuditLogWriter auditLogWriter;
     private final OutboxEventAppender outboxEventAppender;
 
     public PricingService(PricingRepository repository, AuditLogWriter auditLogWriter,
                           OutboxEventAppender outboxEventAppender) {
-        this(repository, null, null, auditLogWriter, outboxEventAppender);
+        this(repository, null, null, null, auditLogWriter, outboxEventAppender);
     }
 
     public PricingService(
@@ -52,7 +54,7 @@ public class PricingService {
             PromotionRepository promotionRepository,
             AuditLogWriter auditLogWriter,
             OutboxEventAppender outboxEventAppender) {
-        this(repository, promotionRepository, null, auditLogWriter, outboxEventAppender);
+        this(repository, promotionRepository, null, null, auditLogWriter, outboxEventAppender);
     }
 
     @Autowired
@@ -60,11 +62,13 @@ public class PricingService {
             PricingRepository repository,
             PromotionRepository promotionRepository,
             CouponRepository couponRepository,
+            ProductContract productContract,
             AuditLogWriter auditLogWriter,
             OutboxEventAppender outboxEventAppender) {
         this.repository = repository;
         this.promotionRepository = promotionRepository;
         this.couponRepository = couponRepository;
+        this.productContract = productContract;
         this.auditLogWriter = auditLogWriter;
         this.outboxEventAppender = outboxEventAppender;
     }
@@ -176,6 +180,12 @@ public class PricingService {
                 ? null
                 : scaleQuantity(request.maxQty());
         validateQuantityRange(minimumQuantity, maximumQuantity);
+        validateItemTargets(
+                organizationId,
+                request.productId(),
+                request.productVariantId(),
+                request.productUnitId(),
+                request.productBatchId());
 
         if (repository.itemScopeExists(
                 organizationId,
@@ -276,7 +286,7 @@ public class PricingService {
      * pipeline (price list precedence, customer-group price list/discount, active
      * promotions) without a coupon, so the preview matches cart pricing.
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public PricingDto.ResolveResponse resolve(PricingDto.ResolveRequest request) {
         PricingDto.CalculateResponse response = calculate(new PricingDto.CalculateRequest(
                 request.storeId(),
@@ -303,17 +313,22 @@ public class PricingService {
                 response.trace());
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public PricingDto.CalculateResponse calculate(PricingDto.CalculateRequest request) {
         Long organizationId = organizationId();
         if (!repository.storeBelongsToOrganization(organizationId, request.storeId())) {
             throw new PricingExceptions.NotFound("Store", request.storeId());
         }
 
-        OffsetDateTime at = request.at() == null ? OffsetDateTime.now() : request.at();
+        OffsetDateTime now = OffsetDateTime.now();
+        if (request.at() != null && request.at().isAfter(now)) {
+            throw new IllegalArgumentException("Price calculation timestamp must not be in the future");
+        }
+        OffsetDateTime at = request.at() == null ? now : request.at();
         Long groupPriceListId = findGroupPriceList(organizationId, request);
         BigDecimal groupDiscount = findGroupDiscount(organizationId, request);
         List<Promotion> promotions = selectPromotions(organizationId, at, request.couponCode());
+        reservePromotionRedemptions(organizationId, request.couponCode(), promotions);
         List<PriceItem> items = loadApplicableItems(
                 organizationId,
                 request,
@@ -379,9 +394,10 @@ public class PricingService {
         if (request.customerGroupId() == null) {
             return null;
         }
+        // price_list_id is nullable by design (discount-only groups): an empty result
+        // degrades to the group-discount path instead of failing the calculation.
         return repository.findCustomerGroupPriceList(organizationId, request.customerGroupId())
-                .orElseThrow(() -> new PricingExceptions.NotFound(
-                        "Customer group", request.customerGroupId()));
+                .orElse(null);
     }
 
     private BigDecimal findGroupDiscount(
@@ -408,12 +424,73 @@ public class PricingService {
                                 line.productId(),
                                 line.productVariantId(),
                                 line.productUnitId(),
+                                null,
                                 line.quantity(),
                                 at,
                                 groupPriceListId)
                         .orElseThrow(() -> new PricingExceptions.Conflict(
                                 "No applicable price for product " + line.productId())))
                 .toList();
+    }
+
+    /**
+     * Org-validates price item targets: the product must belong to the caller's
+     * organization and the variant/unit/batch must belong to that product.
+     */
+    private void validateItemTargets(
+            Long organizationId,
+            Long productId,
+            Long variantId,
+            Long unitId,
+            Long batchId) {
+        if (productContract == null) {
+            return;
+        }
+        if (!productContract.existsInOrganization(organizationId, productId)) {
+            throw new IllegalArgumentException(
+                    "Product " + productId + " was not found in your organization");
+        }
+        if (!productContract.productUnitBelongsToProduct(organizationId, productId, unitId)) {
+            throw new IllegalArgumentException(
+                    "Product unit " + unitId + " does not belong to product " + productId);
+        }
+        if (variantId != null
+                && !repository.productVariantBelongsToProduct(organizationId, productId, variantId)) {
+            throw new IllegalArgumentException(
+                    "Product variant " + variantId + " does not belong to product " + productId);
+        }
+        if (batchId != null
+                && !repository.productBatchBelongsToProduct(organizationId, productId, batchId)) {
+            throw new IllegalArgumentException(
+                    "Product batch " + batchId + " does not belong to product " + productId);
+        }
+    }
+
+    /**
+     * Enforces usage limits for promotions applied through the non-coupon calculate
+     * path: coupon-driven redemptions are reserved by CouponService, so only the
+     * coupon-less path reserves here. Runs inside the calculate transaction; a
+     * reservation failure rolls the whole calculation back.
+     */
+    private void reservePromotionRedemptions(
+            Long organizationId,
+            String couponCode,
+            List<Promotion> promotions) {
+        if (couponCode != null && !couponCode.isBlank()) {
+            return;
+        }
+        if (promotionRepository == null) {
+            return;
+        }
+        for (Promotion promotion : promotions) {
+            if (promotion.usageLimit() == null) {
+                continue;
+            }
+            if (!promotionRepository.reserveRedemption(organizationId, promotion.id())) {
+                throw new IllegalStateException(
+                        "Promotion usage limit has been reached: " + promotion.code());
+            }
+        }
     }
 
     private BigDecimal calculateSubtotal(

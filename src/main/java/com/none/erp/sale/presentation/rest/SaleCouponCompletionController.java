@@ -3,6 +3,7 @@ package com.none.erp.sale.presentation.rest;
 import com.none.erp.sale.application.facade.SaleCouponCompletionDto;
 import com.none.erp.sale.application.facade.SaleCouponCompletionFacade;
 import jakarta.validation.Valid;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -19,9 +20,9 @@ public class SaleCouponCompletionController {
 
     @PostMapping("/{id}/complete-with-coupon")
     @PreAuthorize("hasAuthority('sales:complete') and hasAuthority('coupons:redeem')")
-    public SaleCouponCompletionDto.Response completeWithCoupon(
+    public ResponseEntity<SaleCouponCompletionDto.Response> completeWithCoupon(
             @PathVariable Long id,
             @Valid @RequestBody SaleCouponCompletionDto.Request request) {
-        return facade.complete(id, request);
+        return ResponseEntity.ok(facade.complete(id, request));
     }
 }

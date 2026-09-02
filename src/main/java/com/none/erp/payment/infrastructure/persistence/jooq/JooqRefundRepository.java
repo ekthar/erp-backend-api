@@ -25,6 +25,14 @@ public class JooqRefundRepository implements RefundRepository {
     private final Field<Long> saleIdField = field("sale_id", Long.class);
     private final Field<Long> paymentIdField = field("payment_id", Long.class);
     private final Field<String> statusField = field("status", String.class);
+    /**
+     * Statuses that count against the remaining-refundable cap. PENDING_AUTHORIZATION is
+     * excluded because it is only a request, while FAILED and REJECTED never moved money.
+     */
+    private static final List<String> CAP_CONTRIBUTING_STATUSES = List.of(
+            RefundStatus.APPROVED.code(),
+            RefundStatus.PROCESSING.code(),
+            RefundStatus.PROCESSED.code());
 
     public JooqRefundRepository(DSLContext dsl) {
         this.dsl = dsl;
@@ -178,7 +186,7 @@ public class JooqRefundRepository implements RefundRepository {
         BigDecimal total = dsl.select(DSL.coalesce(DSL.sum(amountField), BigDecimal.ZERO))
                 .from(REFUNDS)
                 .where(saleIdField.eq(saleId))
-                .and(statusField.eq(RefundStatus.APPROVED.code()))
+                .and(statusField.in(CAP_CONTRIBUTING_STATUSES))
                 .fetchOne(0, BigDecimal.class);
 
         return Optional.of(total != null ? total : BigDecimal.ZERO);
@@ -193,7 +201,7 @@ public class JooqRefundRepository implements RefundRepository {
         BigDecimal total = dsl.select(DSL.coalesce(DSL.sum(amountField), BigDecimal.ZERO))
                 .from(REFUNDS)
                 .where(paymentIdField.eq(paymentId))
-                .and(statusField.eq(RefundStatus.APPROVED.code()))
+                .and(statusField.in(CAP_CONTRIBUTING_STATUSES))
                 .fetchOne(0, BigDecimal.class);
 
         return Optional.of(total != null ? total : BigDecimal.ZERO);
@@ -233,7 +241,7 @@ public class JooqRefundRepository implements RefundRepository {
                 .from(REFUNDS)
                 .where(saleIdField.eq(saleId))
                 .and(DSL.field("organization_id", Long.class).eq(organizationId))
-                .and(statusField.eq(RefundStatus.APPROVED.code()))
+                .and(statusField.in(CAP_CONTRIBUTING_STATUSES))
                 .fetchOne(0, BigDecimal.class);
         return Optional.of(total != null ? total : BigDecimal.ZERO);
     }
@@ -245,7 +253,7 @@ public class JooqRefundRepository implements RefundRepository {
                 .from(REFUNDS)
                 .where(paymentIdField.eq(paymentId))
                 .and(DSL.field("organization_id", Long.class).eq(organizationId))
-                .and(statusField.eq(RefundStatus.APPROVED.code()))
+                .and(statusField.in(CAP_CONTRIBUTING_STATUSES))
                 .fetchOne(0, BigDecimal.class);
         return Optional.of(total != null ? total : BigDecimal.ZERO);
     }
@@ -266,6 +274,13 @@ public class JooqRefundRepository implements RefundRepository {
                 .where(paymentIdField.eq(paymentId))
                 .and(DSL.field("organization_id", Long.class).eq(organizationId))
                 .and(statusField.in(statuses)));
+    }
+
+    @Override
+    public void lockRefundCapKey(Long organizationId, Long paymentId, Long saleId) {
+        String lockKey = organizationId + ":refund-cap:"
+                + (paymentId != null ? "payment:" + paymentId : "sale:" + saleId);
+        dsl.fetch("SELECT pg_advisory_xact_lock(hashtext(?))", lockKey);
     }
 
     @Override

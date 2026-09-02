@@ -1,6 +1,7 @@
 package com.none.erp.accounting.event;
 
 import com.none.erp.accounting.application.service.EventLedgerPostingService;
+import com.none.erp.accounting.domain.repository.LedgerFailureRepository;
 import com.none.erp.payment.event.PaymentRefundedEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,9 +24,12 @@ public class PaymentRefundedAccountingListener {
     private static final Logger log = LoggerFactory.getLogger(PaymentRefundedAccountingListener.class);
 
     private final EventLedgerPostingService postingService;
+    private final LedgerFailureRepository failureRepository;
 
-    public PaymentRefundedAccountingListener(EventLedgerPostingService postingService) {
+    public PaymentRefundedAccountingListener(EventLedgerPostingService postingService,
+                                             LedgerFailureRepository failureRepository) {
         this.postingService = postingService;
+        this.failureRepository = failureRepository;
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
@@ -35,7 +39,8 @@ public class PaymentRefundedAccountingListener {
         } catch (RuntimeException exception) {
             log.error("Failed to post payment refund {} (organization {})",
                     event.refundId(), event.organizationId(), exception);
-            throw exception;
+            failureRepository.record(event.organizationId(), "REFUND", event.refundId(),
+                    "PAYMENT_REFUNDED", exception.getMessage());
         }
     }
 }

@@ -1,6 +1,7 @@
 package com.none.erp.tax.application.service;
 
 import com.none.erp.tax.application.dto.TaxDto;
+import com.none.erp.tax.domain.model.GstStateCodes;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,8 +25,9 @@ public class TaxService {
         BigDecimal sgst = zero();
         BigDecimal igst = zero();
         BigDecimal cess = zero();
-        boolean intraState = request.registrationState().trim()
-                .equalsIgnoreCase(request.placeOfSupplyState().trim());
+        String registrationState = canonicalState(request.registrationState());
+        String placeOfSupplyState = canonicalState(request.placeOfSupplyState());
+        boolean intraState = registrationState.equalsIgnoreCase(placeOfSupplyState);
 
         for (TaxDto.Line line : request.lines()) {
             GstCalculator.LineTax lineTax = gstCalculator.calculateLine(
@@ -71,6 +73,15 @@ public class TaxService {
         if (request.registrationState().isBlank() || request.placeOfSupplyState().isBlank()) {
             throw new IllegalArgumentException("Registration and place-of-supply states are required");
         }
+        // Raw client input: reject anything that is not a canonical GST state code before the
+        // intra/inter-state comparison, so a non-canonical spelling of the same state cannot
+        // silently flip CGST+SGST into IGST.
+        canonicalState(request.registrationState());
+        canonicalState(request.placeOfSupplyState());
+    }
+
+    private String canonicalState(String stateCode) {
+        return GstStateCodes.canonical(stateCode);
     }
 
     private BigDecimal money(BigDecimal value) {

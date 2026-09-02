@@ -1,5 +1,6 @@
 package com.none.erp.coupon.infrastructure.persistence.jooq;
 
+import com.none.erp.coupon.domain.exception.CouponExceptions;
 import com.none.erp.coupon.domain.model.Coupon;
 import com.none.erp.coupon.domain.model.CouponRedemption;
 import com.none.erp.coupon.domain.repository.CouponRepository;
@@ -8,9 +9,11 @@ import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.jooq.Table;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
+import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -32,7 +35,13 @@ public class JooqCouponRepository implements CouponRepository {
 
     @Override
     public Coupon create(Coupon coupon) {
-        Record r = dsl.insertInto(COUPONS).set(field("organization_id", Long.class), coupon.organizationId()).set(field("code", String.class), coupon.code()).set(field("promotion_id", Long.class), coupon.promotionId()).set(field("valid_from", OffsetDateTime.class), coupon.validFrom()).set(field("valid_to", OffsetDateTime.class), coupon.validTo()).set(field("status", String.class), coupon.status()).set(field("created_at", OffsetDateTime.class), coupon.createdAt()).set(field("updated_at", OffsetDateTime.class), coupon.updatedAt()).set(field("version", Long.class), 0L).returning(field("id", Long.class)).fetchOne();
+        Record r;
+        try {
+            r = dsl.insertInto(COUPONS).set(field("organization_id", Long.class), coupon.organizationId()).set(field("code", String.class), coupon.code()).set(field("promotion_id", Long.class), coupon.promotionId()).set(field("valid_from", OffsetDateTime.class), coupon.validFrom()).set(field("valid_to", OffsetDateTime.class), coupon.validTo()).set(field("status", String.class), coupon.status()).set(field("created_at", OffsetDateTime.class), coupon.createdAt()).set(field("updated_at", OffsetDateTime.class), coupon.updatedAt()).set(field("version", Long.class), 0L).returning(field("id", Long.class)).fetchOne();
+        } catch (DataAccessException ex) {
+            if (isUniqueViolation(ex)) throw new CouponExceptions.AlreadyExists("Coupon code already exists: " + coupon.code());
+            throw ex;
+        }
         if (r == null) throw new IllegalStateException("Coupon was not created");
         return findById(coupon.organizationId(), r.get(field("id", Long.class))).orElseThrow();
     }
@@ -57,4 +66,25 @@ public class JooqCouponRepository implements CouponRepository {
     public CouponRedemption createRedemption(Long organizationId, CouponRedemption redemption) { Record r = dsl.insertInto(REDEMPTIONS).set(field("coupon_id", Long.class), redemption.couponId()).set(field("sale_id", Long.class), redemption.saleId()).set(field("amount", BigDecimal.class), redemption.amount()).set(field("redeemed_at", OffsetDateTime.class), redemption.redeemedAt()).returning(field("id", Long.class)).fetchOne(); if (r == null) throw new IllegalStateException("Coupon redemption was not created"); return new CouponRedemption(r.get(field("id", Long.class)), redemption.couponId(), redemption.saleId(), redemption.amount(), redemption.redeemedAt()); }
     private Coupon map(Record r) { return new Coupon(r.get(field("id", Long.class)), r.get(field("organization_id", Long.class)), r.get(field("code", String.class)), r.get(field("promotion_id", Long.class)), r.get(field("valid_from", OffsetDateTime.class)), r.get(field("valid_to", OffsetDateTime.class)), r.get(field("status", String.class)), r.get(field("version", Long.class)), r.get(field("created_at", OffsetDateTime.class)), r.get(field("updated_at", OffsetDateTime.class))); }
     private CouponRedemption mapRedemption(Record r) { return new CouponRedemption(r.get(field("coupon_redemptions.id", Long.class)), r.get(field("coupon_redemptions.coupon_id", Long.class)), r.get(field("coupon_redemptions.sale_id", Long.class)), r.get(field("coupon_redemptions.amount", BigDecimal.class)), r.get(field("coupon_redemptions.redeemed_at", OffsetDateTime.class))); }
+
+    @Override
+    public Optional<BigDecimal> findSaleCouponDiscount(Long organizationId, Long saleId, Long couponId) {
+        return dsl.select(field("discount_amount", BigDecimal.class))
+                .from(table("sale_coupon_redemptions"))
+                .where(field("organization_id", Long.class).eq(organizationId))
+                .and(field("sale_id", Long.class).eq(saleId))
+                .and(field("coupon_id", Long.class).eq(couponId))
+                .fetchOptional(field("discount_amount", BigDecimal.class))
+                .filter(amount -> amount != null);
+    }
+
+    private boolean isUniqueViolation(DataAccessException ex) {
+        SQLException sql = findSqlException(ex);
+        return sql != null && "23505".equals(sql.getSQLState());
+    }
+    private SQLException findSqlException(Throwable throwable) {
+        Throwable current = throwable;
+        while (current != null && !(current instanceof SQLException)) current = current.getCause();
+        return current instanceof SQLException sql ? sql : null;
+    }
 }

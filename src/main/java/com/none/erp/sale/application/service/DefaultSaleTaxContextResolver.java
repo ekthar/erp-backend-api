@@ -4,6 +4,7 @@ import com.none.erp.sale.domain.exception.SaleExceptions;
 import com.none.erp.sale.domain.model.Sale;
 import com.none.erp.sale.domain.model.SaleLine;
 import com.none.erp.sale.domain.repository.CustomerShipToStateResolver;
+import com.none.erp.sale.domain.repository.SalePriceRepository;
 import com.none.erp.tax.domain.repository.EffectiveTaxRateRepository;
 import com.none.erp.tax.domain.repository.TaxRegistrationRepository;
 import org.springframework.stereotype.Component;
@@ -34,13 +35,16 @@ public class DefaultSaleTaxContextResolver implements SaleTaxContextResolver {
     private final TaxRegistrationRepository taxRegistrationRepository;
     private final EffectiveTaxRateRepository effectiveTaxRateRepository;
     private final CustomerShipToStateResolver customerShipToStateResolver;
+    private final SalePriceRepository salePriceRepository;
 
     public DefaultSaleTaxContextResolver(TaxRegistrationRepository taxRegistrationRepository,
                                          EffectiveTaxRateRepository effectiveTaxRateRepository,
-                                         CustomerShipToStateResolver customerShipToStateResolver) {
+                                         CustomerShipToStateResolver customerShipToStateResolver,
+                                         SalePriceRepository salePriceRepository) {
         this.taxRegistrationRepository = taxRegistrationRepository;
         this.effectiveTaxRateRepository = effectiveTaxRateRepository;
         this.customerShipToStateResolver = customerShipToStateResolver;
+        this.salePriceRepository = salePriceRepository;
     }
 
     @Override
@@ -48,8 +52,19 @@ public class DefaultSaleTaxContextResolver implements SaleTaxContextResolver {
         String registrationState = resolveRegistrationState(organizationId, sale.getStoreId());
         String placeOfSupplyState = resolvePlaceOfSupplyState(organizationId, sale, registrationState);
         LocalDate asOf = sale.getBusinessDate();
+        boolean taxInclusive = resolveTaxInclusive(organizationId, sale);
         List<SaleCalculator.LineInput> lines = resolveLines(organizationId, sale, asOf);
-        return new SaleCalculator.Input(registrationState, placeOfSupplyState, false, lines);
+        return new SaleCalculator.Input(registrationState, placeOfSupplyState, taxInclusive, lines);
+    }
+
+    /**
+     * Resolves tax inclusivity from the sale's register default price list (backed by the
+     * {@code price_lists.tax_inclusive} column). GST-inclusive price lists carry the tax
+     * inside the unit price, so the calculator must extract it rather than stack it on top;
+     * when no price list applies the historical tax-exclusive behavior is preserved.
+     */
+    private boolean resolveTaxInclusive(Long organizationId, Sale sale) {
+        return salePriceRepository.isTaxInclusive(organizationId, sale.getStoreId(), sale.getRegisterId());
     }
 
     private String resolveRegistrationState(Long organizationId, Long storeId) {

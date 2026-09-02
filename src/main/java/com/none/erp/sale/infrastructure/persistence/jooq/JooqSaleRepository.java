@@ -230,7 +230,9 @@ public class JooqSaleRepository implements SaleRepository {
                 record.get(field("status", String.class)),
                 record.get(field("customer_id", Long.class)),
                 record.get(field("employee_id", Long.class)),
-                record.get(field("business_date", LocalDate.class)),
+                // Name+type overload: RETURNING records carry java.sql.Date, and the
+                // Field-typed getter would throw ClassCastException instead of converting.
+                record.get("business_date", LocalDate.class),
                 record.get(field("sold_at", OffsetDateTime.class)),
                 record.get(field("subtotal", BigDecimal.class)),
                 record.get(field("discount_amount", BigDecimal.class)),

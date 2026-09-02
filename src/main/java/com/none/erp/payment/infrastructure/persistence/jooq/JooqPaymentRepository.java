@@ -41,6 +41,8 @@ public class JooqPaymentRepository implements PaymentRepository {
                 .set(field("status"), payment.getStatus())
                 .set(field("paid_at"), payment.getPaidAt())
                 .set(field("received_by"), payment.getReceivedBy())
+                .set(field("idempotency_key"), payment.getIdempotencyKey())
+                .set(field("version"), payment.getVersion() == null ? 0L : payment.getVersion())
                 .set(field("created_at"), now)
                 .returning(field("id"), field("created_at"))
                 .fetchOne();
@@ -60,8 +62,21 @@ public class JooqPaymentRepository implements PaymentRepository {
                 payment.getStatus(),
                 payment.getPaidAt(),
                 payment.getReceivedBy(),
-                record.get(field("created_at"), OffsetDateTime.class)
+                record.get(field("created_at"), OffsetDateTime.class),
+                payment.getIdempotencyKey(),
+                payment.getVersion() == null ? 0L : payment.getVersion()
         );
+    }
+
+    @Override
+    public Optional<Payment> findByIdempotencyKey(Long organizationId, String idempotencyKey) {
+        if (idempotencyKey == null || idempotencyKey.isBlank()) {
+            return Optional.empty();
+        }
+        return dsl.selectFrom(PAYMENTS)
+                .where(field("organization_id").eq(organizationId))
+                .and(field("idempotency_key").eq(idempotencyKey.trim()))
+                .fetchOptional(this::mapRecordToPayment);
     }
 
     @Override
@@ -126,8 +141,8 @@ public class JooqPaymentRepository implements PaymentRepository {
     }
 
     @Override
-    public void update(Long id, Payment payment) {
-        dsl.update(PAYMENTS)
+    public Optional<Payment> update(Long id, Payment payment, Long expectedVersion) {
+        int updated = dsl.update(PAYMENTS)
                 .set(field("organization_id"), payment.getOrganizationId())
                 .set(field("sale_id"), payment.getSaleId())
                 .set(field("payment_method_id"), payment.getPaymentMethodId())
@@ -138,8 +153,15 @@ public class JooqPaymentRepository implements PaymentRepository {
                 .set(field("status"), payment.getStatus())
                 .set(field("paid_at"), payment.getPaidAt())
                 .set(field("received_by"), payment.getReceivedBy())
+                .set(field("version"), field("version", Long.class).add(1L))
                 .where(field("id").eq(id))
+                .and(field("organization_id").eq(payment.getOrganizationId()))
+                .and(field("version", Long.class).eq(expectedVersion))
                 .execute();
+        if (updated != 1) {
+            return Optional.empty();
+        }
+        return findByIdAndOrganizationId(id, payment.getOrganizationId());
     }
 
     @Override
@@ -162,7 +184,9 @@ public class JooqPaymentRepository implements PaymentRepository {
                 record.get(field("status"), String.class),
                 record.get(field("paid_at"), OffsetDateTime.class),
                 record.get(field("received_by"), Long.class),
-                record.get(field("created_at"), OffsetDateTime.class)
+                record.get(field("created_at"), OffsetDateTime.class),
+                record.get(field("idempotency_key"), String.class),
+                record.get(field("version", Long.class))
         );
     }
 

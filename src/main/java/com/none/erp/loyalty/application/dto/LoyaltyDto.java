@@ -19,7 +19,8 @@ public final class LoyaltyDto {
             @NotNull BigDecimal amount,
             @NotBlank @Size(max = 30) String transactionType,
             @Size(max = 80) String referenceNo,
-            Long saleId
+            Long saleId,
+            @Size(max = 100) String idempotencyKey
     ) {}
 
     public record AccountResponse(Long id, Long customerId, String accountNo, BigDecimal pointsBalance,

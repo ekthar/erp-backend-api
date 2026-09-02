@@ -114,6 +114,7 @@ public class CouponService {
         Long organizationId = requiredOrganizationId();
         Coupon existing = load(id);
         validateDates(request.validFrom(), request.validTo());
+        String status = validateStatus(request.status());
 
         Coupon changed = new Coupon(
                 id,
@@ -122,7 +123,7 @@ public class CouponService {
                 existing.promotionId(),
                 request.validFrom(),
                 request.validTo(),
-                normalize(request.status()),
+                status,
                 existing.version(),
                 existing.createdAt(),
                 OffsetDateTime.now());
@@ -184,6 +185,7 @@ public class CouponService {
         }
 
         BigDecimal amount = normalizeAmount(request.amount());
+        validateAmountAgainstSale(organizationId, sale, coupon, amount);
         reservePromotionRedemption(organizationId, coupon);
         CouponRedemption saved = repository.createRedemption(
                 organizationId,
@@ -214,6 +216,27 @@ public class CouponService {
             throw new CouponExceptions.Conflict(
                     "Redemption amount must have at most two decimal places");
         }
+    }
+
+    /**
+     * Binds the requested redemption amount to what the sale actually recorded:
+     * the coupon snapshot stored by the sales module (V511 sale_coupon_redemptions)
+     * when present, otherwise the sale's total discount amount exposed by the sale
+     * contract. Redemptions above that bound are rejected.
+     */
+    private void validateAmountAgainstSale(Long organizationId, Sale sale, Coupon coupon, BigDecimal amount) {
+        BigDecimal bound = repository.findSaleCouponDiscount(organizationId, sale.getId(), coupon.id())
+                .orElseGet(sale::getDiscountAmount);
+        if (bound == null || amount.compareTo(bound) > 0) {
+            throw new IllegalArgumentException(
+                    "Redemption amount " + amount
+                            + " exceeds the coupon discount recorded on sale " + sale.getId()
+                            + (bound == null ? "" : " (" + bound + ")"));
+        }
+    }
+
+    private String validateStatus(String status) {
+        return CouponStatus.fromCode(normalize(status)).code();
     }
 
     private void reservePromotionRedemption(Long organizationId, Coupon coupon) {

@@ -50,6 +50,7 @@ public class PricingContractImpl implements PricingContract {
                         request.productId(),
                         request.productVariantId(),
                         request.productUnitId(),
+                        null,
                         request.quantity(),
                         at,
                         groupPriceListId)

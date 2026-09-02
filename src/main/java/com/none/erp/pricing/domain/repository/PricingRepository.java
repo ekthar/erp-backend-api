@@ -21,8 +21,10 @@ public interface PricingRepository {
     Optional<PriceItem> updateItem(Long organizationId, PriceItem item, Long expectedVersion);
     Optional<Long> findCustomerGroupPriceList(Long organizationId, Long customerGroupId);
     Optional<BigDecimal> findCustomerGroupDiscount(Long organizationId, Long customerGroupId);
-    Optional<PriceItem> findApplicableItem(Long organizationId, Long storeId, Long productId, Long productVariantId, Long productUnitId, BigDecimal quantity, OffsetDateTime at, Long customerGroupPriceListId);
+    Optional<PriceItem> findApplicableItem(Long organizationId, Long storeId, Long productId, Long productVariantId, Long productUnitId, Long productBatchId, BigDecimal quantity, OffsetDateTime at, Long customerGroupPriceListId);
     Optional<PriceList> findByStoreAndId(Long organizationId, Long storeId, Long id);
     Optional<ProductClassification> findProductClassification(Long organizationId, Long productId);
+    boolean productVariantBelongsToProduct(Long organizationId, Long productId, Long variantId);
+    boolean productBatchBelongsToProduct(Long organizationId, Long productId, Long batchId);
     record ProductClassification(Long categoryId, Long brandId) {}
 }

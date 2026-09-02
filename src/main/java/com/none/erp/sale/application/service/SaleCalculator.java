@@ -7,7 +7,9 @@ import com.none.erp.tax.application.service.GstCalculator;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Standalone, stateless component that computes authoritative sale line amounts,
@@ -97,50 +99,48 @@ public class SaleCalculator {
         return new Totals(money(subtotal), money(discount), money(tax), money(grandTotal));
     }
 
+    /**
+     * Emits one tax snapshot row per (component, rate combination) pair. Lines with different
+     * GST rates must never share a snapshot: aggregating their bases into a single row would
+     * multiply an aggregated base by a single (wrong) rate. Grouping by the line's exact
+     * (cgst, sgst, igst, cess) rate combination keeps every row's rate/base/amount internally
+     * consistent, so {@code rate * base == amount} holds per row.
+     */
     private List<SaleTax> buildTaxSnapshots(List<LineResult> lines) {
-        BigDecimal cgstBase = zero();
-        BigDecimal cgst = zero();
-        BigDecimal sgstBase = zero();
-        BigDecimal sgst = zero();
-        BigDecimal igstBase = zero();
-        BigDecimal igst = zero();
-        BigDecimal cessBase = zero();
-        BigDecimal cess = zero();
-        BigDecimal cgstRate = zero();
-        BigDecimal sgstRate = zero();
-        BigDecimal igstRate = zero();
-        BigDecimal cessRate = zero();
-
+        Map<RateKey, RateGroup> groups = new LinkedHashMap<>();
         for (LineResult line : lines) {
             GstCalculator.LineTax tax = line.tax();
-            if (tax.cgst().signum() != 0) {
-                cgstBase = cgstBase.add(line.taxableAmount());
-                cgst = cgst.add(tax.cgst());
-                cgstRate = tax.cgstRate();
-            }
-            if (tax.sgst().signum() != 0) {
-                sgstBase = sgstBase.add(line.taxableAmount());
-                sgst = sgst.add(tax.sgst());
-                sgstRate = tax.sgstRate();
-            }
-            if (tax.igst().signum() != 0) {
-                igstBase = igstBase.add(line.taxableAmount());
-                igst = igst.add(tax.igst());
-                igstRate = tax.igstRate();
-            }
-            if (tax.cess().signum() != 0) {
-                cessBase = cessBase.add(line.taxableAmount());
-                cess = cess.add(tax.cess());
-                cessRate = tax.cessRate();
-            }
+            RateKey key = new RateKey(tax.cgstRate(), tax.sgstRate(), tax.igstRate(), tax.cessRate());
+            RateGroup group = groups.computeIfAbsent(key, ignored -> new RateGroup());
+            group.taxableBase = group.taxableBase.add(line.taxableAmount());
+            group.cgst = group.cgst.add(tax.cgst());
+            group.sgst = group.sgst.add(tax.sgst());
+            group.igst = group.igst.add(tax.igst());
+            group.cess = group.cess.add(tax.cess());
         }
 
         List<SaleTax> snapshots = new ArrayList<>();
-        addSnapshot(snapshots, CGST, cgstRate, cgstBase, cgst);
-        addSnapshot(snapshots, SGST, sgstRate, sgstBase, sgst);
-        addSnapshot(snapshots, IGST, igstRate, igstBase, igst);
-        addSnapshot(snapshots, CESS, cessRate, cessBase, cess);
+        for (Map.Entry<RateKey, RateGroup> entry : groups.entrySet()) {
+            RateKey key = entry.getKey();
+            RateGroup group = entry.getValue();
+            addSnapshot(snapshots, CGST, key.cgstRate(), group.taxableBase, group.cgst);
+            addSnapshot(snapshots, SGST, key.sgstRate(), group.taxableBase, group.sgst);
+            addSnapshot(snapshots, IGST, key.igstRate(), group.taxableBase, group.igst);
+            addSnapshot(snapshots, CESS, key.cessRate(), group.taxableBase, group.cess);
+        }
         return snapshots;
+    }
+
+    /** Distinct tax rate combination a set of lines shares. */
+    private record RateKey(BigDecimal cgstRate, BigDecimal sgstRate, BigDecimal igstRate, BigDecimal cessRate) {}
+
+    /** Aggregated base and component amounts for one rate combination. */
+    private static final class RateGroup {
+        private BigDecimal taxableBase = zero();
+        private BigDecimal cgst = zero();
+        private BigDecimal sgst = zero();
+        private BigDecimal igst = zero();
+        private BigDecimal cess = zero();
     }
 
     private void addSnapshot(List<SaleTax> snapshots, String component,
@@ -171,7 +171,7 @@ public class SaleCalculator {
         return value == null ? BigDecimal.ZERO : value;
     }
 
-    private BigDecimal zero() {
+    private static BigDecimal zero() {
         return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
     }
 

@@ -18,7 +18,8 @@ public class PaymentDto {
             @Size(max = 100) String authorizationCode,
             @NotBlank @Size(max = 20) String status,
             @NotNull OffsetDateTime paidAt,
-            @NotNull Long receivedBy
+            @NotNull Long receivedBy,
+            @Size(max = 100) String idempotencyKey
     ) {}
 
     public record UpdatePaymentRequest(
@@ -30,7 +31,8 @@ public class PaymentDto {
             @Size(max = 100) String authorizationCode,
             @NotBlank @Size(max = 20) String status,
             @NotNull OffsetDateTime paidAt,
-            @NotNull Long receivedBy
+            @NotNull Long receivedBy,
+            @NotNull Long expectedVersion
     ) {}
 
     public record PaymentResponse(
@@ -45,7 +47,9 @@ public class PaymentDto {
             String status,
             OffsetDateTime paidAt,
             Long receivedBy,
-            OffsetDateTime createdAt
+            OffsetDateTime createdAt,
+            String idempotencyKey,
+            Long version
     ) {}
 
     public record PageResult<T>(

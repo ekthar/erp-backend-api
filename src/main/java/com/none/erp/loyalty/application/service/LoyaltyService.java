@@ -50,14 +50,28 @@ public class LoyaltyService {
     @Transactional
     public LoyaltyDto.AccountResponse adjust(Long customerId, LoyaltyDto.AdjustPointsRequest request) {
         Long organizationId = requiredOrganizationId(); LoyaltyAccount existing = loadAccount(customerId);
+        String idempotencyKey = request.idempotencyKey() == null || request.idempotencyKey().isBlank()
+                ? null : request.idempotencyKey().trim();
+        // Idempotent replay: a retried adjustment with the same key returns the account as it
+        // stands after the original application, without applying the delta a second time.
+        if (idempotencyKey != null
+                && repository.findTransactionByIdempotencyKey(organizationId, existing.id(), idempotencyKey).isPresent()) {
+            return accountResponse(existing);
+        }
         repository.lockAccount(organizationId, existing.id());
         existing = repository.findAccount(organizationId, customerId).orElseThrow(() -> new LoyaltyExceptions.NotFound("Loyalty account", customerId));
+        // Re-check under the lock so two concurrent same-key requests serialize instead of
+        // both applying; the partial unique index is the final database backstop.
+        if (idempotencyKey != null
+                && repository.findTransactionByIdempotencyKey(organizationId, existing.id(), idempotencyKey).isPresent()) {
+            return accountResponse(existing);
+        }
         if (!LoyaltyAccountStatus.ACTIVE.name().equals(existing.status())) throw new LoyaltyExceptions.Conflict("Loyalty account is not active");
         BigDecimal points = exact(request.points(), 4, "Points"); BigDecimal amount = exact(request.amount(), 2, "Monetary amount");
         if (points.signum() == 0 && amount.signum() == 0) throw new LoyaltyExceptions.Conflict("Loyalty adjustment cannot be zero");
         LoyaltyAccount saved = repository.updateBalance(organizationId, existing.id(), points, amount, existing.version()).orElseThrow(() -> new LoyaltyExceptions.Conflict("Insufficient loyalty balance or concurrent update"));
         OffsetDateTime now = OffsetDateTime.now();
-        LoyaltyTransaction transaction = repository.createTransaction(new LoyaltyTransaction(null, existing.id(), request.saleId(), request.transactionType().trim().toUpperCase(Locale.ROOT), points, amount, nullable(request.referenceNo()), now));
+        LoyaltyTransaction transaction = repository.createTransaction(new LoyaltyTransaction(null, existing.id(), request.saleId(), request.transactionType().trim().toUpperCase(Locale.ROOT), points, amount, nullable(request.referenceNo()), now, idempotencyKey));
         auditLogWriter.write(organizationId, currentUserId(), "LOYALTY_ACCOUNT", saved.id(), ActionType.ADJUST.name(), existing.toString(), saved.toString());
         return accountResponse(saved);
     }

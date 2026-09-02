@@ -11,6 +11,8 @@ import com.none.erp.sale.domain.repository.SaleRepository;
 import com.none.erp.sale.domain.model.Sale;
 import com.none.erp.sale.domain.model.SaleStatus;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,6 +25,7 @@ import java.util.HexFormat;
 
 @Service
 public class RazorpayPaymentService {
+    private static final Logger log = LoggerFactory.getLogger(RazorpayPaymentService.class);
     private static final String PROVIDER = "RAZORPAY";
     private final PaymentGatewayOrderRepository orderRepository;
     private final SaleRepository saleRepository;
@@ -129,8 +132,16 @@ public class RazorpayPaymentService {
                 if (order != null) {
                     matched = true;
                     if ("payment.captured".equals(eventType) || "order.paid".equals(eventType)) {
-                        orderRepository.markPaymentVerified(order.organizationId(), PROVIDER, orderId,
-                                paymentId, OffsetDateTime.now());
+                        if (isProviderPaymentConflict(order, paymentId)) {
+                            // Same guard verifyPayment enforces: never overwrite the payment id
+                            // already associated with the order from a webhook delivery.
+                            log.warn("Razorpay webhook {} for order {} attempted to replace provider "
+                                            + "payment id {} with {} — skipping verification",
+                                    eventId, orderId, order.providerPaymentId(), paymentId);
+                        } else {
+                            orderRepository.markPaymentVerified(order.organizationId(), PROVIDER, orderId,
+                                    paymentId, OffsetDateTime.now());
+                        }
                     } else if ("payment.failed".equals(eventType)) {
                         orderRepository.updateStatus(order.organizationId(), PROVIDER, orderId,
                                 GatewayOrderStatus.FAILED.name(), OffsetDateTime.now());
@@ -149,6 +160,12 @@ public class RazorpayPaymentService {
             webhookEventService.markWebhookProcessed(PROVIDER, eventId, WebhookEventStatus.FAILED.name(), OffsetDateTime.now());
             throw new IllegalArgumentException("Invalid Razorpay webhook payload", exception);
         }
+    }
+
+    private boolean isProviderPaymentConflict(GatewayOrder order, String paymentId) {
+        return order.providerPaymentId() != null
+                && paymentId != null
+                && !order.providerPaymentId().equals(paymentId);
     }
 
     private String extractOrderId(JsonNode root) {

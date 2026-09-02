@@ -104,6 +104,20 @@ public class RefundService {
         Refund refund = refundRepository.findByIdAndOrganizationId(id, organizationId)
                 .orElseThrow(() -> new IllegalArgumentException("Refund record not found with ID: " + id));
 
+        RefundStatus current = RefundStatus.fromCode(refund.getStatus());
+        if (current != RefundStatus.PENDING_AUTHORIZATION) {
+            throw new IllegalStateException(
+                    "Only a refund pending authorization can be modified (current status: " + current.code() + ")");
+        }
+        if (req.amount().compareTo(refund.getAmount()) != 0) {
+            refundValidationPolicy.validateAmountWithinRemainingCap(req.saleId(), req.paymentId(), req.amount(), organizationId);
+        }
+        RefundStatus requested = RefundStatus.fromCode(req.status());
+        if (requested != current && !current.canTransitionTo(requested)) {
+            throw new IllegalStateException(
+                    "Refund status cannot transition from " + current.code() + " to " + requested.code());
+        }
+
         Refund updated = new Refund(
                 id,
                 refund.getOrganizationId(),
@@ -117,6 +131,7 @@ public class RefundService {
         );
 
         refundRepository.update(id, updated);
+        log.info("Refund {} updated for organization {}", id, organizationId);
         return getRefundById(id);
     }
 
@@ -135,6 +150,13 @@ public class RefundService {
         Refund refund = refundRepository.findByIdAndOrganizationId(id, organizationId)
                 .orElseThrow(() -> new IllegalArgumentException("Refund record not found with ID: " + id));
 
+        RefundStatus current = RefundStatus.fromCode(refund.getStatus());
+        RefundStatus next = approved ? RefundStatus.APPROVED : RefundStatus.REJECTED;
+        if (!current.canTransitionTo(next)) {
+            throw new IllegalStateException(
+                    "Refund status cannot transition from " + current.code() + " to " + next.code());
+        }
+
         Refund updated = new Refund(
                 id,
                 refund.getOrganizationId(),
@@ -143,11 +165,12 @@ public class RefundService {
                 refund.getRefundNo(),
                 refund.getAmount(),
                 reason,
-                approved ? RefundStatus.APPROVED.code() : RefundStatus.REJECTED.code(),
+                next.code(),
                 refund.getRefundedAt()
         );
 
         refundRepository.update(id, updated);
+        log.info("Refund {} {} for organization {}", id, approved ? "approved" : "rejected", organizationId);
 
         return getRefundById(id);
     }

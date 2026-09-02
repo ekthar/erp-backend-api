@@ -42,38 +42,38 @@ public class SaleController {
     @PostMapping("/{id}/complete")
     @Operation(summary = "Complete a POS sale and capture payment")
     @PreAuthorize("hasAuthority('sales:complete')")
-    public SaleDto.CompletionResponse complete(@PathVariable Long id,
+    public ResponseEntity<SaleDto.CompletionResponse> complete(@PathVariable Long id,
                                          @Valid @RequestBody SaleDto.CompletionRequest request) {
-        return saleService.complete(id, request);
+        return ResponseEntity.ok(saleService.complete(id, request));
     }
 
     @PostMapping("/{id}/void")
     @Operation(summary = "Void a POS sale")
     @PreAuthorize("hasAuthority('sales:void')")
-    public SaleDto.SaleResponse voidSale(@PathVariable Long id,
+    public ResponseEntity<SaleDto.SaleResponse> voidSale(@PathVariable Long id,
                                          @Valid @RequestBody SaleDto.VoidRequest request) {
-        return saleService.voidSale(id, request);
+        return ResponseEntity.ok(saleService.voidSale(id, request));
     }
 
     @PostMapping("/{id}/recalculate")
     @Operation(summary = "Recalculate and persist authoritative totals and taxes for a draft sale")
     @PreAuthorize("hasAuthority('sales:recalculate')")
-    public SaleDto.SaleResponse recalculate(@PathVariable Long id,
+    public ResponseEntity<SaleDto.SaleResponse> recalculate(@PathVariable Long id,
                                             @Valid @RequestBody SaleDto.RecalculateRequest request) {
-        return saleService.recalculate(id, request.expectedVersion());
+        return ResponseEntity.ok(saleService.recalculate(id, request.expectedVersion()));
     }
 
     @GetMapping("/{id}")
     @Operation(summary = "Get a POS sale")
     @PreAuthorize("hasAuthority('sales:read')")
-    public SaleDto.SaleResponse get(@PathVariable Long id) {
-        return saleService.get(id);
+    public ResponseEntity<SaleDto.SaleResponse> get(@PathVariable Long id) {
+        return ResponseEntity.ok(saleService.get(id));
     }
 
     @GetMapping
     @Operation(summary = "Search sales history")
     @PreAuthorize("hasAuthority('sales:access')")
-    public PageResponse<SaleDto.SaleResponse> list(
+    public ResponseEntity<PageResponse<SaleDto.SaleResponse>> list(
             @RequestParam(required = false) String status,
             @RequestParam(required = false) Long storeId,
             @RequestParam(required = false) Long registerId,
@@ -82,6 +82,6 @@ public class SaleController {
             @RequestParam(required = false) String search,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
-        return saleService.list(status, storeId, registerId, employeeId, businessDate, search, page, size);
+        return ResponseEntity.ok(saleService.list(status, storeId, registerId, employeeId, businessDate, search, page, size));
     }
 }

@@ -1,6 +1,7 @@
 package com.none.erp.accounting.event;
 
 import com.none.erp.accounting.application.service.EventLedgerPostingService;
+import com.none.erp.accounting.domain.repository.LedgerFailureRepository;
 import com.none.erp.adjustment.event.InventoryAdjustedEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -22,9 +23,12 @@ public class InventoryAdjustedAccountingListener {
     private static final Logger log = LoggerFactory.getLogger(InventoryAdjustedAccountingListener.class);
 
     private final EventLedgerPostingService postingService;
+    private final LedgerFailureRepository failureRepository;
 
-    public InventoryAdjustedAccountingListener(EventLedgerPostingService postingService) {
+    public InventoryAdjustedAccountingListener(EventLedgerPostingService postingService,
+                                               LedgerFailureRepository failureRepository) {
         this.postingService = postingService;
+        this.failureRepository = failureRepository;
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
@@ -34,7 +38,8 @@ public class InventoryAdjustedAccountingListener {
         } catch (RuntimeException exception) {
             log.error("Failed to post stock adjustment {} (organization {})",
                     event.adjustmentId(), event.organizationId(), exception);
-            throw exception;
+            failureRepository.record(event.organizationId(), "INVENTORY_ADJUSTMENT", event.adjustmentId(),
+                    "INVENTORY_ADJUSTED", exception.getMessage());
         }
     }
 }
