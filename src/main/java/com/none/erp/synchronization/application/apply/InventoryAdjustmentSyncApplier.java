@@ -1,5 +1,6 @@
 package com.none.erp.synchronization.application.apply;
 
+import com.none.erp.inventory.application.MovementValidationException;
 import com.none.erp.inventory.application.dto.InventoryDto;
 import com.none.erp.inventory.application.service.InventoryMovementService;
 import org.springframework.stereotype.Component;
@@ -55,11 +56,11 @@ public class InventoryAdjustmentSyncApplier implements SyncTransactionApplier {
         }
 
         try {
-            InventoryDto.PostMovementResponse response = inventoryMovementService.post(request);
+            InventoryDto.PostMovementResponse response = inventoryMovementService.post(request, organizationId);
             return SyncApplyResult.applied(Map.of(
                     "movementId", response.movement().id(),
                     "balanceAfter", response.balance().quantity()));
-        } catch (IllegalArgumentException | IllegalStateException domainRejection) {
+        } catch (MovementValidationException domainRejection) {
             // A domain-rule rejection (e.g. negative stock not allowed) will never succeed on retry.
             return SyncApplyResult.permanent("DOMAIN_REJECTED");
         }

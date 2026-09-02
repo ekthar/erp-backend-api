@@ -2,6 +2,7 @@ package com.none.erp.inventory.application.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.none.erp.inventory.application.MovementValidationException;
 import com.none.erp.inventory.application.dto.InventoryDto;
 import com.none.erp.inventory.domain.exception.InventoryExceptions;
 import com.none.erp.inventory.domain.model.InventoryBalance;
@@ -14,6 +15,7 @@ import com.none.erp.shared.application.dto.PageResponse;
 import com.none.erp.shared.infrastructure.audit.AuditLogWriter;
 import com.none.erp.shared.infrastructure.exception.MissingOrganizationContextException;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,6 +34,15 @@ public class InventoryMovementService {
 
     private static final int MAX_BALANCE_UPDATE_RETRIES = 3;
 
+    /**
+     * Maximum number of days a public posting path may backdate a movement
+     * ({@code app.inventory.max-backdate-days}). A null or non-positive value
+     * disables the backdate limit. Defaults to 7 when the property is absent;
+     * the field initializer keeps plain unit-test construction working.
+     */
+    @Value("${app.inventory.max-backdate-days:7}")
+    private Integer maxBackdateDays = 7;
+
     private final InventoryMovementRepository movementRepository;
     private final InventoryBalanceRepository balanceRepository;
     private final AuditLogWriter auditLogWriter;
@@ -49,9 +60,72 @@ public class InventoryMovementService {
         this.objectMapper = objectMapper;
     }
 
+    /**
+     * Public REST posting path ({@code inventory-movements:create}). Restricted to
+     * plain inbound/outbound movement types: workflow-managed types (ADJUSTMENT,
+     * TRANSFER, REVERSAL) must go through their dedicated approval/ship/reverse
+     * endpoints so their approval side effects cannot be bypassed. Also enforces
+     * the occurredAt backdate window. Business rejections propagate unchanged so
+     * the REST exception handlers keep their status-code mapping.
+     */
     @Transactional
     public InventoryDto.PostMovementResponse post(InventoryDto.CreateMovementRequest request) {
         Long organizationId = requiredOrganizationId();
+        String movementType = normalizeRequired(request.movementType()).toUpperCase(Locale.ROOT);
+        MovementType type;
+        try {
+            type = MovementType.fromCode(movementType);
+        } catch (IllegalArgumentException exception) {
+            throw new IllegalArgumentException("Unsupported movement type: " + movementType);
+        }
+        if (!type.isInbound() && !type.isOutbound()) {
+            throw new IllegalArgumentException(
+                    "Movement type " + movementType
+                            + " is managed by a dedicated workflow and cannot be posted directly"
+            );
+        }
+        validateOccurredAt(request.occurredAt());
+        return postInternal(request, organizationId);
+    }
+
+    /**
+     * Explicit-organization variant for callers without a security context, such as the
+     * offline synchronization processor. Business rejections that can never succeed on
+     * retry are surfaced as {@link MovementValidationException} so retrying callers can
+     * distinguish them from transient failures. Locking, idempotency and balance behavior
+     * are identical to the context-resolved overload.
+     */
+    @Transactional
+    public InventoryDto.PostMovementResponse post(InventoryDto.CreateMovementRequest request, Long organizationId) {
+        try {
+            return postInternal(request, organizationId);
+        } catch (InventoryExceptions.WarehouseNotFound
+                 | InventoryExceptions.ProductNotFound
+                 | InventoryExceptions.ProductUnitNotFound
+                 | InventoryExceptions.ProductBatchNotFound
+                 | InventoryExceptions.InsufficientStock
+                 | InventoryExceptions.InvalidQuantity
+                 | IllegalStateException rejection) {
+            throw new MovementValidationException(rejection.getMessage(), rejection);
+        }
+    }
+
+    /**
+     * Workflow-managed posting path for internal modules (adjustment approval,
+     * transfer ship/receive). Accepts every movement type — including ADJUSTMENT
+     * and TRANSFER — and does not enforce the public REST type whitelist or the
+     * occurredAt backdate window. Business rejections propagate unchanged so
+     * module exception handlers keep their status-code mapping.
+     */
+    @Transactional
+    public InventoryDto.PostMovementResponse postForWorkflow(
+            InventoryDto.CreateMovementRequest request,
+            Long organizationId
+    ) {
+        return postInternal(request, organizationId);
+    }
+
+    private InventoryDto.PostMovementResponse postInternal(InventoryDto.CreateMovementRequest request, Long organizationId) {
         BigDecimal quantity = request.quantity();
         if (quantity == null || quantity.signum() == 0) {
             throw new InventoryExceptions.InvalidQuantity();
@@ -82,8 +156,7 @@ public class InventoryMovementService {
                 )
                 .orElseThrow(() -> new IllegalStateException("Unable to resolve inventory scope"));
 
-        balanceRepository.lockScope(scope);
-        movementRepository.lockIdempotencyKey(organizationId, idempotencyKey);
+        acquireMovementLocks(organizationId, idempotencyKey, scope);
         InventoryMovement existing = movementRepository
                 .findByIdempotencyKey(idempotencyKey, organizationId)
                 .orElse(null);
@@ -168,8 +241,7 @@ public class InventoryMovementService {
         InventoryScope scope = movementRepository.findScope(request.warehouseId(), request.productId(),
                         request.productBatchId(), request.productUnitId(), organizationId)
                 .orElseThrow(() -> new IllegalStateException("Unable to resolve inventory scope"));
-        balanceRepository.lockScope(scope);
-        movementRepository.lockIdempotencyKey(organizationId, idempotencyKey);
+        acquireMovementLocks(organizationId, idempotencyKey, scope);
         InventoryMovement existing = movementRepository.findByIdempotencyKey(idempotencyKey, organizationId).orElse(null);
         if (existing != null) {
             if (!matchesRequest(existing, request, movementType, referenceType, occurredAt)) {
@@ -219,7 +291,7 @@ public class InventoryMovementService {
         Long organizationId = requiredOrganizationId();
         InventoryScope scope = resolveScope(warehouseId, productId, productBatchId, productUnitId, organizationId);
         InventoryBalance balance = balanceRepository.changeReservedQuantity(scope, quantity.negate(), scope.allowNegativeStock())
-                .orElseThrow(() -> new IllegalStateException("Unable to release inventory reservation"));
+                .orElseThrow(InventoryExceptions.InsufficientReservation::new);
         auditLogWriter.write(organizationId, currentUserId(), "INVENTORY_BALANCE", balance.getId(),
                 ActionType.RELEASE_RESERVATION.name(), null, toBalanceAuditJson(balance));
         return mapToBalanceResponse(balance);
@@ -246,7 +318,19 @@ public class InventoryMovementService {
         OffsetDateTime occurredAt = request.occurredAt() == null
                 ? OffsetDateTime.now()
                 : request.occurredAt();
-        movementRepository.lockIdempotencyKey(organizationId, idempotencyKey);
+        validateOccurredAt(occurredAt);
+
+        InventoryScope scope = movementRepository.findScope(
+                        original.getWarehouseId(),
+                        original.getProductId(),
+                        original.getProductBatchId(),
+                        original.getProductUnitId(),
+                        organizationId
+                )
+                .orElseThrow(() -> new IllegalStateException(
+                        "Unable to resolve inventory scope for movement " + id
+                ));
+        acquireMovementLocks(organizationId, idempotencyKey, scope);
 
         InventoryMovement existing = movementRepository
                 .findByIdempotencyKey(idempotencyKey, organizationId)
@@ -256,18 +340,7 @@ public class InventoryMovementService {
                 throw new InventoryExceptions.IdempotencyConflict(idempotencyKey);
             }
 
-            InventoryScope existingScope = movementRepository.findScope(
-                            existing.getWarehouseId(),
-                            existing.getProductId(),
-                            existing.getProductBatchId(),
-                            existing.getProductUnitId(),
-                            organizationId
-                    )
-                    .orElseThrow(() -> new IllegalStateException(
-                            "Unable to resolve inventory scope for an existing reversal"
-                    ));
-            balanceRepository.lockScope(existingScope);
-            InventoryBalance balance = balanceRepository.findByKey(existingScope)
+            InventoryBalance balance = balanceRepository.findByKey(scope)
                     .orElseThrow(() -> new IllegalStateException(
                             "Inventory balance is missing for an existing reversal"
                     ));
@@ -280,18 +353,6 @@ public class InventoryMovementService {
         if (movementRepository.findReversalOf(id, organizationId).isPresent()) {
             throw new InventoryExceptions.AlreadyReversed(id);
         }
-
-        InventoryScope scope = movementRepository.findScope(
-                        original.getWarehouseId(),
-                        original.getProductId(),
-                        original.getProductBatchId(),
-                        original.getProductUnitId(),
-                        organizationId
-                )
-                .orElseThrow(() -> new IllegalStateException(
-                        "Unable to resolve inventory scope for movement " + id
-                ));
-        balanceRepository.lockScope(scope);
 
         BigDecimal compensatingQuantity = original.getQuantity().negate();
         InventoryBalance balance = applyDeltaWithRetry(scope, compensatingQuantity);
@@ -373,6 +434,43 @@ public class InventoryMovementService {
                 .toList();
 
         return PageResponse.of(content, page, size, totalElements);
+    }
+
+    /**
+     * Single fixed lock-acquisition order shared by every movement-writing path
+     * (post, consumeReserved, reverse) so they can never deadlock against each
+     * other:
+     * <ol>
+     *     <li>organization-scoped idempotency-key advisory lock,</li>
+     *     <li>per-scope inventory balance advisory lock.</li>
+     * </ol>
+     * Both locks are transaction-scoped ({@code pg_advisory_xact_lock}); never
+     * acquire the scope lock before the idempotency-key lock elsewhere.
+     */
+    private void acquireMovementLocks(Long organizationId, String idempotencyKey, InventoryScope scope) {
+        movementRepository.lockIdempotencyKey(organizationId, idempotencyKey);
+        balanceRepository.lockScope(scope);
+    }
+
+    /**
+     * Public posting paths reject movements dated in the future or backdated
+     * beyond the configured window ({@code app.inventory.max-backdate-days});
+     * a null or non-positive window disables the backdate limit.
+     */
+    private void validateOccurredAt(OffsetDateTime occurredAt) {
+        if (occurredAt == null) {
+            return;
+        }
+        OffsetDateTime now = OffsetDateTime.now();
+        if (occurredAt.isAfter(now)) {
+            throw new IllegalArgumentException("Movement occurredAt cannot be in the future");
+        }
+        if (maxBackdateDays != null && maxBackdateDays > 0
+                && occurredAt.isBefore(now.minusDays(maxBackdateDays))) {
+            throw new IllegalArgumentException(
+                    "Movement occurredAt cannot be more than " + maxBackdateDays + " days in the past"
+            );
+        }
     }
 
     private InventoryBalance applyDeltaWithRetry(

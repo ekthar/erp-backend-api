@@ -128,6 +128,11 @@ public class WarehouseLocationService {
         WarehouseLocation existing = locationRepository.findById(id, organizationId)
                 .orElseThrow(() -> new WarehouseLocationExceptions.NotFound(id));
 
+        // Serialize cycle-sensitive re-parenting per organization: the advisory lock
+        // is held until commit so a concurrent update cannot interleave between the
+        // parent-chain walk below and the parent write.
+        locationRepository.lockOrganizationForReparenting(organizationId);
+
         parentValidator.validate(request.parentId(), existing.getWarehouseId(), organizationId);
         ensureNoCycle(id, request.parentId(), organizationId);
 

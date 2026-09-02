@@ -24,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.HashSet;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -178,8 +179,14 @@ public class StockTransferService {
                 )
                 .orElseThrow(() -> new StockTransferExceptions.VersionConflict(id));
 
-        for (StockTransferLine line : shipped.getLines()) {
-            inventoryMovementService.post(new InventoryDto.CreateMovementRequest(
+        // Process lines in a fixed scope order (product/batch/unit) so opposite-direction
+        // transfers acquire the per-scope inventory locks in the same order and cannot
+        // deadlock against each other.
+        List<StockTransferLine> orderedLines = shipped.getLines().stream()
+                .sorted(Comparator.comparing(this::lineKey))
+                .toList();
+        for (StockTransferLine line : orderedLines) {
+            inventoryMovementService.postForWorkflow(new InventoryDto.CreateMovementRequest(
                     shipped.getFromWarehouseId(),
                     line.getProductId(),
                     line.getProductBatchId(),
@@ -191,7 +198,7 @@ public class StockTransferService {
                     shipped.getId(),
                     OffsetDateTime.now(),
                     "transfer:" + shipped.getId() + ":line:" + line.getId() + ":OUT"
-            ));
+            ), organizationId);
         }
 
         auditLogWriter.write(
@@ -225,8 +232,13 @@ public class StockTransferService {
                 )
                 .orElseThrow(() -> new StockTransferExceptions.VersionConflict(id));
 
-        for (StockTransferLine line : received.getLines()) {
-            inventoryMovementService.post(new InventoryDto.CreateMovementRequest(
+        // Same fixed scope order as ship() so the IN leg cannot deadlock against an
+        // opposite-direction transfer's OUT leg.
+        List<StockTransferLine> orderedLines = received.getLines().stream()
+                .sorted(Comparator.comparing(this::lineKey))
+                .toList();
+        for (StockTransferLine line : orderedLines) {
+            inventoryMovementService.postForWorkflow(new InventoryDto.CreateMovementRequest(
                     received.getToWarehouseId(),
                     line.getProductId(),
                     line.getProductBatchId(),
@@ -238,7 +250,7 @@ public class StockTransferService {
                     received.getId(),
                     OffsetDateTime.now(),
                     "transfer:" + received.getId() + ":line:" + line.getId() + ":IN"
-            ));
+            ), organizationId);
         }
 
         auditLogWriter.write(
@@ -260,6 +272,13 @@ public class StockTransferService {
                 received.getFromWarehouseId(), received.getToWarehouseId(), received.getTransferNo(),
                 eventLines, OffsetDateTime.now()));
         return mapToResponse(received);
+    }
+
+    /** Deterministic scope key used to sort line processing before lock acquisition. */
+    private String lineKey(StockTransferLine line) {
+        return line.getProductId() + ":"
+                + line.getProductBatchId() + ":"
+                + line.getProductUnitId();
     }
 
     private WarehouseResolution validateWarehouses(

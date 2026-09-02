@@ -16,6 +16,7 @@ import org.springframework.stereotype.Repository;
 import java.math.BigDecimal;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -184,7 +185,7 @@ public class JooqStockAdjustmentRepository implements StockAdjustmentRepository 
     }
 
     @Override
-    public void replaceDraftLines(
+    public List<StockAdjustmentLine> replaceDraftLines(
             Long adjustmentId,
             Long organizationId,
             List<StockAdjustmentLine> lines
@@ -198,8 +199,9 @@ public class JooqStockAdjustmentRepository implements StockAdjustmentRepository 
                 ))
                 .execute();
 
+        List<StockAdjustmentLine> saved = new ArrayList<>(lines.size());
         for (StockAdjustmentLine line : lines) {
-            dsl.insertInto(table("stock_adjustment_lines"))
+            Record inserted = dsl.insertInto(table("stock_adjustment_lines"))
                     .set(field("adjustment_id"), adjustmentId)
                     .set(field("product_id"), line.getProductId())
                     .set(field("product_batch_id"), line.getProductBatchId())
@@ -208,8 +210,24 @@ public class JooqStockAdjustmentRepository implements StockAdjustmentRepository 
                     .set(field("counted_qty"), line.getCountedQuantity())
                     .set(field("variance_qty"), line.getVarianceQuantity())
                     .set(field("unit_cost"), line.getUnitCost())
-                    .execute();
+                    .returning(field("id", Long.class))
+                    .fetchOne();
+            if (inserted == null) {
+                throw new IllegalStateException("Stock adjustment line insert returned no row");
+            }
+            saved.add(new StockAdjustmentLine(
+                    inserted.get("id", Long.class),
+                    line.getAdjustmentId(),
+                    line.getProductId(),
+                    line.getProductBatchId(),
+                    line.getProductUnitId(),
+                    line.getSystemQuantity(),
+                    line.getCountedQuantity(),
+                    line.getVarianceQuantity(),
+                    line.getUnitCost()
+            ));
         }
+        return saved;
     }
 
     @Override

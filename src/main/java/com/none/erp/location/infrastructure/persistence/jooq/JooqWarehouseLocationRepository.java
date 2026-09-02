@@ -111,6 +111,14 @@ public class JooqWarehouseLocationRepository implements WarehouseLocationReposit
     }
 
     @Override
+    public void lockOrganizationForReparenting(Long organizationId) {
+        dsl.fetch(
+                "SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
+                "warehouse-location:" + organizationId
+        );
+    }
+
+    @Override
     public WarehouseLocation create(WarehouseLocation location) {
         try {
             Record inserted = dsl.insertInto(table("warehouse_locations"))

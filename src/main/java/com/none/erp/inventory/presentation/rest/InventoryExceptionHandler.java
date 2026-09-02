@@ -31,6 +31,7 @@ public class InventoryExceptionHandler {
             InventoryExceptions.AlreadyReversed.class,
             InventoryExceptions.InvalidReversal.class,
             InventoryExceptions.InsufficientStock.class,
+            InventoryExceptions.InsufficientReservation.class,
             InventoryExceptions.VersionConflict.class
     })
     public ResponseEntity<ApiErrorResponse> handleConflict(

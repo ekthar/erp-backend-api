@@ -201,6 +201,10 @@ public class StockAdjustmentService {
             throw new StockAdjustmentExceptions.EmptyVariance(id);
         }
 
+        // Replace the draft lines BEFORE flipping the status so the posted movements
+        // reference the surviving (re-inserted) line ids in their idempotency keys.
+        List<StockAdjustmentLine> savedLines = adjustmentRepository.replaceDraftLines(id, organizationId, lines);
+
         adjustmentRepository.approve(
                         id,
                         organizationId,
@@ -210,11 +214,11 @@ public class StockAdjustmentService {
                 )
                 .orElseThrow(() -> new StockAdjustmentExceptions.VersionConflict(id));
 
-        for (StockAdjustmentLine line : lines) {
+        for (StockAdjustmentLine line : savedLines) {
             if (line.getVarianceQuantity().signum() == 0) {
                 continue;
             }
-            inventoryMovementService.post(new InventoryDto.CreateMovementRequest(
+            inventoryMovementService.postForWorkflow(new InventoryDto.CreateMovementRequest(
                     existing.getWarehouseId(),
                     line.getProductId(),
                     line.getProductBatchId(),
@@ -226,10 +230,9 @@ public class StockAdjustmentService {
                     existing.getId(),
                     OffsetDateTime.now(),
                     "adjustment:" + existing.getId() + ":line:" + line.getId()
-            ));
+            ), organizationId);
         }
 
-        adjustmentRepository.replaceDraftLines(id, organizationId, lines);
         StockAdjustment approved = adjustmentRepository.findById(id, organizationId)
                 .orElseThrow(() -> new StockAdjustmentExceptions.NotFound(id));
 

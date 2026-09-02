@@ -26,6 +26,14 @@ public interface WarehouseLocationRepository {
 
     boolean existsByCodeAndWarehouseId(String code, Long warehouseId);
 
+    /**
+     * Takes a transaction-scoped organization-wide advisory lock
+     * ({@code pg_advisory_xact_lock}) so cycle-sensitive re-parenting updates
+     * serialize: the check-then-act parent walk cannot interleave with a
+     * concurrent update in the same organization.
+     */
+    void lockOrganizationForReparenting(Long organizationId);
+
     WarehouseLocation create(WarehouseLocation location);
 
     Optional<WarehouseLocation> update(

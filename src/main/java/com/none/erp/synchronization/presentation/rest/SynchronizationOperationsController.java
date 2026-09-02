@@ -5,6 +5,7 @@ import com.none.erp.synchronization.application.service.SynchronizationService;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -12,7 +13,6 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -29,29 +29,28 @@ public class SynchronizationOperationsController {
     }
 
     @PostMapping("/devices")
-    @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAuthority('sync:manage')")
-    public SynchronizationDto.DeviceResponse registerDevice(
+    public ResponseEntity<SynchronizationDto.DeviceResponse> registerDevice(
             @Valid @RequestBody SynchronizationDto.RegisterDeviceRequest request) {
-        return service.registerDevice(request);
+        return ResponseEntity.status(HttpStatus.CREATED).body(service.registerDevice(request));
     }
 
     @GetMapping("/health")
     @PreAuthorize("hasAuthority('sync:read')")
-    public SynchronizationDto.SyncHealthResponse health() {
-        return service.health();
+    public ResponseEntity<SynchronizationDto.SyncHealthResponse> health() {
+        return ResponseEntity.ok(service.health());
     }
 
     @GetMapping("/conflicts")
     @PreAuthorize("hasAuthority('sync:read')")
-    public List<SynchronizationDto.ConflictResponse> conflicts() {
-        return service.conflicts();
+    public ResponseEntity<List<SynchronizationDto.ConflictResponse>> conflicts() {
+        return ResponseEntity.ok(service.conflicts());
     }
 
     @PatchMapping("/conflicts/{id}")
     @PreAuthorize("hasAuthority('sync:manage')")
-    public SynchronizationDto.ConflictResponse resolve(@PathVariable Long id,
+    public ResponseEntity<SynchronizationDto.ConflictResponse> resolve(@PathVariable Long id,
                                                         @Valid @RequestBody SynchronizationDto.ResolveConflictRequest request) {
-        return service.resolve(id, request);
+        return ResponseEntity.ok(service.resolve(id, request));
     }
 }
