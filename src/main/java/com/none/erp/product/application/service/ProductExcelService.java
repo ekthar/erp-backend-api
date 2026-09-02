@@ -39,7 +39,6 @@ import java.time.OffsetDateTime;
 import java.time.Duration;
 import java.util.UUID;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -273,30 +272,55 @@ public class ProductExcelService {
         }
     }
 
-    // TODO(pagination): filtering/sorting runs against the serialized preview held
-    //  in memory. Acceptable at the current MAX_ROWS=5_000 ceiling; once imports grow,
-    //  product_import_rows should become the query source for true server-side
-    //  pagination instead.
+    /**
+     * Server-side filtered, sorted, paginated query over the persisted import rows.
+     * Filtering, sorting, aggregate counters, and duplicate groups are computed in SQL
+     * against {@code product_import_rows} (see {@link ProductImportRepository#queryRows}),
+     * so the response no longer depends on deserializing the potentially large preview
+     * blob and scales past the original in-memory {@code MAX_ROWS} ceiling.
+     */
     @Transactional(readOnly = true)
     public ProductExcelDto.PreviewResponse queryRows(Long id, ProductExcelDto.PreviewQuery query) {
-        ProductExcelDto.PreviewResponse preview = getPreview(id);
+        Long organizationId = requiredOrganizationId();
+        ProductImportRepository.ImportBatch batch = importRepository.findByIdAndOrganizationId(id, organizationId)
+                .orElseThrow(() -> new ProductExcelImportExceptions.ImportNotFound(id));
         ProductExcelDto.PreviewQuery effective = query == null
                 ? new ProductExcelDto.PreviewQuery(0, 100, null, null, null, null, "rowNumber", "asc")
                 : query;
         int page = Math.max(0, effective.page());
         int size = effective.size() <= 0 ? 100 : Math.min(effective.size(), 100);
-        List<ProductExcelDto.RowResult> filtered = preview.rows().stream()
-                .filter(row -> matches(row, effective))
-                .sorted(rowComparator(effective.sortBy(), effective.direction()))
+        boolean descending = "desc".equalsIgnoreCase(effective.direction());
+        ProductImportRepository.RowPage result = importRepository.queryRows(id, organizationId,
+                blankToNull(effective.status()), blankToNull(effective.sku()), blankToNull(effective.name()),
+                blankToNull(effective.categoryStatus()), effective.sortBy(), descending, (long) page * size, size);
+        List<ProductExcelDto.RowResult> rows = result.rows().stream().map(this::toRowResult).toList();
+        List<ProductExcelDto.DuplicateGroup> groups = result.duplicateGroups().stream()
+                .map(group -> new ProductExcelDto.DuplicateGroup(group.type(), group.normalizedValue(), group.rowNumbers()))
                 .toList();
-        int from = (int) Math.min((long) page * size, filtered.size());
-        int to = Math.min(from + size, filtered.size());
-        List<ProductExcelDto.RowResult> pageRows = filtered.subList(from, to);
-        int importable = importableCount(filtered);
-        int warnings = warningCount(filtered);
-        return new ProductExcelDto.PreviewResponse(preview.importBatchId(), preview.status(), preview.fileHash(),
-                null, filtered.size(), importable, warnings, filtered.size() - importable,
-                pageRows, duplicateGroups(filtered), preview.previewVersion());
+        int total = (int) result.totalRows();
+        int importable = (int) result.importableRows();
+        return new ProductExcelDto.PreviewResponse(id, batch.status(), batch.fileHash(), null,
+                total, importable, (int) result.warningRows(), total - importable, rows, groups, batch.previewVersion());
+    }
+
+    private ProductExcelDto.RowResult toRowResult(ProductImportRepository.QueryRow row) {
+        List<ProductExcelDto.RowIssue> errors = toRowIssues(row.errors());
+        List<ProductExcelDto.RowIssue> warnings = toRowIssues(row.warnings());
+        return new ProductExcelDto.RowResult(row.rowNumber(), row.status(), row.sku(), row.name(), row.description(),
+                row.productType(), row.trackBatch(), row.trackSerial(), row.trackExpiry(), row.manualBarcode(),
+                errors, warnings, row.classificationCategoryId(), row.categoryId(), row.categoryCode(),
+                row.categoryName(), row.subcategoryId(), row.subcategoryCode(), row.subcategoryName(),
+                row.categoryStatus());
+    }
+
+    private static List<ProductExcelDto.RowIssue> toRowIssues(List<ProductImportRepository.RowIssue> issues) {
+        return issues.stream()
+                .map(issue -> new ProductExcelDto.RowIssue(issue.rowNumber(), issue.column(), issue.code(), issue.message()))
+                .toList();
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 
     private static int importableCount(List<ProductExcelDto.RowResult> rows) {
@@ -327,30 +351,6 @@ public class ProductExcelService {
                 errors, row.warnings(), classificationId, category.getId(), category.getCode(), category.getName(),
                 subcategory == null ? null : subcategory.getId(), subcategory == null ? null : subcategory.getCode(),
                 subcategory == null ? null : subcategory.getName(), CategoryResolutionStatus.ASSIGNED.code());
-    }
-
-    private boolean matches(ProductExcelDto.RowResult row, ProductExcelDto.PreviewQuery query) {
-        return contains(row.status(), query.status())
-                && contains(row.sku(), query.sku())
-                && contains(row.name(), query.name())
-                && contains(row.categoryStatus(), query.categoryStatus());
-    }
-
-    private boolean contains(String value, String filter) {
-        return filter == null || filter.isBlank() || (value != null && value.toLowerCase(Locale.ROOT).contains(filter.trim().toLowerCase(Locale.ROOT)));
-    }
-
-    private Comparator<ProductExcelDto.RowResult> rowComparator(String sortBy, String direction) {
-        Comparator<ProductExcelDto.RowResult> comparator = switch (sortBy == null ? "rowNumber" : sortBy) {
-            case "sku" -> Comparator.comparing(ProductExcelDto.RowResult::sku, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER));
-            case "name" -> Comparator.comparing(ProductExcelDto.RowResult::name, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER));
-            case "status" -> Comparator.comparing(ProductExcelDto.RowResult::status, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER));
-            case "categoryStatus" -> Comparator.comparing(ProductExcelDto.RowResult::categoryStatus, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER));
-            case "categoryName" -> Comparator.comparing(ProductExcelDto.RowResult::categoryName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER));
-            case "subcategoryName" -> Comparator.comparing(ProductExcelDto.RowResult::subcategoryName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER));
-            default -> Comparator.comparingInt(ProductExcelDto.RowResult::rowNumber);
-        };
-        return "desc".equalsIgnoreCase(direction) ? comparator.reversed() : comparator;
     }
 
     @Transactional(readOnly = true)
