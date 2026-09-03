@@ -38,7 +38,13 @@ build/
 !.env.example
 
 # local docs (kept on disk, not in git)
-/docs/
+# Exception: Excel/CSV import samples are part of the repo (PR review item 40).
+# NOTE: negate contents (/docs/*), not the directory itself (/docs/), otherwise
+# git cannot re-include anything beneath it.
+/docs/*
+/docs/.*
+!/docs/samples/
+docs/samples/.DS_Store
 
 # local agent task metadata (kept on disk, not in git)
 /.agents/
