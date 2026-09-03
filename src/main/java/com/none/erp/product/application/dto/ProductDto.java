@@ -1,5 +1,6 @@
 package com.none.erp.product.application.dto;
 
+import com.none.erp.shared.infrastructure.validation.Exists;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
@@ -22,7 +23,10 @@ public final class ProductDto {
             Boolean trackExpiry,
             @Size(max = 100) String manualBarcode,
             Long categoryId,
-            Long brandId
+            Long brandId,
+            Boolean weighInProduct,
+            @Exists(table = "products") Long weighInProductId,
+            @Exists(table = "tax_categories") Long taxCategoryId
     ) {
 
         public CreateProductRequest(
@@ -34,7 +38,8 @@ public final class ProductDto {
                 Boolean trackSerial,
                 Boolean trackExpiry
         ) {
-            this(sku, name, description, productType, trackBatch, trackSerial, trackExpiry, null, null, null);
+            this(sku, name, description, productType, trackBatch, trackSerial, trackExpiry,
+                    null, null, null, null, null, null);
         }
 
         public CreateProductRequest(
@@ -47,7 +52,24 @@ public final class ProductDto {
                 Boolean trackExpiry,
                 String manualBarcode
         ) {
-            this(sku, name, description, productType, trackBatch, trackSerial, trackExpiry, manualBarcode, null, null);
+            this(sku, name, description, productType, trackBatch, trackSerial, trackExpiry,
+                    manualBarcode, null, null, null, null, null);
+        }
+
+        public CreateProductRequest(
+                String sku,
+                String name,
+                String description,
+                String productType,
+                Boolean trackBatch,
+                Boolean trackSerial,
+                Boolean trackExpiry,
+                String manualBarcode,
+                Long categoryId,
+                Long brandId
+        ) {
+            this(sku, name, description, productType, trackBatch, trackSerial, trackExpiry,
+                    manualBarcode, categoryId, brandId, null, null, null);
         }
     }
 
@@ -61,7 +83,10 @@ public final class ProductDto {
             Boolean isActive,
             @NotNull @PositiveOrZero Long expectedVersion,
             Long categoryId,
-            Long brandId
+            Long brandId,
+            Boolean weighInProduct,
+            @Exists(table = "products") Long weighInProductId,
+            @Exists(table = "tax_categories") Long taxCategoryId
     ) {
         public UpdateProductRequest(
                 String name,
@@ -74,7 +99,7 @@ public final class ProductDto {
                 Long expectedVersion
         ) {
             this(name, description, productType, trackBatch, trackSerial, trackExpiry, isActive,
-                    expectedVersion, null, null);
+                    expectedVersion, null, null, null, null, null);
         }
     }
 
@@ -98,7 +123,10 @@ public final class ProductDto {
             Boolean isActive,
             Long version,
             OffsetDateTime createdAt,
-            OffsetDateTime updatedAt
+            OffsetDateTime updatedAt,
+            Boolean weighInProduct,
+            Long weighInProductId,
+            Long taxCategoryId
     ) {
     }
 }

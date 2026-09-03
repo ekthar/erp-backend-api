@@ -89,7 +89,10 @@ public class ProductService {
                 now,
                 now,
                 currentUserId(),
-                currentUserId()
+                currentUserId(),
+                Boolean.TRUE.equals(request.weighInProduct()),
+                request.weighInProductId(),
+                request.taxCategoryId()
         );
 
         Product saved = productRepository.create(product);
@@ -174,7 +177,10 @@ public class ProductService {
                 existing.getCreatedAt(),
                 OffsetDateTime.now(),
                 existing.getCreatedBy(),
-                currentUserId()
+                currentUserId(),
+                request.weighInProduct() != null ? request.weighInProduct() : existing.isWeighInProduct(),
+                request.weighInProductId() != null ? request.weighInProductId() : existing.getWeighInProductId(),
+                request.taxCategoryId() != null ? request.taxCategoryId() : existing.getTaxCategoryId()
         );
 
         Product saved = productRepository.update(updated, request.expectedVersion())
@@ -220,7 +226,10 @@ public class ProductService {
                 existing.getCreatedAt(),
                 OffsetDateTime.now(),
                 existing.getCreatedBy(),
-                currentUserId()
+                currentUserId(),
+                existing.isWeighInProduct(),
+                existing.getWeighInProductId(),
+                existing.getTaxCategoryId()
         );
 
         Product saved = productRepository.update(updated, expectedVersion)
@@ -306,7 +315,10 @@ public class ProductService {
                 product.isActive(),
                 product.getVersion(),
                 product.getCreatedAt(),
-                product.getUpdatedAt()
+                product.getUpdatedAt(),
+                product.isWeighInProduct(),
+                product.getWeighInProductId(),
+                product.getTaxCategoryId()
         );
     }
 

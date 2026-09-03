@@ -21,6 +21,9 @@ public final class Product {
     private final OffsetDateTime updatedAt;
     private final Long createdBy;
     private final Long updatedBy;
+    private final Boolean weighInProduct;
+    private final Long weighInProductId;
+    private final Long taxCategoryId;
 
     public Product(Long id,
                    Long organizationId,
@@ -39,6 +42,31 @@ public final class Product {
                    OffsetDateTime updatedAt,
                    Long createdBy,
                    Long updatedBy) {
+        this(id, organizationId, sku, name, description, categoryId, brandId, productType,
+                trackBatch, trackSerial, trackExpiry, isActive, version, createdAt, updatedAt,
+                createdBy, updatedBy, false, null, null);
+    }
+
+    public Product(Long id,
+                   Long organizationId,
+                   String sku,
+                   String name,
+                   String description,
+                   Long categoryId,
+                   Long brandId,
+                   String productType,
+                   Boolean trackBatch,
+                   Boolean trackSerial,
+                   Boolean trackExpiry,
+                   Boolean isActive,
+                   Long version,
+                   OffsetDateTime createdAt,
+                   OffsetDateTime updatedAt,
+                   Long createdBy,
+                   Long updatedBy,
+                   Boolean weighInProduct,
+                   Long weighInProductId,
+                   Long taxCategoryId) {
         this.id = id;
         this.organizationId = organizationId;
         this.sku = sku;
@@ -56,6 +84,9 @@ public final class Product {
         this.updatedAt = updatedAt;
         this.createdBy = createdBy;
         this.updatedBy = updatedBy;
+        this.weighInProduct = weighInProduct;
+        this.weighInProductId = weighInProductId;
+        this.taxCategoryId = taxCategoryId;
     }
 
     public Product(Long id,
@@ -111,4 +142,7 @@ public final class Product {
     public OffsetDateTime getUpdatedAt() { return updatedAt; }
     public Long getCreatedBy() { return createdBy; }
     public Long getUpdatedBy() { return updatedBy; }
+    public Boolean isWeighInProduct() { return weighInProduct; }
+    public Long getWeighInProductId() { return weighInProductId; }
+    public Long getTaxCategoryId() { return taxCategoryId; }
 }

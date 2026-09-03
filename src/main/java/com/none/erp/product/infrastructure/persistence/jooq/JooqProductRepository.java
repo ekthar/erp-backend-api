@@ -135,6 +135,9 @@ public class JooqProductRepository implements ProductRepository {
                     .set(field("track_expiry"), product.isTrackExpiry())
                     .set(field("is_active"), product.isActive())
                     .set(field("version"), product.getVersion())
+                    .set(field("weigh_in_product"), Boolean.TRUE.equals(product.isWeighInProduct()))
+                    .set(field("weigh_in_product_id"), product.getWeighInProductId())
+                    .set(field("tax_category_id"), product.getTaxCategoryId())
                     .set(field("created_at"), product.getCreatedAt())
                     .set(field("updated_at"), product.getUpdatedAt())
                     .set(field("created_by"), product.getCreatedBy())
@@ -168,7 +171,10 @@ public class JooqProductRepository implements ProductRepository {
                 product.getCreatedAt(),
                 product.getUpdatedAt(),
                 product.getCreatedBy(),
-                product.getUpdatedBy()
+                product.getUpdatedBy(),
+                product.isWeighInProduct(),
+                product.getWeighInProductId(),
+                product.getTaxCategoryId()
         );
     }
 
@@ -185,6 +191,9 @@ public class JooqProductRepository implements ProductRepository {
                 .set(field("track_serial"), product.isTrackSerial())
                 .set(field("track_expiry"), product.isTrackExpiry())
                 .set(field("is_active"), product.isActive())
+                .set(field("weigh_in_product"), Boolean.TRUE.equals(product.isWeighInProduct()))
+                .set(field("weigh_in_product_id"), product.getWeighInProductId())
+                .set(field("tax_category_id"), product.getTaxCategoryId())
                 .set(field("version"), field("version", Long.class).add(1L))
                 .set(field("updated_at"), product.getUpdatedAt())
                 .set(field("updated_by"), product.getUpdatedBy())
@@ -252,7 +261,10 @@ public class JooqProductRepository implements ProductRepository {
                 record.get("created_at", OffsetDateTime.class),
                 record.get("updated_at", OffsetDateTime.class),
                 record.get("created_by", Long.class),
-                record.get("updated_by", Long.class)
+                record.get("updated_by", Long.class),
+                Boolean.TRUE.equals(record.get("weigh_in_product", Boolean.class)),
+                record.get("weigh_in_product_id", Long.class),
+                record.get("tax_category_id", Long.class)
         );
     }
 }
