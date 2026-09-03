@@ -304,17 +304,20 @@ public class JooqCustomerRepository implements CustomerRepository {
     }
 
     private Customer mapCustomer(Record record) {
-        Long id = record.get(field("parties.id", Long.class));
+        // NOTE: findById/findAll use `select *` over a parties+customers join, so jOOQ row
+        // fields are unqualified ("id", not "parties.id"). Qualified lookups throw
+        // "Field parties.id is not contained in row type" and surface as HTTP 500.
+        Long id = record.get(field("id", Long.class));
         List<CustomerAddress> addresses = dsl.selectFrom(ADDRESSES).where(field("party_id", Long.class).eq(id))
                 .orderBy(field("id", Long.class).asc()).fetch(this::mapAddress);
-        return new Customer(id, record.get(field("parties.organization_id", Long.class)), record.get(field("parties.code", String.class)),
-                record.get(field("parties.legal_name", String.class)), record.get(field("parties.display_name", String.class)),
-                record.get(field("parties.tax_number", String.class)), record.get(field("parties.phone", String.class)),
-                record.get(field("parties.email", String.class)), record.get(field("customers.customer_group_id", Long.class)),
-                record.get(field("customers.credit_limit", BigDecimal.class)), record.get(field("customers.credit_days", Integer.class)),
-                Boolean.TRUE.equals(record.get(field("parties.is_active", Boolean.class))), record.get(field("customers.version", Long.class)),
-                record.get(field("parties.created_at", OffsetDateTime.class)), record.get(field("parties.updated_at", OffsetDateTime.class)),
-                record.get(field("parties.created_by", Long.class)), record.get(field("parties.updated_by", Long.class)), addresses);
+        return new Customer(id, record.get(field("organization_id", Long.class)), record.get(field("code", String.class)),
+                record.get(field("legal_name", String.class)), record.get(field("display_name", String.class)),
+                record.get(field("tax_number", String.class)), record.get(field("phone", String.class)),
+                record.get(field("email", String.class)), record.get(field("customer_group_id", Long.class)),
+                record.get(field("credit_limit", BigDecimal.class)), record.get(field("credit_days", Integer.class)),
+                Boolean.TRUE.equals(record.get(field("is_active", Boolean.class))), record.get(field("version", Long.class)),
+                record.get(field("created_at", OffsetDateTime.class)), record.get(field("updated_at", OffsetDateTime.class)),
+                record.get(field("created_by", Long.class)), record.get(field("updated_by", Long.class)), addresses);
     }
 
     private CustomerGroup mapGroup(Record record) {

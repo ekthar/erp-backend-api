@@ -109,10 +109,10 @@ public class JooqPurchasingRepository implements PurchasingRepository {
     public Optional<PurchaseOrder> find(Long organizationId, Long orderId) {
         return dsl.select()
                 .from(PURCHASE_ORDERS)
-                .where(field("purchase_orders.organization_id", Long.class).eq(organizationId))
-                .and(field("purchase_orders.id", Long.class).eq(orderId))
+                .where(field("organization_id", Long.class).eq(organizationId))
+                .and(field("id", Long.class).eq(orderId))
                 .fetchOptional(record -> {
-                    Long id = record.get(field("purchase_orders.id", Long.class));
+                    Long id = record.get(field("id", Long.class));
                     List<PurchaseOrderLine> lines = dsl.select()
                             .from(PURCHASE_ORDER_LINES)
                             .where(field("purchase_order_id", Long.class).eq(id))
@@ -127,14 +127,14 @@ public class JooqPurchasingRepository implements PurchasingRepository {
                     return new PurchaseOrder(
                             id,
                             organizationId,
-                            record.get(field("purchase_orders.store_id", Long.class)),
-                            record.get(field("purchase_orders.supplier_id", Long.class)),
-                            record.get(field("purchase_orders.warehouse_id", Long.class)),
-                            record.get(field("purchase_orders.order_no", String.class)),
-                            record.get(field("purchase_orders.status", String.class)),
-                            record.get(field("purchase_orders.version", Long.class)),
-                            record.get(field("purchase_orders.order_date", LocalDate.class)),
-                            record.get(field("purchase_orders.expected_date", LocalDate.class)),
+                            record.get(field("store_id", Long.class)),
+                            record.get(field("supplier_id", Long.class)),
+                            record.get(field("warehouse_id", Long.class)),
+                            record.get(field("order_no", String.class)),
+                            record.get(field("status", String.class)),
+                            record.get(field("version", Long.class)),
+                            record.get(field("order_date", LocalDate.class)),
+                            record.get(field("expected_date", LocalDate.class)),
                             lines);
                 });
     }

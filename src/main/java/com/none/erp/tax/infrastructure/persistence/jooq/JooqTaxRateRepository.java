@@ -104,15 +104,17 @@ public class JooqTaxRateRepository implements TaxRateRepository {
     }
 
     private TaxRate mapJoined(Record record) {
+        // NOTE: select-star join rows carry unqualified names; tax_rates is the FROM table so
+        // plain lookups resolve to its columns. Qualified lookups throw (HTTP 500).
         return new TaxRate(
-                record.get(field("tax_rates.id", Long.class)),
-                record.get(field("tax_rates.tax_category_id", Long.class)),
-                record.get(field("tax_rates.component", String.class)),
-                record.get(field("tax_rates.rate", BigDecimal.class)),
-                record.get(field("tax_rates.valid_from", LocalDate.class)),
-                record.get(field("tax_rates.valid_to", LocalDate.class)),
-                record.get(field("tax_rates.version", Long.class)),
-                record.get(field("tax_rates.created_by", Long.class)),
-                record.get(field("tax_rates.updated_by", Long.class)));
+                record.get(field("id", Long.class)),
+                record.get(field("tax_category_id", Long.class)),
+                record.get(field("component", String.class)),
+                record.get(field("rate", BigDecimal.class)),
+                record.get(field("valid_from", LocalDate.class)),
+                record.get(field("valid_to", LocalDate.class)),
+                record.get(field("version", Long.class)),
+                record.get(field("created_by", Long.class)),
+                record.get(field("updated_by", Long.class)));
     }
 }
