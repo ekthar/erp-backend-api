@@ -10,9 +10,11 @@ import com.none.erp.communication.domain.model.CommunicationOutboxMessage;
 import com.none.erp.communication.domain.port.CommunicationOutboxRepository;
 import com.none.erp.communication.domain.port.TransactionalEmailPort;
 import com.none.erp.communication.infrastructure.config.SesEmailProperties;
+import com.none.erp.shared.application.service.SystemConfigService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -36,6 +38,7 @@ public class CommunicationDeliveryJob {
     private final ObjectProvider<TransactionalEmailPort> emailPortProvider;
     private final SesEmailProperties properties;
     private final CommunicationAuditRecorder auditRecorder;
+    private SystemConfigService systemConfigService;
 
     public CommunicationDeliveryJob(CommunicationOutboxRepository outboxRepository,
                                     CommunicationOutboxClaimService claimService,
@@ -47,6 +50,36 @@ public class CommunicationDeliveryJob {
         this.emailPortProvider = emailPortProvider;
         this.properties = properties;
         this.auditRecorder = auditRecorder;
+    }
+
+    /**
+     * Database override for the email worker tunables (item 58). Optional so direct
+     * constructions in tests keep working with the file-based defaults.
+     */
+    @Autowired(required = false)
+    public void setSystemConfigService(SystemConfigService systemConfigService) {
+        this.systemConfigService = systemConfigService;
+    }
+
+    private long retryDelaySeconds() {
+        return systemConfigService == null
+                ? properties.getRetryDelaySeconds()
+                : systemConfigService.getLong(
+                        "communications.email.retry-delay-seconds", properties.getRetryDelaySeconds());
+    }
+
+    private int maxAttempts() {
+        return systemConfigService == null
+                ? properties.getMaxAttempts()
+                : systemConfigService.getInt(
+                        "communications.email.max-attempts", properties.getMaxAttempts());
+    }
+
+    private int retentionHours() {
+        return systemConfigService == null
+                ? properties.getRetentionHours()
+                : systemConfigService.getInt(
+                        "communications.email.retention-hours", properties.getRetentionHours());
     }
 
     @Scheduled(fixedDelayString = "${communications.email.worker-fixed-delay-ms:5000}")
@@ -71,7 +104,7 @@ public class CommunicationDeliveryJob {
                 log.error("Unexpected communication delivery failure for outbox id {}", message.id(), exception);
                 applyFailure(
                         message, true, "DELIVERY_WORKER_ERROR", "The delivery worker failed temporarily",
-                        now.plusSeconds(properties.getRetryDelaySeconds()), now);
+                        now.plusSeconds(retryDelaySeconds()), now);
             }
         }
     }
@@ -83,14 +116,14 @@ public class CommunicationDeliveryJob {
      */
     @Scheduled(fixedDelayString = "${communications.email.retention-sweep-delay-ms:600000}")
     public void purgeExpiredMessages() {
-        int retentionHours = properties.getRetentionHours();
-        if (retentionHours <= 0) {
+        int retention = retentionHours();
+        if (retention <= 0) {
             return;
         }
         int purged = outboxRepository.purgeTerminalBefore(
-                OffsetDateTime.now(ZoneOffset.UTC).minusHours(retentionHours));
+                OffsetDateTime.now(ZoneOffset.UTC).minusHours(retention));
         if (purged > 0) {
-            log.info("Purged {} terminal communication outbox rows older than {}h", purged, retentionHours);
+            log.info("Purged {} terminal communication outbox rows older than {}h", purged, retention);
         }
     }
 
@@ -98,12 +131,12 @@ public class CommunicationDeliveryJob {
     public void reportDeliveryStatus() {
         boolean active = emailPortProvider.getIfAvailable() != null && properties.isWorkerEnabled();
         log.info("Transactional communication delivery active={} region={} workerEnabled={} retentionHours={}",
-                active, properties.getRegion(), properties.isWorkerEnabled(), properties.getRetentionHours());
+                active, properties.getRegion(), properties.isWorkerEnabled(), retentionHours());
     }
 
     private void markFailure(CommunicationOutboxMessage message, DeliveryResult result, OffsetDateTime now) {
         OffsetDateTime nextAttempt = result.retryable()
-                ? now.plusSeconds(properties.getRetryDelaySeconds())
+                ? now.plusSeconds(retryDelaySeconds())
                 : null;
         applyFailure(message, result.retryable(), result.errorCode(), result.errorMessage(),
                 nextAttempt, now);
@@ -117,7 +150,7 @@ public class CommunicationDeliveryJob {
                               OffsetDateTime now) {
         DeliveryStatus outcome = outboxRepository.markFailure(
                 message.id(), retryable, errorCode, errorMessage,
-                nextAttemptAt, properties.getMaxAttempts(), now);
+                nextAttemptAt, maxAttempts(), now);
         if (outcome == DeliveryStatus.PERMANENT_FAILURE) {
             auditRecorder.recordPermanentFailure(message, errorCode, errorMessage, now);
         }

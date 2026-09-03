@@ -1,5 +1,6 @@
 package com.none.erp.shared.infrastructure.security;
 
+import com.none.erp.shared.application.service.SystemConfigService;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
@@ -43,6 +44,7 @@ public class JwtTokenService {
     private final long expirationInMs;
     private final String issuer;
     private final String audience;
+    private SystemConfigService systemConfigService;
 
     @Autowired
     public JwtTokenService(
@@ -75,6 +77,21 @@ public class JwtTokenService {
         this(secret, expirationInMs, "", "none-erp", "none-erp-api");
     }
 
+    /**
+     * Database override for the token lifespan (item 54). Optional so direct constructions in
+     * tests keep working with the configured value.
+     */
+    @Autowired(required = false)
+    public void setSystemConfigService(SystemConfigService systemConfigService) {
+        this.systemConfigService = systemConfigService;
+    }
+
+    private long effectiveExpirationInMs() {
+        return systemConfigService == null
+                ? expirationInMs
+                : systemConfigService.getLong("jwt.access-token.expiration-ms", expirationInMs);
+    }
+
     public String generateAccessToken(
             Long userId,
             Long organizationId,
@@ -83,7 +100,7 @@ public class JwtTokenService {
             List<String> permissions,
             Optional<Long> storeId) {
         Date issuedAt = new Date();
-        Date expiresAt = new Date(issuedAt.getTime() + expirationInMs);
+        Date expiresAt = new Date(issuedAt.getTime() + effectiveExpirationInMs());
 
         return Jwts.builder()
                 .header().keyId(activeKid).and()
@@ -148,12 +165,12 @@ public class JwtTokenService {
     }
 
     public long getExpirationInSeconds() {
-        return expirationInMs / 1000;
+        return effectiveExpirationInMs() / 1000;
     }
 
     /** Full lifetime of an issued access token in milliseconds; used to TTL denylist entries. */
     public long getExpirationInMs() {
-        return expirationInMs;
+        return effectiveExpirationInMs();
     }
 
     /**

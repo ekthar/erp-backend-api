@@ -1,7 +1,9 @@
 package com.none.erp.auth.application.service;
 
+import com.none.erp.shared.application.service.SystemConfigService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -33,6 +35,7 @@ public class LoginAttemptService {
     private final int maxAttempts;
     private final Duration attemptWindow;
     private final Duration lockDuration;
+    private SystemConfigService systemConfigService;
 
     public LoginAttemptService(
             RedisTemplate<String, String> redisTemplate,
@@ -43,6 +46,37 @@ public class LoginAttemptService {
         this.maxAttempts = maxAttempts;
         this.attemptWindow = Duration.ofSeconds(attemptWindowSeconds);
         this.lockDuration = Duration.ofSeconds(lockSeconds);
+    }
+
+    /**
+     * Database override for the file-based tunables (item 54). Optional so direct
+     * constructions in tests keep working with the configured defaults.
+     */
+    @Autowired(required = false)
+    public void setSystemConfigService(SystemConfigService systemConfigService) {
+        this.systemConfigService = systemConfigService;
+    }
+
+    private int effectiveMaxAttempts() {
+        return systemConfigService == null
+                ? maxAttempts
+                : systemConfigService.getInt("auth.login.max-attempts", maxAttempts);
+    }
+
+    private Duration effectiveAttemptWindow() {
+        if (systemConfigService == null) {
+            return attemptWindow;
+        }
+        return Duration.ofSeconds(
+                systemConfigService.getLong("auth.login.attempt-window-seconds", attemptWindow.getSeconds()));
+    }
+
+    private Duration effectiveLockDuration() {
+        if (systemConfigService == null) {
+            return lockDuration;
+        }
+        return Duration.ofSeconds(
+                systemConfigService.getLong("auth.login.lock-seconds", lockDuration.getSeconds()));
     }
 
     /**
@@ -77,13 +111,14 @@ public class LoginAttemptService {
             Long attempts = redisTemplate.opsForValue().increment(attemptsKey);
             if (attempts != null && attempts == 1L) {
                 // First failure in this window starts the window clock.
-                redisTemplate.expire(attemptsKey, attemptWindow);
+                redisTemplate.expire(attemptsKey, effectiveAttemptWindow());
             }
-            if (attempts != null && attempts >= maxAttempts) {
-                redisTemplate.opsForValue().set(LOCK_PREFIX + key, "1", lockDuration);
+            int threshold = effectiveMaxAttempts();
+            if (attempts != null && attempts >= threshold) {
+                redisTemplate.opsForValue().set(LOCK_PREFIX + key, "1", effectiveLockDuration());
                 redisTemplate.delete(attemptsKey);
                 LOGGER.warn("Login temporarily locked after {} failed attempts for identifier hash {}",
-                        maxAttempts, key.hashCode());
+                        threshold, key.hashCode());
             }
         } catch (DataAccessException redisUnavailable) {
             LOGGER.warn("Login failure not recorded; Redis unavailable: {}", redisUnavailable.getMessage());

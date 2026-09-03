@@ -6,9 +6,11 @@ import com.none.erp.communication.domain.port.CommunicationOutboxRepository;
 import com.none.erp.communication.domain.port.TransactionalSmsPort;
 import com.none.erp.communication.infrastructure.config.SmsProperties;
 import com.none.erp.communication.infrastructure.phone.IndianPhoneNumberNormalizer;
+import com.none.erp.shared.application.service.SystemConfigService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,6 +28,7 @@ public class SmsNotificationService {
     private final ObjectProvider<TransactionalSmsPort> smsPortProvider;
     private final SmsProperties properties;
     private final NotificationTemplateService templates;
+    private SystemConfigService systemConfigService;
 
     public SmsNotificationService(CommunicationOutboxRepository outboxRepository,
                                   ObjectProvider<TransactionalSmsPort> smsPortProvider,
@@ -35,6 +38,22 @@ public class SmsNotificationService {
         this.smsPortProvider = smsPortProvider;
         this.properties = properties;
         this.templates = templates;
+    }
+
+    /**
+     * Database override for the SMS rate limit (item 58). Optional so direct constructions in
+     * tests keep working with the file-based default.
+     */
+    @Autowired(required = false)
+    public void setSystemConfigService(SystemConfigService systemConfigService) {
+        this.systemConfigService = systemConfigService;
+    }
+
+    private int maxRequestsPerHour() {
+        return systemConfigService == null
+                ? properties.getMaxRequestsPerHour()
+                : systemConfigService.getInt(
+                        "communications.sms.max-requests-per-hour", properties.getMaxRequestsPerHour());
     }
 
     /**
@@ -75,7 +94,7 @@ public class SmsNotificationService {
         }
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         if (outboxRepository.countCreatedSince(Channel.SMS, normalizedPhone, now.minusHours(1))
-                >= Math.max(1, properties.getMaxRequestsPerHour())) {
+                >= Math.max(1, maxRequestsPerHour())) {
             return false;
         }
         String textBody = templates.renderSms(notificationType, model);
