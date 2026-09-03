@@ -6,6 +6,7 @@ import com.none.erp.pricing.domain.model.PromotionModels.Reward;
 import com.none.erp.pricing.domain.model.PromotionModels.Rule;
 import com.none.erp.pricing.domain.repository.PromotionRepository;
 import com.none.erp.shared.infrastructure.persistence.JooqConditions;
+import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.JSONB;
@@ -54,9 +55,11 @@ public class JooqPromotionRepository implements PromotionRepository {
     @Override
     public Promotion create(Promotion promotion) {
         Record record;
+        Long currentUserId = CurrentUserContext.getCurrentUserId().orElse(null);
         try {
             record = dsl.insertInto(PROMOTIONS)
                     .set(field("organization_id", Long.class), promotion.organizationId())
+                    .set(field("store_id", Long.class), promotion.storeId())
                     .set(field("code", String.class), promotion.code())
                     .set(field("name", String.class), promotion.name())
                     .set(field("promotion_type", String.class), promotion.promotionType())
@@ -71,6 +74,8 @@ public class JooqPromotionRepository implements PromotionRepository {
                     .set(field("version", Long.class), 0L)
                     .set(field("created_at", OffsetDateTime.class), OffsetDateTime.now())
                     .set(field("updated_at", OffsetDateTime.class), OffsetDateTime.now())
+                    .set(field("created_by", Long.class), currentUserId)
+                    .set(field("updated_by", Long.class), currentUserId)
                     .returning(field("id", Long.class))
                     .fetchOne();
         } catch (DataAccessException ex) {
@@ -117,12 +122,24 @@ public class JooqPromotionRepository implements PromotionRepository {
 
     @Override
     public List<Promotion> findActive(Long organizationId, OffsetDateTime at) {
-        List<Record> records = dsl.select()
-                .from(PROMOTIONS)
-                .where(field("organization_id", Long.class).eq(organizationId))
+        return findActive(organizationId, null, at);
+    }
+
+    @Override
+    public List<Promotion> findActive(Long organizationId, Long storeId, OffsetDateTime at) {
+        var condition = field("organization_id", Long.class).eq(organizationId)
                 .and(field("is_active", Boolean.class).eq(true))
                 .and(field("valid_from", OffsetDateTime.class).le(at))
-                .and(field("valid_to", OffsetDateTime.class).gt(at))
+                .and(field("valid_to", OffsetDateTime.class).gt(at));
+        if (storeId != null) {
+            // Store-level promotions (store_id set) compete alongside org-wide ones (store_id null).
+            condition = condition.and(
+                    field("store_id", Long.class).isNull()
+                            .or(field("store_id", Long.class).eq(storeId)));
+        }
+        List<Record> records = dsl.select()
+                .from(PROMOTIONS)
+                .where(condition)
                 .orderBy(field("priority", Integer.class).asc())
                 .fetch();
         if (records.isEmpty()) {
@@ -151,6 +168,7 @@ public class JooqPromotionRepository implements PromotionRepository {
     @Override
     public Optional<Promotion> update(Promotion promotion, Long expectedVersion) {
         int updated = dsl.update(PROMOTIONS)
+                .set(field("store_id", Long.class), promotion.storeId())
                 .set(field("name", String.class), promotion.name())
                 .set(field("priority", Integer.class), promotion.priority())
                 .set(field("valid_from", OffsetDateTime.class), promotion.validFrom())
@@ -160,6 +178,7 @@ public class JooqPromotionRepository implements PromotionRepository {
                 .set(field("stacking_mode", String.class), promotion.stackingMode())
                 .set(field("usage_limit", Long.class), promotion.usageLimit())
                 .set(field("updated_at", OffsetDateTime.class), OffsetDateTime.now())
+                .set(field("updated_by", Long.class), CurrentUserContext.getCurrentUserId().orElse(null))
                 .set(field("version", Long.class), field("version", Long.class).add(1L))
                 .where(field("organization_id", Long.class).eq(promotion.organizationId()))
                 .and(field("id", Long.class).eq(promotion.id()))
@@ -244,6 +263,7 @@ public class JooqPromotionRepository implements PromotionRepository {
         return new Promotion(
                 id,
                 value(record, field("promotions.organization_id", Long.class), field("organization_id", Long.class)),
+                value(record, field("promotions.store_id", Long.class), field("store_id", Long.class)),
                 value(record, field("promotions.code", String.class), field("code", String.class)),
                 value(record, field("promotions.name", String.class), field("name", String.class)),
                 value(record, field("promotions.promotion_type", String.class), field("promotion_type", String.class)),
@@ -283,8 +303,16 @@ public class JooqPromotionRepository implements PromotionRepository {
     }
 
     private <T> T value(Record record, Field<T> qualified, Field<T> plain) {
-        T qualifiedValue = record.get(qualified);
-        return qualifiedValue == null ? record.get(plain) : qualifiedValue;
+        // NOTE: `select *` rows carry unqualified field names ("id", not "promotions.id"), and
+        // record.get(qualified) throws "Field ... is not contained in row type" (HTTP 500).
+        // Prefer the qualified field only when the row actually contains it.
+        if (record.field(qualified) != null) {
+            T qualifiedValue = record.get(qualified);
+            if (qualifiedValue != null) {
+                return qualifiedValue;
+            }
+        }
+        return record.get(plain);
     }
 
     private Rule mapRule(Record record) {

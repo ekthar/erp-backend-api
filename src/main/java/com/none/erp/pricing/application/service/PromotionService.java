@@ -58,6 +58,7 @@ public class PromotionService {
         Promotion saved = repository.create(toModel(
                 null,
                 organizationId,
+                request.storeId(),
                 code,
                 request.name(),
                 request.promotionType(),
@@ -120,6 +121,7 @@ public class PromotionService {
         Promotion changed = toModel(
                 id,
                 organizationId,
+                request.storeId(),
                 existing.code(),
                 request.name(),
                 existing.promotionType(),
@@ -149,6 +151,7 @@ public class PromotionService {
     private Promotion toModel(
             Long id,
             Long organizationId,
+            Long storeId,
             String code,
             String name,
             String promotionType,
@@ -192,6 +195,7 @@ public class PromotionService {
         return new Promotion(
                 id,
                 organizationId,
+                storeId,
                 uppercase(code),
                 name.trim(),
                 uppercase(promotionType),
@@ -216,14 +220,21 @@ public class PromotionService {
             Long usageLimit,
             List<PromotionDto.RuleRequest> rules,
             List<PromotionDto.RewardRequest> rewards) {
-        if (priority < 0 || !validTo.isAfter(validFrom)) {
-            throw new PricingExceptions.Conflict("Invalid promotion priority or validity window");
+        if (priority == null || priority < 0) {
+            throw new IllegalArgumentException("priority must be a non-negative integer");
         }
-        if (!SUPPORTED_STACKING_MODES.contains(uppercase(stackingMode))) {
-            throw new PricingExceptions.Conflict("Unsupported stacking mode");
+        if (validFrom == null || validTo == null) {
+            throw new IllegalArgumentException("validFrom and validTo are required");
+        }
+        if (!validTo.isAfter(validFrom)) {
+            throw new IllegalArgumentException("validTo must be after validFrom");
+        }
+        if (stackingMode == null || !SUPPORTED_STACKING_MODES.contains(uppercase(stackingMode))) {
+            throw new IllegalArgumentException(
+                    "stackingMode must be one of " + SUPPORTED_STACKING_MODES);
         }
         if (usageLimit != null && usageLimit < 1) {
-            throw new PricingExceptions.Conflict("usageLimit must be positive");
+            throw new IllegalArgumentException("usageLimit must be positive");
         }
 
         if (rules != null) {
@@ -239,9 +250,12 @@ public class PromotionService {
     }
 
     private void validateRule(PromotionDto.RuleRequest rule) {
+        if (rule == null || rule.ruleType() == null) {
+            throw new IllegalArgumentException("Each promotion rule must specify a ruleType");
+        }
         String type = uppercase(rule.ruleType());
         if (!SUPPORTED_RULE_TYPES.contains(type)) {
-            throw new PricingExceptions.Conflict("Unsupported promotion rule type: " + type);
+            throw new IllegalArgumentException("Unsupported promotion rule type: " + type);
         }
         switch (type) {
             case "PRODUCT" -> require(rule.productId(), "PRODUCT rule must specify a product");
@@ -249,34 +263,37 @@ public class PromotionService {
             case "BRAND" -> require(rule.brandId(), "BRAND rule must specify a brand");
             case "QUANTITY" -> require(rule.minQty(), "QUANTITY rule must specify minQty");
             case "MIN_CART" -> require(rule.minAmount(), "MIN_CART rule must specify minAmount");
-            default -> throw new IllegalStateException("Unhandled promotion rule type: " + type);
+            default -> throw new IllegalArgumentException("Unhandled promotion rule type: " + type);
         }
     }
 
     private void validateReward(PromotionDto.RewardRequest reward) {
+        if (reward == null || reward.rewardType() == null) {
+            throw new IllegalArgumentException("Each promotion reward must specify a rewardType");
+        }
         String type = uppercase(reward.rewardType());
         if (!SUPPORTED_REWARD_TYPES.contains(type)) {
-            throw new PricingExceptions.Conflict("Unsupported promotion reward type: " + type);
+            throw new IllegalArgumentException("Unsupported promotion reward type: " + type);
         }
         if ("PERCENTAGE".equals(type)
                 && (reward.discountPercent() == null
                 || reward.discountPercent().signum() < 0
                 || reward.discountPercent().compareTo(BigDecimal.valueOf(100)) > 0)) {
-            throw new PricingExceptions.Conflict("Percentage reward must be between 0 and 100");
+            throw new IllegalArgumentException("Percentage reward must be between 0 and 100");
         }
         if (("FIXED".equals(type) || "FIXED_AMOUNT".equals(type))
                 && (reward.discountAmount() == null || reward.discountAmount().signum() < 0)) {
-            throw new PricingExceptions.Conflict("Fixed reward must specify a non-negative amount");
+            throw new IllegalArgumentException("Fixed reward must specify a non-negative amount");
         }
         if ("BOGO".equals(type)
                 && (reward.freeQty() == null || reward.freeQty().signum() <= 0)) {
-            throw new PricingExceptions.Conflict("BOGO reward must specify a positive free quantity");
+            throw new IllegalArgumentException("BOGO reward must specify a positive free quantity");
         }
     }
 
     private void require(Object value, String message) {
         if (value == null) {
-            throw new PricingExceptions.Conflict(message);
+            throw new IllegalArgumentException(message);
         }
     }
 
@@ -289,6 +306,7 @@ public class PromotionService {
         return new PromotionDto.PromotionResponse(
                 promotion.id(),
                 promotion.organizationId(),
+                promotion.storeId(),
                 promotion.code(),
                 promotion.name(),
                 promotion.promotionType(),
@@ -337,7 +355,7 @@ public class PromotionService {
     }
 
     private String uppercase(String value) {
-        return value.trim().toUpperCase(Locale.ROOT);
+        return value == null ? null : value.trim().toUpperCase(Locale.ROOT);
     }
 
     private Long organizationId() {

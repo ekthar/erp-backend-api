@@ -64,6 +64,7 @@ class PromotionServiceTest {
                         false,
                         "BEST_ONLY",
                         10L,
+                        null,
                         List.of(),
                         List.of()));
 
@@ -85,6 +86,7 @@ class PromotionServiceTest {
                 to,
                 false,
                 "BEST_ONLY",
+                null,
                 null,
                 List.of(new PromotionDto.RuleRequest("BOGO", 1L, null, null, null, null)),
                 List.of())))
@@ -108,10 +110,37 @@ class PromotionServiceTest {
                 "BEST_ONLY",
                 null,
                 null,
+                null,
                 null)))
                 .isInstanceOf(RuntimeException.class)
-                .hasMessageContaining("Invalid promotion");
+                .hasMessageContaining("priority must be");
         verifyNoInteractions(repository);
+    }
+
+    @Test
+    void createsStoreScopedPromotion() {
+        OffsetDateTime from = OffsetDateTime.now();
+        OffsetDateTime to = from.plusDays(1);
+        when(repository.codeExists(42L, "STORE5", null)).thenReturn(false);
+        when(repository.create(any(Promotion.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        PromotionDto.PromotionResponse response = service.create(
+                new PromotionDto.CreatePromotionRequest(
+                        "store5",
+                        "Store offer",
+                        "STORE_OFFER",
+                        1,
+                        from,
+                        to,
+                        true,
+                        "BEST_ONLY",
+                        null,
+                        5L,
+                        List.of(),
+                        List.of()));
+
+        assertThat(response.code()).isEqualTo("STORE5");
+        assertThat(response.storeId()).isEqualTo(5L);
     }
 
     @Test
@@ -120,6 +149,7 @@ class PromotionServiceTest {
         Promotion promotion = new Promotion(
                 9L,
                 42L,
+                null,
                 "BRAND10",
                 "Brand discount",
                 "PERCENTAGE",

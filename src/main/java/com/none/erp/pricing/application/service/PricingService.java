@@ -327,7 +327,7 @@ public class PricingService {
         OffsetDateTime at = request.at() == null ? now : request.at();
         Long groupPriceListId = findGroupPriceList(organizationId, request);
         BigDecimal groupDiscount = findGroupDiscount(organizationId, request);
-        List<Promotion> promotions = selectPromotions(organizationId, at, request.couponCode());
+        List<Promotion> promotions = selectPromotions(organizationId, request.storeId(), at, request.couponCode());
         reservePromotionRedemptions(organizationId, request.couponCode(), promotions);
         List<PriceItem> items = loadApplicableItems(
                 organizationId,
@@ -510,12 +510,13 @@ public class PricingService {
 
     private List<Promotion> selectPromotions(
             Long organizationId,
+            Long storeId,
             OffsetDateTime at,
             String couponCode) {
         if (couponCode == null || couponCode.isBlank()) {
             return promotionRepository == null
                     ? List.of()
-                    : promotionRepository.findActive(organizationId, at);
+                    : promotionRepository.findActive(organizationId, storeId, at);
         }
         if (couponRepository == null || promotionRepository == null) {
             throw new PricingExceptions.Conflict("Coupon pricing is not configured");
