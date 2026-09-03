@@ -77,6 +77,19 @@ public class BarcodeController {
         return attachment("barcode-label.png", barcodeLabelService.previewLabel(barcode));
     }
 
+    @GetMapping("/labels/config")
+    @PreAuthorize("hasAuthority('barcodes:configure')")
+    public ResponseEntity<BarcodeDto.LabelConfigResponse> getLabelConfig() {
+        return ResponseEntity.ok(barcodeLabelService.getLabelConfig());
+    }
+
+    @PutMapping("/labels/config")
+    @PreAuthorize("hasAuthority('barcodes:configure')")
+    public ResponseEntity<BarcodeDto.LabelConfigResponse> updateLabelConfig(
+            @Valid @RequestBody BarcodeDto.LabelConfigRequest request) {
+        return ResponseEntity.ok(barcodeLabelService.updateLabelConfig(request));
+    }
+
     private ResponseEntity<byte[]> attachment(String filename, byte[] content) {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.IMAGE_PNG);

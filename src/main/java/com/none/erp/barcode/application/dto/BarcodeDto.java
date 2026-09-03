@@ -4,6 +4,7 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 
@@ -22,8 +23,37 @@ public final class BarcodeDto {
     ) {
     }
 
+    public enum LabelSize {
+        SMALL,
+        MEDIUM,
+        LARGE
+    }
+
     public record LabelPrintRequest(
-            @NotEmpty(message = "At least one label item is required") List<LabelItem> items
+            @NotEmpty(message = "At least one label item is required") List<LabelItem> items,
+            @Pattern(regexp = "^(SMALL|MEDIUM|LARGE)$",
+                    message = "Label size must be SMALL, MEDIUM, or LARGE") String labelSize
+    ) {
+        public LabelPrintRequest(List<LabelItem> items) {
+            this(items, null);
+        }
+    }
+
+    public record LabelConfigRequest(
+            @NotBlank @Pattern(regexp = "^(SMALL|MEDIUM|LARGE)$",
+                    message = "Label size must be SMALL, MEDIUM, or LARGE") String labelSize,
+            Boolean showOrganizationName,
+            Boolean showMrp,
+            Boolean showPrice
+    ) {
+    }
+
+    public record LabelConfigResponse(
+            Long organizationId,
+            String labelSize,
+            boolean showOrganizationName,
+            boolean showMrp,
+            boolean showPrice
     ) {
     }
 
@@ -52,7 +82,15 @@ public final class BarcodeDto {
             String barcode,
             String kind,
             String barcodeType,
-            boolean primary
+            boolean primary,
+            ProductPayload product
+    ) {
+    }
+
+    public record ProductPayload(
+            Long id,
+            String sku,
+            String name
     ) {
     }
 }

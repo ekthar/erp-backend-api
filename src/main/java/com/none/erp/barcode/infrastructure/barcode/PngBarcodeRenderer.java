@@ -16,34 +16,66 @@ import java.util.List;
 import javax.imageio.ImageIO;
 
 /**
- * Renders Code 128 module sequences into printable PNG label sheets. Labels are stacked
- * vertically on one sheet; each label shows the barcode bars plus two centered text lines.
+ * Renders Code 128 module sequences into printable PNG label sheets (item 55). Labels are
+ * stacked vertically on one sheet; each label shows the barcode bars plus the mandatory text
+ * lines: organization name, product title, barcode value, MRP, and effective MRP / our price.
+ * Blank lines are skipped so organizations can hide fields via their barcode configuration.
  * Uses only the JDK (BufferedImage/ImageIO), so no additional dependency is introduced.
  */
 @Component
 public class PngBarcodeRenderer {
 
-    private static final int MODULE_WIDTH_PX = 2;
-    private static final int QUIET_ZONE_MODULES = 10;
-    private static final int QUIET_ZONE_PX = QUIET_ZONE_MODULES * MODULE_WIDTH_PX;
-    private static final int BAR_HEIGHT_PX = 80;
-    private static final int TEXT_GAP_PX = 6;
-    private static final int TITLE_BAND_PX = 18;
-    private static final int SUBTITLE_BAND_PX = 15;
-    private static final int LABEL_GAP_PX = 28;
-    private static final Font TITLE_FONT = new Font(Font.SANS_SERIF, Font.BOLD, 14);
-    private static final Font SUBTITLE_FONT = new Font(Font.SANS_SERIF, Font.PLAIN, 12);
-
-    public record Label(String bits, String title, String subtitle) {
+    public enum LabelSize {
+        SMALL,
+        MEDIUM,
+        LARGE
     }
 
+    public record Label(
+            String bits,
+            String organizationName,
+            String title,
+            String subtitle,
+            String mrpLine,
+            String priceLine) {
+
+        public Label(String bits, String title, String subtitle) {
+            this(bits, null, title, subtitle, null, null);
+        }
+    }
+
+    private record LabelMetrics(
+            int moduleWidthPx,
+            int barHeightPx,
+            Font orgFont,
+            Font titleFont,
+            Font subtitleFont,
+            Font priceFont,
+            int orgBandPx,
+            int titleBandPx,
+            int subtitleBandPx,
+            int priceBandPx) {
+    }
+
+    private static final int QUIET_ZONE_MODULES = 10;
+    private static final int TEXT_GAP_PX = 6;
+    private static final int LABEL_GAP_PX = 28;
+
     public byte[] renderPng(List<Label> labels) {
+        return renderPng(labels, LabelSize.MEDIUM);
+    }
+
+    public byte[] renderPng(List<Label> labels, LabelSize size) {
         if (labels == null || labels.isEmpty()) {
             throw new IllegalArgumentException("At least one label is required");
         }
-        int labelHeight = QUIET_ZONE_PX + BAR_HEIGHT_PX + TEXT_GAP_PX + TITLE_BAND_PX + SUBTITLE_BAND_PX;
+        LabelMetrics metrics = metricsFor(size == null ? LabelSize.MEDIUM : size);
+        int quietZonePx = QUIET_ZONE_MODULES * metrics.moduleWidthPx();
+        int textHeight = metrics.orgBandPx() + metrics.titleBandPx()
+                + metrics.subtitleBandPx() + 2 * metrics.priceBandPx();
+        int labelHeight = quietZonePx + metrics.barHeightPx() + TEXT_GAP_PX + textHeight;
         int longestBits = labels.stream().mapToInt(label -> label.bits().length()).max().orElse(0);
-        int imageWidth = longestBits * MODULE_WIDTH_PX + 2 * QUIET_ZONE_PX;
+        int imageWidth = longestBits * metrics.moduleWidthPx() + 2 * quietZonePx;
         int imageHeight = labels.size() * labelHeight + (labels.size() - 1) * LABEL_GAP_PX;
 
         BufferedImage image = new BufferedImage(imageWidth, imageHeight, BufferedImage.TYPE_INT_RGB);
@@ -53,11 +85,19 @@ public class PngBarcodeRenderer {
             g2.fillRect(0, 0, imageWidth, imageHeight);
             int yTop = 0;
             for (Label label : labels) {
-                int barOffsetX = (imageWidth - label.bits().length() * MODULE_WIDTH_PX) / 2;
-                drawBars(g2, label.bits(), barOffsetX, yTop);
-                int textTop = yTop + QUIET_ZONE_PX + BAR_HEIGHT_PX + TEXT_GAP_PX;
-                drawCenteredText(g2, label.title(), TITLE_FONT, imageWidth, textTop + 13);
-                drawCenteredText(g2, label.subtitle(), SUBTITLE_FONT, imageWidth, textTop + TITLE_BAND_PX + 12);
+                int barOffsetX = (imageWidth - label.bits().length() * metrics.moduleWidthPx()) / 2;
+                drawBars(g2, label.bits(), metrics.moduleWidthPx(), barOffsetX, yTop, metrics.barHeightPx());
+                int baseline = yTop + quietZonePx + metrics.barHeightPx() + TEXT_GAP_PX;
+                baseline = drawLine(g2, label.organizationName(), metrics.orgFont(),
+                        imageWidth, baseline, metrics.orgBandPx());
+                baseline = drawLine(g2, label.title(), metrics.titleFont(),
+                        imageWidth, baseline, metrics.titleBandPx());
+                baseline = drawLine(g2, label.subtitle(), metrics.subtitleFont(),
+                        imageWidth, baseline, metrics.subtitleBandPx());
+                baseline = drawLine(g2, label.mrpLine(), metrics.priceFont(),
+                        imageWidth, baseline, metrics.priceBandPx());
+                drawLine(g2, label.priceLine(), metrics.priceFont(),
+                        imageWidth, baseline, metrics.priceBandPx());
                 yTop += labelHeight + LABEL_GAP_PX;
             }
         } finally {
@@ -66,7 +106,39 @@ public class PngBarcodeRenderer {
         return toPngBytes(image);
     }
 
-    private void drawBars(Graphics2D g2, String bits, int offsetX, int yTop) {
+    private LabelMetrics metricsFor(LabelSize size) {
+        return switch (size) {
+            case SMALL -> new LabelMetrics(1, 60,
+                    new Font(Font.SANS_SERIF, Font.BOLD, 11),
+                    new Font(Font.SANS_SERIF, Font.BOLD, 11),
+                    new Font(Font.SANS_SERIF, Font.PLAIN, 10),
+                    new Font(Font.SANS_SERIF, Font.BOLD, 10),
+                    14, 14, 12, 12);
+            case LARGE -> new LabelMetrics(3, 110,
+                    new Font(Font.SANS_SERIF, Font.BOLD, 16),
+                    new Font(Font.SANS_SERIF, Font.BOLD, 18),
+                    new Font(Font.SANS_SERIF, Font.PLAIN, 15),
+                    new Font(Font.SANS_SERIF, Font.BOLD, 16),
+                    20, 22, 18, 20);
+            default -> new LabelMetrics(2, 80,
+                    new Font(Font.SANS_SERIF, Font.BOLD, 12),
+                    new Font(Font.SANS_SERIF, Font.BOLD, 14),
+                    new Font(Font.SANS_SERIF, Font.PLAIN, 12),
+                    new Font(Font.SANS_SERIF, Font.BOLD, 13),
+                    15, 18, 15, 16);
+        };
+    }
+
+    private int drawLine(Graphics2D g2, String text, Font font, int imageWidth,
+                         int bandTop, int bandHeight) {
+        if (text != null && !text.isBlank()) {
+            drawCenteredText(g2, text, font, imageWidth, bandTop + bandHeight - 3);
+        }
+        return bandTop + bandHeight;
+    }
+
+    private void drawBars(Graphics2D g2, String bits, int moduleWidthPx, int offsetX, int yTop,
+                          int barHeightPx) {
         g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
         g2.setColor(Color.BLACK);
         int runStart = -1;
@@ -75,8 +147,8 @@ public class PngBarcodeRenderer {
             if (bar && runStart < 0) {
                 runStart = i;
             } else if (!bar && runStart >= 0) {
-                g2.fillRect(offsetX + runStart * MODULE_WIDTH_PX, yTop,
-                        (i - runStart) * MODULE_WIDTH_PX, BAR_HEIGHT_PX);
+                g2.fillRect(offsetX + runStart * moduleWidthPx, yTop,
+                        (i - runStart) * moduleWidthPx, barHeightPx);
                 runStart = -1;
             }
         }

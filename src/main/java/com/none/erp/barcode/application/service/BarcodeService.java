@@ -110,6 +110,14 @@ public class BarcodeService {
                 .findByValueAndOrganizationId(normalizedBarcode, organizationId)
                 .orElseThrow(() -> new BarcodeExceptions.LookupNotFound(normalizedBarcode));
 
+        // Enrich the lookup with the full product payload so cart/POS product search can
+        // render the product without a second round-trip.
+        BarcodeDto.ProductPayload product = barcodeRepository
+                .findProductSummary(found.getProductId(), organizationId)
+                .map(summary -> new BarcodeDto.ProductPayload(
+                        found.getProductId(), summary.sku(), summary.name()))
+                .orElseGet(() -> new BarcodeDto.ProductPayload(found.getProductId(), null, null));
+
         return new BarcodeDto.BarcodeLookupResponse(
                 found.getProductId(),
                 found.getVariantId(),
@@ -117,7 +125,8 @@ public class BarcodeService {
                 found.getBarcode(),
                 found.getKind(),
                 found.getBarcodeType(),
-                found.isPrimary()
+                found.isPrimary(),
+                product
         );
     }
 

@@ -23,6 +23,7 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -54,13 +55,13 @@ class BarcodeLabelServiceTest {
                 .thenReturn(Optional.of(barcode(10L, 100L, "4006381333931", "MANUAL", false, 0L)));
         when(barcodeRepository.findProductSummary(100L, 42L))
                 .thenReturn(Optional.of(new BarcodeRepository.ProductSummary("SKU-1", "Widget")));
-        when(labelRenderer.renderPng(anyList())).thenReturn(new byte[] {1, 2});
+        when(labelRenderer.renderPng(anyList(), any())).thenReturn(new byte[] {1, 2});
 
         byte[] png = labelService.printLabels(new BarcodeDto.LabelPrintRequest(
                 List.of(new BarcodeDto.LabelItem(" 4006381333931 ", 3))));
 
         assertThat(png).containsExactly(1, 2);
-        verify(labelRenderer).renderPng(labelCaptor.capture());
+        verify(labelRenderer).renderPng(labelCaptor.capture(), any());
         assertThat(labelCaptor.getValue()).hasSize(3);
         PngBarcodeRenderer.Label label = labelCaptor.getValue().get(0);
         assertThat(label.title()).isEqualTo("Widget");
@@ -76,12 +77,12 @@ class BarcodeLabelServiceTest {
                 .thenReturn(Optional.of(barcode(10L, 100L, "100000000000", "AUTO", true, 0L)));
         when(barcodeRepository.findProductSummary(100L, 42L))
                 .thenReturn(Optional.of(new BarcodeRepository.ProductSummary("SKU-1", "Widget")));
-        when(labelRenderer.renderPng(anyList())).thenReturn(new byte[] {9});
+        when(labelRenderer.renderPng(anyList(), any())).thenReturn(new byte[] {9});
 
         byte[] png = labelService.previewLabel(" 100000000000 ");
 
         assertThat(png).containsExactly(9);
-        verify(labelRenderer).renderPng(labelCaptor.capture());
+        verify(labelRenderer).renderPng(labelCaptor.capture(), any());
         assertThat(labelCaptor.getValue()).hasSize(1);
     }
 
