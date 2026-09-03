@@ -67,6 +67,7 @@ public class BatchService {
                 request.expiryDate(),
                 request.costPrice(),
                 request.mrp(),
+                request.supplierId(),
                 0L,
                 now
         );
@@ -110,6 +111,7 @@ public class BatchService {
                 request.expiryDate(),
                 request.costPrice(),
                 request.mrp(),
+                request.supplierId() != null ? request.supplierId() : existing.getSupplierId(),
                 existing.getVersion(),
                 existing.getCreatedAt()
         );
@@ -179,6 +181,7 @@ public class BatchService {
                 batch.getExpiryDate(),
                 batch.getCostPrice(),
                 batch.getMrp(),
+                batch.getSupplierId(),
                 batch.getVersion(),
                 batch.getCreatedAt()
         );
@@ -199,6 +202,7 @@ public class BatchService {
         snapshot.put("batchNo", batch.getBatchNo());
         snapshot.put("manufactureDate", batch.getManufactureDate());
         snapshot.put("expiryDate", batch.getExpiryDate());
+        snapshot.put("supplierId", batch.getSupplierId());
         snapshot.put("costPrice", batch.getCostPrice());
         snapshot.put("mrp", batch.getMrp());
 

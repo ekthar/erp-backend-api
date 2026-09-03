@@ -96,6 +96,7 @@ public class JooqBatchRepository implements BatchRepository {
                     .set(field("batch_no"), batch.getBatchNo())
                     .set(field("manufacture_date"), batch.getManufactureDate())
                     .set(field("expiry_date"), batch.getExpiryDate())
+                    .set(field("supplier_id"), batch.getSupplierId())
                     .set(field("cost_price"), batch.getCostPrice())
                     .set(field("mrp"), batch.getMrp())
                     .set(field("created_at"), batch.getCreatedAt())
@@ -114,6 +115,7 @@ public class JooqBatchRepository implements BatchRepository {
                     batch.getExpiryDate(),
                     batch.getCostPrice(),
                     batch.getMrp(),
+                    batch.getSupplierId(),
                     batch.getVersion(),
                     batch.getCreatedAt()
             );
@@ -134,6 +136,7 @@ public class JooqBatchRepository implements BatchRepository {
         int updated = dsl.update(table("product_batches"))
                 .set(field("manufacture_date"), batch.getManufactureDate())
                 .set(field("expiry_date"), batch.getExpiryDate())
+                .set(field("supplier_id"), batch.getSupplierId())
                 .set(field("cost_price"), batch.getCostPrice())
                 .set(field("mrp"), batch.getMrp())
                 .set(field("version"), batch.getVersion() + 1)
@@ -186,6 +189,7 @@ public class JooqBatchRepository implements BatchRepository {
                 record.get("expiry_date", java.time.LocalDate.class),
                 record.get("cost_price", java.math.BigDecimal.class),
                 record.get("mrp", java.math.BigDecimal.class),
+                record.get("supplier_id", Long.class),
                 record.get("version", Long.class),
                 record.get("created_at", OffsetDateTime.class)
         );
