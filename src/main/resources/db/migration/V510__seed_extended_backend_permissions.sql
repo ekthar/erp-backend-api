@@ -12,8 +12,8 @@ INSERT INTO permissions (code, module, description) VALUES
     ('employees:payroll', 'EMPLOYEE', 'Create and approve salary runs')
 ON CONFLICT (code) DO NOTHING;
 
-INSERT INTO role_permissions (role_id, permission_id)
-SELECT r.id, p.id FROM roles r CROSS JOIN permissions p
+INSERT INTO role_permissions (role_id, permission_id, data_scope_id)
+SELECT r.id, p.id, 2 FROM roles r CROSS JOIN permissions p
 WHERE r.code = 'SUPERADMIN'
   AND p.code IN ('accounting:read','accounting:manage','accounting:post','reports:read','sync:read','sync:write','sync:manage','service-jobs:manage','restaurant:manage','employees:attendance','employees:payroll')
 ON CONFLICT (role_id, permission_id) DO NOTHING;

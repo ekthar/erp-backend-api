@@ -25,8 +25,8 @@ INSERT INTO permissions (code, module, description)
 VALUES ('outbox:manage', 'OUTBOX', 'Inspect and re-drive dead-lettered outbox events')
 ON CONFLICT (code) DO NOTHING;
 
-INSERT INTO role_permissions (role_id, permission_id)
-SELECT r.id, p.id
+INSERT INTO role_permissions (role_id, permission_id, data_scope_id)
+SELECT r.id, p.id, 2
 FROM roles r
 CROSS JOIN permissions p
 WHERE r.code = 'SUPERADMIN'
