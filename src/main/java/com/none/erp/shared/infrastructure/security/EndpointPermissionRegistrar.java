@@ -7,7 +7,8 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
@@ -25,18 +26,20 @@ public class EndpointPermissionRegistrar implements CommandLineRunner {
     private final RequestMappingHandlerMapping handlerMapping;
     private final DSLContext dsl;
     private final UserPermissionCacheService userPermissionCacheService;
+    private final TransactionTemplate transactionTemplate;
     @Value("${app.permissions.auto-sync.enabled:true}")
     private boolean autoSyncEnabled;
 
     public EndpointPermissionRegistrar(@Qualifier("requestMappingHandlerMapping") RequestMappingHandlerMapping handlerMapping,
-                                       DSLContext dsl, UserPermissionCacheService userPermissionCacheService) {
+                                       DSLContext dsl, UserPermissionCacheService userPermissionCacheService,
+                                       PlatformTransactionManager transactionManager) {
         this.handlerMapping = handlerMapping;
         this.dsl = dsl;
         this.userPermissionCacheService = userPermissionCacheService;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
     @Override
-    @Transactional
     public void run(String... args) {
         if (!autoSyncEnabled) {
             log.info("Auto-sync of endpoint permissions is disabled via configuration.");
@@ -46,7 +49,19 @@ public class EndpointPermissionRegistrar implements CommandLineRunner {
         log.info("Starting automatic endpoint permission synchronization...");
 
         try {
-            Map<RequestMappingInfo, HandlerMethod> endpoints = handlerMapping.getHandlerMethods();
+            // Programmatic transaction (instead of @Transactional) so a dead database fails
+            // inside this try/catch: startup must never crash because the sync cannot reach
+            // the database.
+            transactionTemplate.executeWithoutResult(status -> syncEndpoints());
+            log.info("Endpoint permission synchronization completed successfully.");
+        } catch (Exception e) {
+            log.error("Failed to auto-sync endpoint permissions on startup: {}", e.getMessage(), e);
+            // Non-blocking: Do not crash app startup if sync fails in production
+        }
+    }
+
+    private void syncEndpoints() {
+        Map<RequestMappingInfo, HandlerMethod> endpoints = handlerMapping.getHandlerMethods();
 
             endpoints.forEach((info, method) -> {
                 String controllerName = method.getBeanType().getSimpleName();
@@ -77,6 +92,7 @@ public class EndpointPermissionRegistrar implements CommandLineRunner {
                             dsl.insertInto(table("role_permissions"))
                                     .set(field("role_id"), superAdminRoleId)
                                     .set(field("permission_id"), permissionId)
+                                    .set(field("data_scope_id"), 2)
                                     .onConflict(field("role_id"), field("permission_id"))
                                     .doNothing()
                                     .execute();
@@ -84,12 +100,6 @@ public class EndpointPermissionRegistrar implements CommandLineRunner {
                     });
                 }
             });
-
-            log.info("Endpoint permission synchronization completed successfully.");
-        } catch (Exception e) {
-            log.error("Failed to auto-sync endpoint permissions on startup: {}", e.getMessage(), e);
-            // Non-blocking: Do not crash app startup if sync fails in production
-        }
     }
 
     private Long resolveSuperAdminRoleId() {
