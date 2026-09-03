@@ -61,6 +61,19 @@ public class EmailNotificationService {
                 "TWO_FACTOR_OTP:" + userId + ":" + UUID.randomUUID());
     }
 
+    public Long enqueueTaskAssigned(Long organizationId,
+                                    Long userId,
+                                    String email,
+                                    String taskTitle,
+                                    String eventType,
+                                    Long taskId) {
+        EmailContent content = templates.renderEmail(NotificationType.TASK_ASSIGNED, Map.of(
+                "taskTitle", taskTitle,
+                "eventType", eventType));
+        return enqueue(organizationId, NotificationType.TASK_ASSIGNED, email, content,
+                "TASK_ASSIGNED:" + taskId + ":" + userId);
+    }
+
     private Long enqueue(Long organizationId,
                          NotificationType notificationType,
                          String email,

@@ -54,6 +54,16 @@ public class NotificationTemplateService {
                             + "<p>Enter this code to complete your sign-in for <strong>{{username}}</strong>.</p>"
                             + "<p>This code can be used only once and expires shortly.</p>"
                             + "<p>If you did not attempt to sign in, contact your administrator.</p>", model));
+            case TASK_ASSIGNED -> new EmailContent(
+                    "New ERP task: {{taskTitle}}",
+                    render("A new task requires your attention.\n\n"
+                            + "Task: {{taskTitle}}\n"
+                            + "Event: {{eventType}}\n"
+                            + "Open your task list to action it.", model),
+                    renderHtml("<p>A new task requires your attention.</p>"
+                            + "<p><strong>Task:</strong> {{taskTitle}}</p>"
+                            + "<p><strong>Event:</strong> {{eventType}}</p>"
+                            + "<p>Open your task list to action it.</p>", model));
             default -> throw new IllegalArgumentException("No email template is configured for " + type);
         };
     }

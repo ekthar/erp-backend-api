@@ -17,7 +17,8 @@ public final class CommunicationModels {
         LOGIN_SECURITY_ALERT,
         EMAIL_VERIFICATION,
         SECURITY_ALERT,
-        TWO_FACTOR_OTP
+        TWO_FACTOR_OTP,
+        TASK_ASSIGNED
     }
 
     public enum DeliveryStatus {
