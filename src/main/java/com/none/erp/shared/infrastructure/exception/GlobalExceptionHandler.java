@@ -18,6 +18,7 @@ import org.springframework.security.authorization.AuthorizationDeniedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
@@ -27,6 +28,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -177,17 +179,17 @@ public class GlobalExceptionHandler {
         );
     }
 
-    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
-    public ResponseEntity<ApiErrorResponse> handleUnsupportedMediaType(
-            HttpMediaTypeNotSupportedException exception,
-            HttpServletRequest request
-    ) {
-        return response(
-                HttpStatus.UNSUPPORTED_MEDIA_TYPE,
-                exception.getMessage(),
-                request.getRequestURI()
-        );
-    }
+//    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+//    public ResponseEntity<ApiErrorResponse> handleUnsupportedMediaType(
+//            HttpMediaTypeNotSupportedException exception,
+//            HttpServletRequest request
+//    ) {
+//        return response(
+//                HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+//                exception.getMessage(),
+//                request.getRequestURI()
+//        );
+//    }
 
     @ExceptionHandler(AuthenticationException.class)
     public ResponseEntity<ApiErrorResponse> handleAuthentication(
@@ -369,5 +371,57 @@ public class GlobalExceptionHandler {
                 userMessage,
                 request.getRequestURI()
         );
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ApiErrorResponse> handleHttpRequestMethodNotSupportedException(
+            HttpRequestMethodNotSupportedException ex,
+            HttpServletRequest request
+    ) {
+        String supportedMethods = ex.getSupportedHttpMethods() != null
+                ? ex.getSupportedHttpMethods().toString()
+                : "none";
+
+        String detailMessage = String.format(
+                "HTTP method '%s' is not supported for this endpoint. Supported method(s): %s",
+                ex.getMethod(),
+                supportedMethods
+        );
+
+        ApiErrorResponse errorResponse = new ApiErrorResponse(
+                Instant.now(),
+                HttpStatus.METHOD_NOT_ALLOWED.value(),
+                HttpStatus.METHOD_NOT_ALLOWED.getReasonPhrase(),
+                detailMessage,
+                request.getRequestURI(),
+                null,
+                null
+        );
+
+        return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED).body(errorResponse);
+    }
+
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ApiErrorResponse> handleHttpMediaTypeNotSupportedException(
+            HttpMediaTypeNotSupportedException ex,
+            HttpServletRequest request
+    ) {
+        String detailMessage = String.format(
+                "Content-Type '%s' is not supported. Supported media types are: %s",
+                ex.getContentType(),
+                ex.getSupportedMediaTypes()
+        );
+
+        ApiErrorResponse errorResponse = new ApiErrorResponse(
+                Instant.now(),
+                HttpStatus.UNSUPPORTED_MEDIA_TYPE.value(),
+                HttpStatus.UNSUPPORTED_MEDIA_TYPE.getReasonPhrase(),
+                detailMessage,
+                request.getRequestURI(),
+                null,
+                null
+        );
+
+        return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE).body(errorResponse);
     }
 }

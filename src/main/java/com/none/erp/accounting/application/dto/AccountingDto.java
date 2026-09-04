@@ -1,5 +1,6 @@
 package com.none.erp.accounting.application.dto;
 
+import com.none.erp.shared.infrastructure.validation.Exists;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
@@ -36,6 +37,7 @@ public final class AccountingDto {
     ) { }
 
     public record CreateAccountRequest(
+            @Exists(table = "account_groups", organizationScoped = true)
             @NotNull Long accountGroupId,
             @NotBlank @Size(max = 40) String code,
             @NotBlank @Size(max = 150) String name,

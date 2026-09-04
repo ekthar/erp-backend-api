@@ -72,14 +72,14 @@ public class PromotionService {
                 0L,
                 request.rules(),
                 request.rewards()));
-        auditLogWriter.write(
-                organizationId,
-                currentUserId(),
-                "PROMOTION",
-                saved.id(),
-                ActionType.CREATE.name(),
-                null,
-                saved.toString());
+//        auditLogWriter.write(
+//                organizationId,
+//                currentUserId(),
+//                "PROMOTION",
+//                saved.id(),
+//                ActionType.CREATE.name(),
+//                null,
+//                saved.toString());
         return toResponse(saved);
     }
 
@@ -137,14 +137,14 @@ public class PromotionService {
                 request.rewards());
         Promotion saved = repository.update(changed, request.expectedVersion())
                 .orElseThrow(() -> new PricingExceptions.VersionConflict(id));
-        auditLogWriter.write(
-                organizationId,
-                currentUserId(),
-                "PROMOTION",
-                id,
-                ActionType.UPDATE.name(),
-                existing.toString(),
-                saved.toString());
+//        auditLogWriter.write(
+//                organizationId,
+//                currentUserId(),
+//                "PROMOTION",
+//                id,
+//                ActionType.UPDATE.name(),
+//                existing.toString(),
+//                saved.toString());
         return toResponse(saved);
     }
 
