@@ -33,6 +33,6 @@ public interface SalePostingRepository {
                              OffsetDateTime postedAt) { }
 
     /** Accounts-receivable sub-ledger movement for the posted sale. */
-    record SubLedgerMovement(Long customerId, long journalEntryLineId, String documentType, Long documentId,
+    record SubLedgerMovement(Long organizationId, Long customerId, long journalEntryLineId, String documentType, Long documentId,
                              BigDecimal debit, BigDecimal credit, BigDecimal balance, LocalDate dueDate) { }
 }

@@ -80,11 +80,13 @@ public class JooqPostingRuleRepository implements PostingRuleRepository {
                     .set(field("updated_at"), r.getUpdatedAt())
                     .set(field("created_by"), r.getCreatedBy())
                     .set(field("updated_by"), r.getUpdatedBy())
-                    .returning().fetchOne();
+                    // returning() on a plain table yields no RETURNING clause (see JooqAccountRepository).
+                    .returning(field("id", Long.class)).fetchOne();
             if (inserted == null) {
                 throw new IllegalStateException("Posting rule insert returned no row");
             }
-            return mapRule(inserted);
+            return findPostingRule(inserted.get(field("id", Long.class)), r.getOrganizationId())
+                    .orElseThrow(() -> new IllegalStateException("Posting rule was not reloaded after insert"));
         } catch (DataAccessException ex) {
             if (JooqAccountingSupport.isUniqueViolation(ex)) {
                 throw new AccountingExceptions.AlreadyExists(r.getSourceType() + "/" + r.getRuleKey());

@@ -1,5 +1,6 @@
 package com.none.erp.loyalty.application.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.none.erp.loyalty.application.dto.LoyaltyDto;
 import com.none.erp.loyalty.domain.model.LoyaltyAccount;
 import com.none.erp.loyalty.domain.repository.LoyaltyRepository;
@@ -27,7 +28,8 @@ class LoyaltyServiceTest {
     @Mock AuditLogWriter auditLogWriter;
     private LoyaltyService service;
 
-    @BeforeEach void setUp() { CurrentUserContext.set(7L, 42L); service = new LoyaltyService(repository, auditLogWriter); }
+    @BeforeEach void setUp() { CurrentUserContext.set(7L, 42L); service = new LoyaltyService(repository, auditLogWriter, new ObjectMapper()
+                .registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule())); }
     @AfterEach void tearDown() { CurrentUserContext.clear(); }
 
     @Test

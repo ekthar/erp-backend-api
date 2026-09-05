@@ -1,6 +1,6 @@
-package com.none.erp.subscription.domain.repository;
+package com.none.erp.eventsubscription.domain.repository;
 
-import com.none.erp.subscription.domain.model.EventSubscription;
+import com.none.erp.eventsubscription.domain.model.EventSubscription;
 
 import java.util.List;
 import java.util.Optional;

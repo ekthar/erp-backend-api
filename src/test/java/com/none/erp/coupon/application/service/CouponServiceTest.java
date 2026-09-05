@@ -1,5 +1,6 @@
 package com.none.erp.coupon.application.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.none.erp.coupon.application.dto.CouponDto;
 import com.none.erp.coupon.domain.model.Coupon;
 import com.none.erp.coupon.domain.model.CouponRedemption;
@@ -49,7 +50,10 @@ class CouponServiceTest {
     @BeforeEach
     void setUp() {
         CurrentUserContext.set(7L, 42L);
-        service = new CouponService(repository, saleRepository, auditLogWriter, promotionRepository);
+        service = new CouponService(repository, saleRepository, auditLogWriter, promotionRepository,
+                new ObjectMapper()
+                        .registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule())
+                        .disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS));
     }
 
     @AfterEach

@@ -4,6 +4,7 @@ import com.none.erp.organization.domain.model.Organization;
 import com.none.erp.organization.domain.repository.OrganizationRepository;
 import com.none.erp.shared.application.dto.ResponseDto;
 import org.jooq.Condition;
+import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.jooq.impl.DSL;
@@ -93,6 +94,9 @@ public class JooqOrganizationRepository implements OrganizationRepository {
     @Override
     public Organization save(Organization organization) {
         if (organization.getId() == null) {
+            // V524 enforces created_by NOT NULL on organizations; the actor comes from the
+            // authenticated request context (same convention as the promotion repository).
+            Long actorId = CurrentUserContext.getCurrentUserId().orElse(null);
             Long generatedId = dsl.insertInto(table("organizations"))
                     .set(field("code"), organization.getCode())
                     .set(field("name"), organization.getName())
@@ -102,6 +106,8 @@ public class JooqOrganizationRepository implements OrganizationRepository {
                     .set(field("is_active"), organization.isActive())
                     .set(field("created_at"), organization.getCreatedAt())
                     .set(field("updated_at"), organization.getUpdatedAt())
+                    .set(field("created_by"), actorId)
+                    .set(field("updated_by"), actorId)
                     .returning(field("id", Long.class))
                     .fetchOptional()
                     .orElseThrow(() -> new IllegalStateException("Organization insert did not return the generated id"))

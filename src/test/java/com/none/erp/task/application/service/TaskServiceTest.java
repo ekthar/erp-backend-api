@@ -5,8 +5,8 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.none.erp.communication.application.service.EmailNotificationService;
 import com.none.erp.sale.event.SaleCompletedEvent;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
-import com.none.erp.subscription.application.service.SubscriptionService;
-import com.none.erp.subscription.domain.model.EventSubscription;
+import com.none.erp.eventsubscription.application.service.EventSubscriptionService;
+import com.none.erp.eventsubscription.domain.model.EventSubscription;
 import com.none.erp.task.application.dto.TaskDto;
 import com.none.erp.task.domain.exception.TaskExceptions;
 import com.none.erp.task.domain.model.NotificationTask;
@@ -38,7 +38,7 @@ class TaskServiceTest {
     private TaskRepository repository;
 
     @Mock
-    private SubscriptionService subscriptionService;
+    private EventSubscriptionService subscriptionService;
 
     @Mock
     private UserService userService;

@@ -1,6 +1,7 @@
 package com.none.erp.purchasing.application.service;
 
 import com.none.erp.inventory.application.service.InventoryMovementService;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.none.erp.purchasing.application.dto.PurchasingDto;
 import com.none.erp.purchasing.domain.exception.PurchasingExceptions;
 import com.none.erp.purchasing.domain.model.PurchaseOrder;
@@ -8,7 +9,7 @@ import com.none.erp.purchasing.domain.model.PurchaseOrderLine;
 import com.none.erp.purchasing.domain.repository.PurchasingRepository;
 import com.none.erp.purchasing.domain.repository.PurchasingReadRepository;
 import com.none.erp.purchasing.domain.repository.PurchasingWorkflowRepository;
-import com.none.erp.purchasing.application.contract.AccountingPostingContract;
+import com.none.erp.accounting.contract.AccountingPostingContract;
 import com.none.erp.party.contract.PartyContract;
 import com.none.erp.product.contract.ProductContract;
 import com.none.erp.store.contract.StoreContract;
@@ -79,7 +80,10 @@ class PurchasingServiceTest {
     void setUp() {
         CurrentUserContext.set(7L, 42L);
         service = new PurchasingService(repository, audit, workflow, readRepository, inventory, payable,
-                storeContract, warehouseContract, partyContract, productContract, outboxEventAppender);
+                storeContract, warehouseContract, partyContract, productContract, outboxEventAppender,
+                new ObjectMapper()
+                        .registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule())
+                        .disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS));
     }
 
     @AfterEach

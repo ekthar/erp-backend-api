@@ -87,6 +87,7 @@ public class JooqSalePostingRepository implements SalePostingRepository {
     @Override
     public void insertReceivable(SubLedgerMovement movement) {
         dsl.insertInto(table("accounts_receivable"))
+                .set(field("organization_id", Long.class), movement.organizationId())
                 .set(field("customer_id", Long.class), movement.customerId())
                 .set(field("journal_entry_line_id", Long.class), movement.journalEntryLineId())
                 .set(field("document_type", String.class), movement.documentType())

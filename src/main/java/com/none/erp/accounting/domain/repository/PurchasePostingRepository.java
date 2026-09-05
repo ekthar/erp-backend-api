@@ -33,6 +33,6 @@ public interface PurchasePostingRepository {
                                  OffsetDateTime postedAt) { }
 
     /** Accounts-payable sub-ledger movement for the posted purchase document. */
-    record SubLedgerMovement(Long supplierId, long journalEntryLineId, String documentType, Long documentId,
+    record SubLedgerMovement(Long organizationId, Long supplierId, long journalEntryLineId, String documentType, Long documentId,
                              BigDecimal debit, BigDecimal credit, BigDecimal balance, LocalDate dueDate) { }
 }

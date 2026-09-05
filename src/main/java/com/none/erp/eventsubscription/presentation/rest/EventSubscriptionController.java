@@ -1,7 +1,7 @@
-package com.none.erp.subscription.presentation.rest;
+package com.none.erp.eventsubscription.presentation.rest;
 
-import com.none.erp.subscription.application.dto.SubscriptionDto;
-import com.none.erp.subscription.application.service.SubscriptionService;
+import com.none.erp.eventsubscription.application.dto.EventSubscriptionDto;
+import com.none.erp.eventsubscription.application.service.EventSubscriptionService;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -21,24 +21,24 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/v1/subscriptions")
 @Tag(name = "Subscriptions", description = "Event subscriptions that drive task capture and notifications")
-public class SubscriptionController {
+public class EventSubscriptionController {
 
-    private final SubscriptionService service;
+    private final EventSubscriptionService service;
 
-    public SubscriptionController(SubscriptionService service) {
+    public EventSubscriptionController(EventSubscriptionService service) {
         this.service = service;
     }
 
     @PostMapping
     @PreAuthorize("hasAuthority('subscriptions:create')")
-    public ResponseEntity<SubscriptionDto.SubscriptionResponse> subscribe(
-            @Valid @RequestBody SubscriptionDto.SubscribeRequest request) {
+    public ResponseEntity<EventSubscriptionDto.SubscriptionResponse> subscribe(
+            @Valid @RequestBody EventSubscriptionDto.SubscribeRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(service.subscribe(request));
     }
 
     @GetMapping
     @PreAuthorize("hasAuthority('subscriptions:access')")
-    public ResponseEntity<List<SubscriptionDto.SubscriptionResponse>> listMine() {
+    public ResponseEntity<List<EventSubscriptionDto.SubscriptionResponse>> listMine() {
         return ResponseEntity.ok(service.listMine());
     }
 

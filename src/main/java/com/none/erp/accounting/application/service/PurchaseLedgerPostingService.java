@@ -5,7 +5,7 @@ import com.none.erp.accounting.domain.repository.PurchasePostingRepository;
 import com.none.erp.accounting.domain.repository.PurchasePostingRepository.PurchaseJournalHeader;
 import com.none.erp.accounting.domain.repository.PurchasePostingRepository.PurchaseLedgerMapping;
 import com.none.erp.accounting.domain.repository.PurchasePostingRepository.SubLedgerMovement;
-import com.none.erp.purchasing.application.contract.AccountingPostingContract;
+import com.none.erp.accounting.contract.AccountingPostingContract;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -68,7 +68,7 @@ public class PurchaseLedgerPostingService implements AccountingPostingContract {
         insertLine(entryId, cessAccount, cess, BigDecimal.ZERO, invoiceId, null);
         Long payableLine = insertLine(entryId, payableAccount, BigDecimal.ZERO, payable, invoiceId, supplierId);
 
-        repository.insertPayable(new SubLedgerMovement(supplierId, payableLine, "PURCHASE_INVOICE", invoiceId,
+        repository.insertPayable(new SubLedgerMovement(organizationId, supplierId, payableLine, "PURCHASE_INVOICE", invoiceId,
                 BigDecimal.ZERO, payable, payable, posting.invoiceDate()));
     }
 
@@ -112,7 +112,7 @@ public class PurchaseLedgerPostingService implements AccountingPostingContract {
         insertLine(entryId, igstAccount, BigDecimal.ZERO, posting.igst(), returnId, null);
         insertLine(entryId, cessAccount, BigDecimal.ZERO, cess, returnId, null);
 
-        repository.insertPayable(new SubLedgerMovement(supplierId, payableLine, "PURCHASE_RETURN", returnId,
+        repository.insertPayable(new SubLedgerMovement(organizationId, supplierId, payableLine, "PURCHASE_RETURN", returnId,
                 payableValue, BigDecimal.ZERO, payableValue.negate(), posting.returnDate()));
     }
 

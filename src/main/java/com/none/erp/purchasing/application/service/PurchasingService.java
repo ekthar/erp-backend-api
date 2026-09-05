@@ -3,6 +3,8 @@ package com.none.erp.purchasing.application.service;
 import com.none.erp.inventory.application.dto.InventoryDto;
 import com.none.erp.inventory.application.service.InventoryMovementService;
 import com.none.erp.inventory.domain.model.MovementType;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.none.erp.purchasing.application.dto.PurchasingDto;
 import com.none.erp.purchasing.domain.exception.PurchasingExceptions;
 import com.none.erp.purchasing.domain.model.PurchaseOrder;
@@ -12,7 +14,7 @@ import com.none.erp.shared.domain.status.StatusTransitions;
 import com.none.erp.purchasing.domain.repository.PurchasingRepository;
 import com.none.erp.purchasing.domain.repository.PurchasingReadRepository;
 import com.none.erp.purchasing.domain.repository.PurchasingWorkflowRepository;
-import com.none.erp.purchasing.application.contract.AccountingPostingContract;
+import com.none.erp.accounting.contract.AccountingPostingContract;
 import com.none.erp.purchasing.event.PurchaseReceivedEvent;
 import com.none.erp.outbox.application.OutboxEventAppender;
 import com.none.erp.party.contract.PartyContract;
@@ -49,6 +51,7 @@ public class PurchasingService {
     private final PartyContract partyContract;
     private final ProductContract productContract;
     private final OutboxEventAppender outboxEventAppender;
+    private final ObjectMapper objectMapper;
 
     public PurchasingService(
             PurchasingRepository repository,
@@ -61,7 +64,8 @@ public class PurchasingService {
             WarehouseContract warehouseContract,
             PartyContract partyContract,
             ProductContract productContract,
-            OutboxEventAppender outboxEventAppender) {
+            OutboxEventAppender outboxEventAppender,
+            ObjectMapper objectMapper) {
         this.repository = repository;
         this.auditLogWriter = auditLogWriter;
         this.workflowRepository = workflowRepository;
@@ -73,6 +77,15 @@ public class PurchasingService {
         this.partyContract = partyContract;
         this.productContract = productContract;
         this.outboxEventAppender = outboxEventAppender;
+        this.objectMapper = objectMapper;
+    }
+
+    private String auditSnapshot(Object value) {
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Unable to serialize purchasing audit snapshot", e);
+        }
     }
 
 
@@ -160,7 +173,7 @@ public class PurchasingService {
                 saved.id(),
                 ActionType.CREATE.name(),
                 null,
-                saved.toString());
+                auditSnapshot(saved));
         return map(saved);
     }
 
@@ -183,8 +196,8 @@ public class PurchasingService {
                 "PURCHASE_ORDER",
                 orderId,
                 ActionType.APPROVE.name(),
-                current.toString(),
-                approved.toString());
+                auditSnapshot(current),
+                auditSnapshot(approved));
         return map(approved);
     }
 
@@ -242,7 +255,7 @@ public class PurchasingService {
                 receiptId,
                 ActionType.CREATE.name(),
                 null,
-                request.toString());
+                auditSnapshot(request));
 
         List<PurchaseReceivedEvent.Line> eventLines = request.lines().stream()
                 .map(line -> new PurchaseReceivedEvent.Line(
@@ -341,7 +354,7 @@ public class PurchasingService {
                 invoiceId,
                 ActionType.CREATE.name(),
                 null,
-                request.toString());
+                auditSnapshot(request));
         return invoiceId;
     }
 
@@ -404,7 +417,7 @@ public class PurchasingService {
                 returnId,
                 ActionType.CREATE.name(),
                 null,
-                request.toString());
+                auditSnapshot(request));
         return returnId;
     }
 

@@ -1,7 +1,7 @@
-package com.none.erp.subscription.infrastructure.persistence.jooq;
+package com.none.erp.eventsubscription.infrastructure.persistence.jooq;
 
-import com.none.erp.subscription.domain.model.EventSubscription;
-import com.none.erp.subscription.domain.repository.EventSubscriptionRepository;
+import com.none.erp.eventsubscription.domain.model.EventSubscription;
+import com.none.erp.eventsubscription.domain.repository.EventSubscriptionRepository;
 import com.none.erp.shared.infrastructure.persistence.JooqConditions;
 import org.jooq.DSLContext;
 import org.jooq.Record;

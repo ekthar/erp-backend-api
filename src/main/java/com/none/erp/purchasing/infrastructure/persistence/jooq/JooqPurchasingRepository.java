@@ -133,8 +133,11 @@ public class JooqPurchasingRepository implements PurchasingRepository {
                             record.get(field("order_no", String.class)),
                             record.get(field("status", String.class)),
                             record.get(field("version", Long.class)),
-                            record.get(field("order_date", LocalDate.class)),
-                            record.get(field("expected_date", LocalDate.class)),
+                            // DATE columns arrive from the JDBC driver as java.sql.Date; the
+                            // name+type overload converts to LocalDate, while get(Field)
+                            // would cast raw and throw ClassCastException.
+                            record.get("order_date", LocalDate.class),
+                            record.get("expected_date", LocalDate.class),
                             lines);
                 });
     }

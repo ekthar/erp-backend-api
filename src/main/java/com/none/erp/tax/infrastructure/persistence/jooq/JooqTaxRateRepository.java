@@ -96,8 +96,8 @@ public class JooqTaxRateRepository implements TaxRateRepository {
                 record.get(field("tax_category_id", Long.class)),
                 record.get(field("component", String.class)),
                 record.get(field("rate", BigDecimal.class)),
-                record.get(field("valid_from", LocalDate.class)),
-                record.get(field("valid_to", LocalDate.class)),
+                record.get("valid_from", LocalDate.class),
+                record.get("valid_to", LocalDate.class),
                 record.get(field("version", Long.class)),
                 record.get(field("created_by", Long.class)),
                 record.get(field("updated_by", Long.class)));
@@ -111,8 +111,8 @@ public class JooqTaxRateRepository implements TaxRateRepository {
                 record.get(field("tax_category_id", Long.class)),
                 record.get(field("component", String.class)),
                 record.get(field("rate", BigDecimal.class)),
-                record.get(field("valid_from", LocalDate.class)),
-                record.get(field("valid_to", LocalDate.class)),
+                record.get("valid_from", LocalDate.class),
+                record.get("valid_to", LocalDate.class),
                 record.get(field("version", Long.class)),
                 record.get(field("created_by", Long.class)),
                 record.get(field("updated_by", Long.class)));

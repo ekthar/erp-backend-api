@@ -1,5 +1,7 @@
 package com.none.erp.pricing.application.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.none.erp.pricing.application.dto.PromotionDto;
 import com.none.erp.pricing.domain.model.PromotionModels.Promotion;
 import com.none.erp.pricing.domain.model.PromotionModels.Rule;
@@ -14,6 +16,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.OffsetDateTime;
+
+import com.fasterxml.jackson.databind.SerializationFeature;
 import java.util.List;
 import java.util.Optional;
 
@@ -38,7 +42,9 @@ class PromotionServiceTest {
     @BeforeEach
     void setUp() {
         CurrentUserContext.set(7L, 42L);
-        service = new PromotionService(repository, auditLogWriter);
+        service = new PromotionService(repository, auditLogWriter, new ObjectMapper()
+                .registerModule(new JavaTimeModule())
+                .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS));
     }
 
     @AfterEach

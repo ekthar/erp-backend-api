@@ -76,11 +76,16 @@ public class JooqAccountRepository implements AccountRepository {
                     .set(field("updated_at"), a.getUpdatedAt())
                     .set(field("created_by"), a.getCreatedBy())
                     .set(field("updated_by"), a.getUpdatedBy())
-                    .returning().fetchOne();
+                    // A no-arg returning() expands to table.fields(), which is empty for a
+                    // plain (untyped) table: jOOQ then skips the RETURNING clause entirely
+                    // and fetchOne() returns null (HTTP 500 on POST /accounts). Return the
+                    // generated id and reload the row instead.
+                    .returning(field("id", Long.class)).fetchOne();
             if (inserted == null) {
                 throw new IllegalStateException("Account insert returned no row");
             }
-            return mapAccount(inserted);
+            return findAccount(inserted.get(field("id", Long.class)), a.getOrganizationId())
+                    .orElseThrow(() -> new IllegalStateException("Account was not reloaded after insert"));
         } catch (DataAccessException ex) {
             if (JooqAccountingSupport.isUniqueViolation(ex)) {
                 throw new AccountingExceptions.AlreadyExists(a.getCode());

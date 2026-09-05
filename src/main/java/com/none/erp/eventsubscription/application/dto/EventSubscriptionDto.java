@@ -1,4 +1,4 @@
-package com.none.erp.subscription.application.dto;
+package com.none.erp.eventsubscription.application.dto;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
@@ -6,9 +6,9 @@ import jakarta.validation.constraints.Size;
 
 import java.time.OffsetDateTime;
 
-public final class SubscriptionDto {
+public final class EventSubscriptionDto {
 
-    private SubscriptionDto() {
+    private EventSubscriptionDto() {
     }
 
     public record SubscribeRequest(

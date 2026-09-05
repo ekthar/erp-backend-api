@@ -167,7 +167,7 @@ public class CustomerService {
 
     private CustomerDto.AddressResponse addressResponse(CustomerAddress a) {
         return new CustomerDto.AddressResponse(a.id(), a.customerId(), a.addressType(), a.line1(), a.line2(),
-                a.city(), a.state(), a.stateCode(), a.postalCode(), a.countryCode(), a.isDefault(),
+                a.city(), a.state(), a.stateCode(), a.postalCode(), a.countryCode(), a.country(), a.isDefault(),
                 a.version(), a.createdAt(), a.updatedAt());
     }
 }

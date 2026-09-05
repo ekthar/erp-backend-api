@@ -35,7 +35,7 @@ public class JooqTaxSaleSourceRepository implements TaxSaleSourceRepository {
                 .map(row -> new SaleSource(
                         row.get(field("store_id", Long.class)),
                         row.get(field("customer_id", Long.class)),
-                        row.get(field("business_date", LocalDate.class)),
+                        row.get("business_date", LocalDate.class),
                         row.get(field("status", String.class))));
     }
 }

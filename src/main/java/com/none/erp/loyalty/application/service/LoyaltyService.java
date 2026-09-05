@@ -1,5 +1,7 @@
 package com.none.erp.loyalty.application.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.none.erp.loyalty.application.dto.LoyaltyDto;
 import com.none.erp.loyalty.domain.exception.LoyaltyExceptions;
 import com.none.erp.loyalty.domain.model.LoyaltyAccount;
@@ -25,9 +27,18 @@ import com.none.erp.shared.domain.type.ActionType;
 public class LoyaltyService {
     private final LoyaltyRepository repository;
     private final AuditLogWriter auditLogWriter;
+    private final ObjectMapper objectMapper;
 
-    public LoyaltyService(LoyaltyRepository repository, AuditLogWriter auditLogWriter) {
-        this.repository = repository; this.auditLogWriter = auditLogWriter;
+    public LoyaltyService(LoyaltyRepository repository, AuditLogWriter auditLogWriter, ObjectMapper objectMapper) {
+        this.repository = repository; this.auditLogWriter = auditLogWriter; this.objectMapper = objectMapper;
+    }
+
+    private String auditSnapshot(Object value) {
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Unable to serialize loyalty audit snapshot", e);
+        }
     }
 
     @Transactional
@@ -40,7 +51,7 @@ public class LoyaltyService {
                 : request.accountNo().trim().toUpperCase(Locale.ROOT);
         OffsetDateTime now = OffsetDateTime.now();
         LoyaltyAccount saved = repository.createAccount(new LoyaltyAccount(null, customerId, accountNo, BigDecimal.ZERO.setScale(4, RoundingMode.HALF_UP), BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP), LoyaltyAccountStatus.ACTIVE.name(), 0L, now, now));
-        auditLogWriter.write(organizationId, currentUserId(), "LOYALTY_ACCOUNT", saved.id(), ActionType.CREATE.name(), null, saved.toString());
+        auditLogWriter.write(organizationId, currentUserId(), "LOYALTY_ACCOUNT", saved.id(), ActionType.CREATE.name(), null, auditSnapshot(saved));
         return accountResponse(saved);
     }
 
@@ -72,7 +83,7 @@ public class LoyaltyService {
         LoyaltyAccount saved = repository.updateBalance(organizationId, existing.id(), points, amount, existing.version()).orElseThrow(() -> new LoyaltyExceptions.Conflict("Insufficient loyalty balance or concurrent update"));
         OffsetDateTime now = OffsetDateTime.now();
         LoyaltyTransaction transaction = repository.createTransaction(new LoyaltyTransaction(null, existing.id(), request.saleId(), request.transactionType().trim().toUpperCase(Locale.ROOT), points, amount, nullable(request.referenceNo()), now, idempotencyKey));
-        auditLogWriter.write(organizationId, currentUserId(), "LOYALTY_ACCOUNT", saved.id(), ActionType.ADJUST.name(), existing.toString(), saved.toString());
+        auditLogWriter.write(organizationId, currentUserId(), "LOYALTY_ACCOUNT", saved.id(), ActionType.ADJUST.name(), auditSnapshot(existing), auditSnapshot(saved));
         return accountResponse(saved);
     }
 

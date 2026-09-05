@@ -1,5 +1,7 @@
 package com.none.erp.pricing.application.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.none.erp.pricing.application.dto.PromotionDto;
 import com.none.erp.pricing.domain.exception.PricingExceptions;
 import com.none.erp.pricing.domain.model.PromotionModels.Promotion;
@@ -32,10 +34,12 @@ public class PromotionService {
 
     private final PromotionRepository repository;
     private final AuditLogWriter auditLogWriter;
+    private final ObjectMapper objectMapper;
 
-    public PromotionService(PromotionRepository repository, AuditLogWriter auditLogWriter) {
+    public PromotionService(PromotionRepository repository, AuditLogWriter auditLogWriter, ObjectMapper objectMapper) {
         this.repository = repository;
         this.auditLogWriter = auditLogWriter;
+        this.objectMapper = objectMapper;
     }
 
     @Transactional
@@ -72,14 +76,14 @@ public class PromotionService {
                 0L,
                 request.rules(),
                 request.rewards()));
-//        auditLogWriter.write(
-//                organizationId,
-//                currentUserId(),
-//                "PROMOTION",
-//                saved.id(),
-//                ActionType.CREATE.name(),
-//                null,
-//                saved.toString());
+        auditLogWriter.write(
+                organizationId,
+                currentUserId(),
+                "PROMOTION",
+                saved.id(),
+                ActionType.CREATE.name(),
+                null,
+                audit(saved));
         return toResponse(saved);
     }
 
@@ -137,14 +141,14 @@ public class PromotionService {
                 request.rewards());
         Promotion saved = repository.update(changed, request.expectedVersion())
                 .orElseThrow(() -> new PricingExceptions.VersionConflict(id));
-//        auditLogWriter.write(
-//                organizationId,
-//                currentUserId(),
-//                "PROMOTION",
-//                id,
-//                ActionType.UPDATE.name(),
-//                existing.toString(),
-//                saved.toString());
+        auditLogWriter.write(
+                organizationId,
+                currentUserId(),
+                "PROMOTION",
+                id,
+                ActionType.UPDATE.name(),
+                audit(existing),
+                audit(saved));
         return toResponse(saved);
     }
 
@@ -369,5 +373,13 @@ public class PromotionService {
 
     private Long currentUserId() {
         return CurrentUserContext.getCurrentUserId().orElse(null);
+    }
+
+    private String audit(Object value) {
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Unable to serialize promotion audit snapshot", e);
+        }
     }
 }

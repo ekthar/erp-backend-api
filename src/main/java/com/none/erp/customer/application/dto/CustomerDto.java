@@ -64,6 +64,7 @@ public final class CustomerDto {
             @Size(max = 10) String stateCode,
             @NotBlank @Size(max = 20) String postalCode,
             @NotBlank @Size(min = 2, max = 2) String countryCode,
+            @Size(max = 100) String country,
             @NotNull Boolean isDefault
     ) {}
 
@@ -76,6 +77,7 @@ public final class CustomerDto {
             @Size(max = 10) String stateCode,
             @NotBlank @Size(max = 20) String postalCode,
             @NotBlank @Size(min = 2, max = 2) String countryCode,
+            @Size(max = 100) String country,
             @NotNull Boolean isDefault,
             @NotNull Long expectedVersion
     ) {}
@@ -92,6 +94,7 @@ public final class CustomerDto {
 
     public record AddressResponse(Long id, Long customerId, String addressType, String line1,
                                   String line2, String city, String state, String stateCode,
-                                  String postalCode, String countryCode, Boolean isDefault,
+                                  String postalCode, String countryCode, String country,
+                                  Boolean isDefault,
                                   Long version, OffsetDateTime createdAt, OffsetDateTime updatedAt) {}
 }

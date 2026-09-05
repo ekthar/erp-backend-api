@@ -90,6 +90,7 @@ public class JooqPurchasePostingRepository implements PurchasePostingRepository 
     @Override
     public void insertPayable(SubLedgerMovement movement) {
         dsl.insertInto(table("accounts_payable"))
+                .set(field("organization_id", Long.class), movement.organizationId())
                 .set(field("supplier_id", Long.class), movement.supplierId())
                 .set(field("journal_entry_line_id", Long.class), movement.journalEntryLineId())
                 .set(field("document_type", String.class), movement.documentType())

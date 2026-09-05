@@ -1,15 +1,17 @@
-package com.none.erp.purchasing.application.contract;
+package com.none.erp.accounting.contract;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 
 /**
- * Consumer-owned port for purchase-originated ledger postings, implemented by the accounting
- * module ({@code PurchaseLedgerPostingService}). Living in purchasing keeps the dependency
- * direction purchasing -> accounting-free: accounting consumes purchasing domain events, so a
- * purchasing -> accounting edge would close an ArchUnit slice cycle. Callers depend on this
- * interface instead of reaching into accounting tables, keeping the journal/accounts-payable
- * writes inside the owning module.
+ * Port for purchase-originated ledger postings, owned by the accounting module and implemented
+ * by its {@code PurchaseLedgerPostingService} (PR issue #73). Callers in the purchasing module
+ * depend on this interface instead of reaching into accounting tables, keeping the
+ * journal/accounts-payable writes inside the owning module.
+ *
+ * <p>Dependency note: accounting consumes purchasing's {@code PurchaseReceivedEvent}, so this
+ * move introduces a purchasing -> accounting package edge; the module-cycle guard tolerates it
+ * via the documented allowlist entry in {@code ModuleBoundaryArchTest}.
  */
 public interface AccountingPostingContract {
 

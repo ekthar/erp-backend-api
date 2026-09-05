@@ -1,5 +1,7 @@
 package com.none.erp.coupon.application.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.none.erp.coupon.application.dto.CouponDto;
 import com.none.erp.coupon.domain.exception.CouponExceptions;
 import com.none.erp.coupon.domain.model.Coupon;
@@ -32,12 +34,13 @@ public class CouponService {
     private final SaleRepository saleRepository;
     private final AuditLogWriter auditLogWriter;
     private final PromotionRepository promotionRepository;
+    private final ObjectMapper objectMapper;
 
     public CouponService(
             CouponRepository repository,
             SaleRepository saleRepository,
             AuditLogWriter auditLogWriter) {
-        this(repository, saleRepository, auditLogWriter, null);
+        this(repository, saleRepository, auditLogWriter, null, null);
     }
 
     @Autowired
@@ -45,11 +48,24 @@ public class CouponService {
             CouponRepository repository,
             SaleRepository saleRepository,
             AuditLogWriter auditLogWriter,
-            PromotionRepository promotionRepository) {
+            PromotionRepository promotionRepository,
+            ObjectMapper objectMapper) {
         this.repository = repository;
         this.saleRepository = saleRepository;
         this.auditLogWriter = auditLogWriter;
         this.promotionRepository = promotionRepository;
+        this.objectMapper = objectMapper;
+    }
+
+    private String auditSnapshot(Object value) {
+        if (objectMapper == null) {
+            return String.valueOf(value);
+        }
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Unable to serialize coupon audit snapshot", e);
+        }
     }
 
     @Transactional
@@ -84,7 +100,7 @@ public class CouponService {
                 saved.id(),
                 ActionType.CREATE.name(),
                 null,
-                saved.toString());
+                auditSnapshot(saved));
         return toResponse(saved);
     }
 
@@ -135,8 +151,8 @@ public class CouponService {
                 "COUPON",
                 id,
                 ActionType.UPDATE.name(),
-                existing.toString(),
-                saved.toString());
+                auditSnapshot(existing),
+                auditSnapshot(saved));
         return toResponse(saved);
     }
 
@@ -197,7 +213,7 @@ public class CouponService {
                 coupon.id(),
                 ActionType.REDEEM.name(),
                 null,
-                saved.toString());
+                auditSnapshot(saved));
         return redemptionResponse(saved);
     }
 

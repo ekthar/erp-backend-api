@@ -94,11 +94,13 @@ public class JooqAccountGroupRepository implements AccountGroupRepository {
                     .set(field("updated_at"), g.getUpdatedAt())
                     .set(field("created_by"), g.getCreatedBy())
                     .set(field("updated_by"), g.getUpdatedBy())
-                    .returning().fetchOne();
+                    // returning() on a plain table yields no RETURNING clause (see JooqAccountRepository).
+                    .returning(field("id", Long.class)).fetchOne();
             if (inserted == null) {
                 throw new IllegalStateException("Account group insert returned no row");
             }
-            return mapGroup(inserted);
+            return findGroup(inserted.get(field("id", Long.class)), g.getOrganizationId())
+                    .orElseThrow(() -> new IllegalStateException("Account group was not reloaded after insert"));
         } catch (DataAccessException ex) {
             if (JooqAccountingSupport.isUniqueViolation(ex)) {
                 throw new AccountingExceptions.AlreadyExists(g.getCode());

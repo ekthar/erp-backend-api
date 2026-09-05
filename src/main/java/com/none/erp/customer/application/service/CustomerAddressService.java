@@ -38,7 +38,7 @@ public class CustomerAddressService {
         CustomerAddress address = new CustomerAddress(null, customerId, normalize(request.addressType()),
                 text(request.line1()), nullable(request.line2()), text(request.city()), text(request.state()),
                 nullable(request.stateCode()), text(request.postalCode()), normalize(request.countryCode()),
-                request.isDefault(), 0L, OffsetDateTime.now(), OffsetDateTime.now());
+                nullable(request.country()), request.isDefault(), 0L, OffsetDateTime.now(), OffsetDateTime.now());
         CustomerAddress saved = repository.createAddress(customer.getOrganizationId(), address);
         auditLogWriter.write(customer.getOrganizationId(), currentUserId(), "CUSTOMER_ADDRESS", saved.id(),
                 ActionType.CREATE.name(), null, audit(saved));
@@ -54,7 +54,7 @@ public class CustomerAddressService {
         CustomerAddress changed = new CustomerAddress(addressId, customerId, normalize(request.addressType()),
                 text(request.line1()), nullable(request.line2()), text(request.city()), text(request.state()),
                 nullable(request.stateCode()), text(request.postalCode()), normalize(request.countryCode()),
-                request.isDefault(), existing.version(), existing.createdAt(), OffsetDateTime.now());
+                nullable(request.country()), request.isDefault(), existing.version(), existing.createdAt(), OffsetDateTime.now());
         CustomerAddress saved = repository.updateAddress(customer.getOrganizationId(), changed, request.expectedVersion())
                 .orElseThrow(() -> new CustomerExceptions.VersionConflict(addressId));
         auditLogWriter.write(customer.getOrganizationId(), currentUserId(), "CUSTOMER_ADDRESS", addressId,
@@ -106,7 +106,7 @@ public class CustomerAddressService {
 
     private CustomerDto.AddressResponse addressResponse(CustomerAddress a) {
         return new CustomerDto.AddressResponse(a.id(), a.customerId(), a.addressType(), a.line1(), a.line2(),
-                a.city(), a.state(), a.stateCode(), a.postalCode(), a.countryCode(), a.isDefault(),
+                a.city(), a.state(), a.stateCode(), a.postalCode(), a.countryCode(), a.country(), a.isDefault(),
                 a.version(), a.createdAt(), a.updatedAt());
     }
 

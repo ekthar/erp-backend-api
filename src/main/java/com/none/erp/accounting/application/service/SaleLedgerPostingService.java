@@ -66,7 +66,7 @@ public class SaleLedgerPostingService {
 
         if (sale.customerId() != null) {
             salePostingRepository.insertReceivable(new SalePostingRepository.SubLedgerMovement(
-                    sale.customerId(), receivableLine, "SALE_INVOICE", sale.saleId(),
+                    sale.organizationId(), sale.customerId(), receivableLine, "SALE_INVOICE", sale.saleId(),
                     money(sale.grandTotal()), BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),
                     money(sale.grandTotal()), sale.businessDate()));
         }

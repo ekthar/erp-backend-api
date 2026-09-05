@@ -8,8 +8,8 @@ import com.none.erp.shared.event.DomainEvent;
 import com.none.erp.shared.infrastructure.exception.MissingOrganizationContextException;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import com.none.erp.shared.infrastructure.validator.PageRequestValidator;
-import com.none.erp.subscription.application.service.SubscriptionService;
-import com.none.erp.subscription.domain.model.EventSubscription;
+import com.none.erp.eventsubscription.application.service.EventSubscriptionService;
+import com.none.erp.eventsubscription.domain.model.EventSubscription;
 import com.none.erp.task.application.dto.TaskDto;
 import com.none.erp.task.domain.exception.TaskExceptions;
 import com.none.erp.task.domain.model.NotificationTask;
@@ -29,13 +29,13 @@ public class TaskService {
     private static final Logger log = LoggerFactory.getLogger(TaskService.class);
 
     private final TaskRepository repository;
-    private final SubscriptionService subscriptionService;
+    private final EventSubscriptionService subscriptionService;
     private final UserService userService;
     private final EmailNotificationService emailNotificationService;
     private final ObjectMapper objectMapper;
 
     public TaskService(TaskRepository repository,
-                       SubscriptionService subscriptionService,
+                       EventSubscriptionService subscriptionService,
                        UserService userService,
                        EmailNotificationService emailNotificationService,
                        ObjectMapper objectMapper) {

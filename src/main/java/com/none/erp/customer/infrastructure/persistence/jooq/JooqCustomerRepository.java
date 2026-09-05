@@ -8,6 +8,7 @@ import com.none.erp.shared.infrastructure.persistence.JooqConditions;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
+import org.jooq.Field;
 import org.jooq.Record;
 import org.jooq.Table;
 import org.springframework.stereotype.Repository;
@@ -78,7 +79,7 @@ public class JooqCustomerRepository implements CustomerRepository {
 
     @Override
     public Optional<Customer> findById(Long organizationId, Long id) {
-        return dsl.select()
+        return dsl.select(customerColumns())
                 .from(PARTIES).join(CUSTOMERS).on(field("parties.id", Long.class).eq(field("customers.party_id", Long.class)))
                 .where(JooqConditions.organizationScope(field("parties.organization_id", Long.class), organizationId))
                 .and(field("parties.id", Long.class).eq(id))
@@ -88,11 +89,41 @@ public class JooqCustomerRepository implements CustomerRepository {
 
     @Override
     public List<Customer> findAll(Long organizationId, String search, Boolean active, int limit, int offset) {
-        return dsl.select()
+        return dsl.select(customerColumns())
                 .from(PARTIES).join(CUSTOMERS).on(field("parties.id", Long.class).eq(field("customers.party_id", Long.class)))
                 .where(customerCondition(organizationId, search, active))
                 .orderBy(field("parties.id", Long.class).desc())
                 .limit(limit).offset(offset).fetch(this::mapCustomer);
+    }
+
+    /**
+     * Explicit column projection for the parties+customers join. A bare {@code select *}
+     * would return two unlabeled {@code created_at}/{@code updated_at} columns (one per
+     * table); jOOQ then resolves those names to the first match while logging an
+     * "Ambiguous match found" SQLWarning. Aliasing each column to its plain name keeps
+     * {@link #mapCustomer} lookups unqualified and makes the read deterministic: the
+     * party row is the audit-bearing record, so created_at/updated_at/created_by/updated_by
+     * intentionally come from PARTIES (both rows are written with the same timestamps).
+     */
+    private static List<Field<?>> customerColumns() {
+        return List.of(
+                field("parties.id", Long.class).as("id"),
+                field("parties.organization_id", Long.class).as("organization_id"),
+                field("parties.code", String.class).as("code"),
+                field("parties.legal_name", String.class).as("legal_name"),
+                field("parties.display_name", String.class).as("display_name"),
+                field("parties.tax_number", String.class).as("tax_number"),
+                field("parties.phone", String.class).as("phone"),
+                field("parties.email", String.class).as("email"),
+                field("customers.customer_group_id", Long.class).as("customer_group_id"),
+                field("customers.credit_limit", BigDecimal.class).as("credit_limit"),
+                field("customers.credit_days", Integer.class).as("credit_days"),
+                field("parties.is_active", Boolean.class).as("is_active"),
+                field("customers.version", Long.class).as("version"),
+                field("parties.created_at", OffsetDateTime.class).as("created_at"),
+                field("parties.updated_at", OffsetDateTime.class).as("updated_at"),
+                field("parties.created_by", Long.class).as("created_by"),
+                field("parties.updated_by", Long.class).as("updated_by"));
     }
 
     @Override
@@ -220,6 +251,7 @@ public class JooqCustomerRepository implements CustomerRepository {
                 .set(field("state_code", String.class), address.stateCode())
                 .set(field("postal_code", String.class), address.postalCode())
                 .set(field("country_code", String.class), address.countryCode())
+                .set(field("country", String.class), address.country())
                 .set(field("is_default", Boolean.class), address.isDefault())
                 .set(field("created_at", OffsetDateTime.class), address.createdAt())
                 .set(field("updated_at", OffsetDateTime.class), address.updatedAt())
@@ -231,7 +263,10 @@ public class JooqCustomerRepository implements CustomerRepository {
 
     @Override
     public Optional<CustomerAddress> findAddress(Long organizationId, Long customerId, Long addressId) {
-        return dsl.select().from(ADDRESSES).join(PARTIES).on(field("party_addresses.party_id", Long.class).eq(field("parties.id", Long.class)))
+        // party_addresses and parties share created_at/updated_at column names, so the
+        // projection lists the address columns explicitly (aliased to their plain names)
+        // instead of `select *`; otherwise jOOQ resolves the duplicates to the first match.
+        return dsl.select(addressColumns()).from(ADDRESSES).join(PARTIES).on(field("party_addresses.party_id", Long.class).eq(field("parties.id", Long.class)))
                 .where(field("party_addresses.id", Long.class).eq(addressId))
                 .and(field("party_addresses.party_id", Long.class).eq(customerId))
                 .and(field("parties.organization_id", Long.class).eq(organizationId))
@@ -240,10 +275,29 @@ public class JooqCustomerRepository implements CustomerRepository {
 
     @Override
     public List<CustomerAddress> findAddresses(Long organizationId, Long customerId) {
-        return dsl.select().from(ADDRESSES).join(PARTIES).on(field("party_addresses.party_id", Long.class).eq(field("parties.id", Long.class)))
+        return dsl.select(addressColumns()).from(ADDRESSES).join(PARTIES).on(field("party_addresses.party_id", Long.class).eq(field("parties.id", Long.class)))
                 .where(field("party_addresses.party_id", Long.class).eq(customerId))
                 .and(field("parties.organization_id", Long.class).eq(organizationId))
                 .orderBy(field("party_addresses.id", Long.class).asc()).fetch(this::mapAddress);
+    }
+
+    private static List<Field<?>> addressColumns() {
+        return List.of(
+                field("party_addresses.id", Long.class).as("id"),
+                field("party_addresses.party_id", Long.class).as("party_id"),
+                field("party_addresses.address_type", String.class).as("address_type"),
+                field("party_addresses.line1", String.class).as("line1"),
+                field("party_addresses.line2", String.class).as("line2"),
+                field("party_addresses.city", String.class).as("city"),
+                field("party_addresses.state", String.class).as("state"),
+                field("party_addresses.state_code", String.class).as("state_code"),
+                field("party_addresses.postal_code", String.class).as("postal_code"),
+                field("party_addresses.country_code", String.class).as("country_code"),
+                field("party_addresses.country", String.class).as("country"),
+                field("party_addresses.is_default", Boolean.class).as("is_default"),
+                field("party_addresses.version", Long.class).as("version"),
+                field("party_addresses.created_at", OffsetDateTime.class).as("created_at"),
+                field("party_addresses.updated_at", OffsetDateTime.class).as("updated_at"));
     }
 
     @Override
@@ -264,7 +318,8 @@ public class JooqCustomerRepository implements CustomerRepository {
                 .set(field("line1", String.class), address.line1()).set(field("line2", String.class), address.line2())
                 .set(field("city", String.class), address.city()).set(field("state", String.class), address.state())
                 .set(field("state_code", String.class), address.stateCode()).set(field("postal_code", String.class), address.postalCode())
-                .set(field("country_code", String.class), address.countryCode()).set(field("is_default", Boolean.class), address.isDefault())
+                .set(field("country_code", String.class), address.countryCode()).set(field("country", String.class), address.country())
+                .set(field("is_default", Boolean.class), address.isDefault())
                 .set(field("updated_at", OffsetDateTime.class), address.updatedAt())
                 .set(field("version", Long.class), field("version", Long.class).add(1L))
                 .where(field("id", Long.class).eq(address.id())).and(field("party_id", Long.class).eq(address.customerId()))
@@ -304,9 +359,9 @@ public class JooqCustomerRepository implements CustomerRepository {
     }
 
     private Customer mapCustomer(Record record) {
-        // NOTE: findById/findAll use `select *` over a parties+customers join, so jOOQ row
-        // fields are unqualified ("id", not "parties.id"). Qualified lookups throw
-        // "Field parties.id is not contained in row type" and surface as HTTP 500.
+        // findById/findAll project explicitly aliased columns (see customerColumns), so
+        // every lookup below resolves to exactly one row field even though the query
+        // spans parties and customers.
         Long id = record.get(field("id", Long.class));
         List<CustomerAddress> addresses = dsl.selectFrom(ADDRESSES).where(field("party_id", Long.class).eq(id))
                 .orderBy(field("id", Long.class).asc()).fetch(this::mapAddress);
@@ -333,7 +388,8 @@ public class JooqCustomerRepository implements CustomerRepository {
                 record.get(field("address_type", String.class)), record.get(field("line1", String.class)),
                 record.get(field("line2", String.class)), record.get(field("city", String.class)), record.get(field("state", String.class)),
                 record.get(field("state_code", String.class)), record.get(field("postal_code", String.class)),
-                record.get(field("country_code", String.class)), Boolean.TRUE.equals(record.get(field("is_default", Boolean.class))),
+                record.get(field("country_code", String.class)), record.get(field("country", String.class)),
+                Boolean.TRUE.equals(record.get(field("is_default", Boolean.class))),
                 record.get(field("version", Long.class)), record.get(field("created_at", OffsetDateTime.class)),
                 record.get(field("updated_at", OffsetDateTime.class)));
     }

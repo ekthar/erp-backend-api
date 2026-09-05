@@ -30,7 +30,7 @@ class CustomerAddressShipToStateResolverTest {
     private CustomerAddress address(Long id, String stateCode, boolean isDefault) {
         OffsetDateTime now = OffsetDateTime.now();
         return new CustomerAddress(id, CUSTOMER, "BILLING", "L1", "L2", "City",
-                "State", stateCode, "560001", "IN", isDefault, 0L, now, now);
+                "State", stateCode, "560001", "IN", null, isDefault, 0L, now, now);
     }
 
     @Test

@@ -1,4 +1,4 @@
-package com.none.erp.subscription.domain.model;
+package com.none.erp.eventsubscription.domain.model;
 
 import java.time.OffsetDateTime;
 

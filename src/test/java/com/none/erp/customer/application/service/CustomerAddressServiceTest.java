@@ -57,7 +57,7 @@ class CustomerAddressServiceTest {
         when(repository.updateAddress(eq(42L), any(CustomerAddress.class), eq(1L))).thenReturn(Optional.of(saved));
 
         var request = new CustomerDto.UpdateAddressRequest("SHIPPING", "1 Main", null, "City", "State", null,
-                "12345", "IN", true, 1L);
+                "12345", "IN", null, true, 1L);
 
         assertThat(service.updateAddress(10L, 20L, request).isDefault()).isTrue();
         verify(repository).updateAddress(eq(42L), any(CustomerAddress.class), eq(1L));
@@ -72,6 +72,6 @@ class CustomerAddressServiceTest {
     private CustomerAddress address(Long id, boolean isDefault, Long version) {
         OffsetDateTime now = OffsetDateTime.now();
         return new CustomerAddress(id, 10L, "BILLING", "1 Main", null, "City", "State", null, "12345", "IN",
-                isDefault, version, now, now);
+                null, isDefault, version, now, now);
     }
 }

@@ -62,6 +62,9 @@ class ModuleBoundaryArchTest {
             "sale->customer",          // PR #2 server-authoritative GST: CustomerAddressShipToStateResolver reads
                                        // customer CustomerRepository to resolve ship-to state for inter-state supply
             "transfer->inventory",     // stock movement posting on transfer (pre-existing operational)
+            "purchasing->accounting",  // PR issue #73: AccountingPostingContract moved to accounting.contract;
+                                       // purchasing consumes the posting port while accounting consumes
+                                       // purchasing's PurchaseReceivedEvent (documented on the contract)
             "shared->auth");           // security infra reads permissions for the auth cache (by-design cross-cutting)
 
     private static JavaClasses classes;

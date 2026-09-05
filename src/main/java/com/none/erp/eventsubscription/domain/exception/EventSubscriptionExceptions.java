@@ -1,7 +1,7 @@
-package com.none.erp.subscription.domain.exception;
+package com.none.erp.eventsubscription.domain.exception;
 
-public final class SubscriptionExceptions {
-    private SubscriptionExceptions() {}
+public final class EventSubscriptionExceptions {
+    private EventSubscriptionExceptions() {}
 
     public static class NotFound extends RuntimeException {
         public NotFound(Long id) { super("Subscription not found: " + id); }
