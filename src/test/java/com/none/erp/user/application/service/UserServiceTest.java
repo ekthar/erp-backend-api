@@ -51,6 +51,9 @@ class UserServiceTest {
     @Mock
     EmailNotificationService emailNotificationService;
 
+    @Mock
+    com.none.erp.licensing.contract.LicensingContract licensingContract;
+
     @InjectMocks
     UserService service;
 
@@ -77,6 +80,20 @@ class UserServiceTest {
         assertThat(saved.getOrganizationId()).isEqualTo(ORG_ID);
         assertThat(response.username()).isEqualTo("alice");
         verify(emailNotificationService).enqueueAccountCreated(ORG_ID, 100L, "alice@test.local", "alice", "Alice");
+    }
+
+    @Test
+    void createUserEnforcesThePlanQuotaBeforeSaving() {
+        CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
+        when(userRepository.countByOrganizationId(ORG_ID)).thenReturn(25L);
+        org.mockito.Mockito.doThrow(
+                        new com.none.erp.licensing.domain.exception.LicensingExceptions.QuotaExceeded("plan allows at most 25"))
+                .when(licensingContract).assertWithinQuota(ORG_ID, "MAX_USERS", 25L);
+
+        assertThatThrownBy(() -> service.createUser(
+                new CreateUserRequest("alice", "alice@test.local", "+100", "secret1", "Alice"), null))
+                .isInstanceOf(com.none.erp.licensing.domain.exception.LicensingExceptions.QuotaExceeded.class);
+        verify(userRepository, never()).save(any());
     }
 
     @Test

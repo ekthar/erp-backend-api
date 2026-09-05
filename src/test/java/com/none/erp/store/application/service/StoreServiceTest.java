@@ -35,6 +35,9 @@ class StoreServiceTest {
     @Mock
     StoreRepository storeRepository;
 
+    @Mock
+    com.none.erp.licensing.contract.LicensingContract licensingContract;
+
     @InjectMocks
     StoreService service;
 
@@ -61,6 +64,20 @@ class StoreServiceTest {
         assertThat(saved.getUpdatedBy()).isEqualTo(USER_ID);
         assertThat(response.code()).isEqualTo("MAIN");
         verify(storeRepository).existsByCodeAndOrganizationId("MAIN", ORG_ID);
+    }
+
+    @Test
+    void createStoreEnforcesThePlanQuotaBeforeSaving() {
+        CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
+        when(storeRepository.countByOrganizationId(ORG_ID)).thenReturn(3L);
+        org.mockito.Mockito.doThrow(
+                        new com.none.erp.licensing.domain.exception.LicensingExceptions.QuotaExceeded("plan allows at most 3"))
+                .when(licensingContract).assertWithinQuota(ORG_ID, "MAX_STORES", 3L);
+
+        assertThatThrownBy(() -> service.createStore(null,
+                new CreateStoreRequest("extra", "Extra Store", null, null, null, null)))
+                .isInstanceOf(com.none.erp.licensing.domain.exception.LicensingExceptions.QuotaExceeded.class);
+        verify(storeRepository, never()).save(any());
     }
 
     @Test

@@ -148,7 +148,7 @@ class TwoTenantIsolationTest {
         @Test
         void readerFromTenantACannotSeeTenantBStore() {
             CurrentUserContextSupport.asUser(CALLER_USER_ID, TENANT_A_ORG);
-            StoreService service = new StoreService(storeRepository);
+            StoreService service = new StoreService(storeRepository, org.mockito.Mockito.mock(com.none.erp.licensing.contract.LicensingContract.class));
             lenient().when(storeRepository.findByIdAndOrganizationId(FOREIGN_ID, TENANT_B_ORG))
                     .thenReturn(Optional.of(DomainFixtures.store(FOREIGN_ID, TENANT_B_ORG)));
             when(storeRepository.findByIdAndOrganizationId(FOREIGN_ID, TENANT_A_ORG))
@@ -166,7 +166,7 @@ class TwoTenantIsolationTest {
         @Test
         void updaterFromTenantACannotWriteTenantBStoreAndNeverSaves() {
             CurrentUserContextSupport.asUser(CALLER_USER_ID, TENANT_A_ORG);
-            StoreService service = new StoreService(storeRepository);
+            StoreService service = new StoreService(storeRepository, org.mockito.Mockito.mock(com.none.erp.licensing.contract.LicensingContract.class));
             when(storeRepository.findByIdAndOrganizationId(FOREIGN_ID, TENANT_A_ORG))
                     .thenReturn(Optional.empty());
 
@@ -182,7 +182,7 @@ class TwoTenantIsolationTest {
         @Test
         void deactivatorFromTenantACannotTouchTenantBStoreAndNeverSaves() {
             CurrentUserContextSupport.asUser(CALLER_USER_ID, TENANT_A_ORG);
-            StoreService service = new StoreService(storeRepository);
+            StoreService service = new StoreService(storeRepository, org.mockito.Mockito.mock(com.none.erp.licensing.contract.LicensingContract.class));
             when(storeRepository.findByIdAndOrganizationId(FOREIGN_ID, TENANT_A_ORG))
                     .thenReturn(Optional.empty());
 
@@ -222,7 +222,8 @@ class TwoTenantIsolationTest {
         }
 
         private UserService newService() {
-            return new UserService(userRepository, passwordEncoder, securityUtils, emailNotificationService);
+            return new UserService(userRepository, passwordEncoder, securityUtils, emailNotificationService,
+                    org.mockito.Mockito.mock(com.none.erp.licensing.contract.LicensingContract.class));
         }
 
         @Test

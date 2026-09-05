@@ -1,5 +1,6 @@
 package com.none.erp.store.application.service;
 
+import com.none.erp.licensing.contract.LicensingContract;
 import com.none.erp.shared.application.dto.PageResponse;
 import com.none.erp.shared.application.dto.ResponseDto;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
@@ -16,14 +17,18 @@ import java.util.List;
 public class StoreService {
 
     private final StoreRepository storeRepository;
+    private final LicensingContract licensingContract;
 
-    public StoreService(StoreRepository storeRepository) {
+    public StoreService(StoreRepository storeRepository, LicensingContract licensingContract) {
         this.storeRepository = storeRepository;
+        this.licensingContract = licensingContract;
     }
 
     @Transactional
     public StoreResponse createStore(Long targetOrganizationId, CreateStoreRequest request) {
         Long organizationId = CurrentUserContext.resolveWriteOrganizationId(targetOrganizationId);
+        licensingContract.assertWithinQuota(organizationId, "MAX_STORES",
+                storeRepository.countByOrganizationId(organizationId));
         String upperCode = request.code().toUpperCase();
         if (storeRepository.existsByCodeAndOrganizationId(upperCode, organizationId)) {
             throw new IllegalArgumentException("Store code already exists for this organization: " + upperCode);

@@ -9,6 +9,7 @@ import com.none.erp.shared.infrastructure.security.SecurityUtils;
 import com.none.erp.user.application.dto.UserDto.*;
 import com.none.erp.user.domain.model.User;
 import com.none.erp.user.domain.repository.UserRepository;
+import com.none.erp.licensing.contract.LicensingContract;
 import com.none.erp.shared.application.dto.PageResponse;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import com.none.erp.communication.application.service.EmailNotificationService;
@@ -26,18 +27,22 @@ public class UserService {
     private final PasswordEncoder passwordEncoder;
     private final SecurityUtils securityUtils;
     private final EmailNotificationService emailNotificationService;
+    private final LicensingContract licensingContract;
 
     public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder, SecurityUtils securityUtils,
-                       EmailNotificationService emailNotificationService) {
+                       EmailNotificationService emailNotificationService, LicensingContract licensingContract) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.securityUtils = securityUtils;
         this.emailNotificationService = emailNotificationService;
+        this.licensingContract = licensingContract;
     }
 
     @Transactional
     public UserResponse createUser(CreateUserRequest request, Long targetOrganizationId) {
         Long organizationId = CurrentUserContext.resolveWriteOrganizationId(targetOrganizationId);
+        licensingContract.assertWithinQuota(organizationId, "MAX_USERS",
+                userRepository.countByOrganizationId(organizationId));
 
         if (userRepository.existsByUsernameAndOrganizationId(request.username(), organizationId)) {
             throw new IllegalArgumentException("Username already exists in this organization: " + request.username());
