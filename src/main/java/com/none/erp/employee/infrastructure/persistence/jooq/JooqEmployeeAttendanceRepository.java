@@ -35,9 +35,14 @@ public class JooqEmployeeAttendanceRepository implements EmployeeAttendanceRepos
                 .set(field("notes", String.class), notes)
                 .set(field("created_by", Long.class), createdBy)
                 .set(field("updated_by", Long.class), createdBy)
-                .returning()
+                // returning() on a plain table renders no RETURNING clause (empty
+                // table.fields()); return the id and reload the row.
+                .returning(field("id", Long.class))
                 .fetchOne();
-        return Optional.ofNullable(row).map(this::toRow);
+        return row == null ? Optional.empty() : dsl.select()
+                .from(table("employee_attendance"))
+                .where(field("id", Long.class).eq(row.get(field("id", Long.class))))
+                .fetchOptional(this::toRow);
     }
 
     private AttendanceRow toRow(Record record) {

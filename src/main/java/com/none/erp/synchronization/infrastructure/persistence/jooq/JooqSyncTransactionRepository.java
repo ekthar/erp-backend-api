@@ -79,7 +79,9 @@ public class JooqSyncTransactionRepository implements SyncTransactionRepository 
                                            String payloadJson) {
         Record row = null;
         try {
-            row = dsl.insertInto(table("sync_transactions"))
+            // returning() on a plain table renders no RETURNING clause (empty table.fields());
+            // return the generated id and reload the row (fallback below still guards).
+            Record idRow = dsl.insertInto(table("sync_transactions"))
                     .set(field("organization_id", Long.class), organizationId)
                     .set(field("device_id", Long.class), deviceId)
                     .set(field("client_sequence", Long.class), clientSequence)
@@ -88,7 +90,12 @@ public class JooqSyncTransactionRepository implements SyncTransactionRepository 
                     .set(field("transaction_type", String.class), transactionType)
                     .set(field("payload_json", JSONB.class), JSONB.valueOf(payloadJson))
                     .set(field("state", String.class), SyncTransactionState.PENDING.name())
-                    .returning().fetchOne();
+                    .returning(field("id", Long.class)).fetchOne();
+            if (idRow != null) {
+                row = dsl.select().from(table("sync_transactions"))
+                        .where(field("id", Long.class).eq(idRow.get(field("id", Long.class))))
+                        .fetchOne();
+            }
         } catch (Exception e) {
             LOGGER.debug("sync_transactions insert RETURNING failed; falling back to select by idempotency_key", e);
         }

@@ -54,9 +54,11 @@ public class JooqServiceJobRepository implements ServiceJobRepository {
                 .set(field("updated_at"), updatedAt)
                 .where(field("id", Long.class).eq(id))
                 .and(field("organization_id", Long.class).eq(organizationId))
-                .returning()
+                // returning() on a plain table renders no RETURNING clause (empty
+                // table.fields()); return the id and reload the row.
+                .returning(field("id", Long.class))
                 .fetchOne();
-        return Optional.ofNullable(row).map(this::toRow);
+        return row == null ? Optional.empty() : findByIdAndOrganizationId(id, organizationId);
     }
 
     @Override

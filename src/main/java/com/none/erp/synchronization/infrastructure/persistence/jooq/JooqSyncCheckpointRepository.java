@@ -45,7 +45,11 @@ public class JooqSyncCheckpointRepository implements SyncCheckpointRepository {
                 .set(field("aggregate_type", String.class), "SYNC")
                 .set(field("last_downloaded_at"), OffsetDateTime.now())
                 .set(field("updated_at"), OffsetDateTime.now())
-                .returning().fetchOne();
+                // returning() on a plain table renders no RETURNING clause (empty
+                // table.fields()); the mapped columns are listed explicitly.
+                .returning(field("last_uploaded_sequence", Long.class),
+                        field("last_downloaded_at", OffsetDateTime.class))
+                .fetchOne();
         return Optional.ofNullable(row)
                 .map(r -> new CheckpointRow(r.get("last_uploaded_sequence", Long.class),
                         r.get("last_downloaded_at", OffsetDateTime.class)));

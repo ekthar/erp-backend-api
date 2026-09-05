@@ -48,14 +48,21 @@ public class JooqSyncDeviceRepository implements SyncDeviceRepository {
                                         String softwareVersion) {
         Record row = null;
         try {
-            row = dsl.insertInto(table("sync_devices"))
+            // returning() on a plain table renders no RETURNING clause (empty table.fields());
+            // return the generated id and reload the row (fallback below still guards).
+            Record idRow = dsl.insertInto(table("sync_devices"))
                     .set(field("organization_id", Long.class), organizationId)
                     .set(field("device_code", String.class), deviceCode)
                     .set(field("store_id", Long.class), storeId)
                     .set(field("register_id", Long.class), registerId)
                     .set(field("software_version", String.class), softwareVersion)
                     .set(field("device_type", String.class), "POS_TERMINAL")
-                    .returning().fetchOne();
+                    .returning(field("id", Long.class)).fetchOne();
+            if (idRow != null) {
+                row = dsl.select().from(table("sync_devices"))
+                        .where(field("id", Long.class).eq(idRow.get(field("id", Long.class))))
+                        .fetchOne();
+            }
         } catch (Exception e) {
             LOGGER.debug("sync_devices insert RETURNING failed; falling back to select by device_code", e);
         }
@@ -71,14 +78,19 @@ public class JooqSyncDeviceRepository implements SyncDeviceRepository {
     public Optional<DeviceRow> reRegister(Long deviceId, Long storeId, Long registerId, String softwareVersion) {
         Record row = null;
         try {
-            row = dsl.update(table("sync_devices"))
+            Record idRow = dsl.update(table("sync_devices"))
                     .set(field("store_id", Long.class), storeId)
                     .set(field("register_id", Long.class), registerId)
                     .set(field("software_version", String.class), softwareVersion)
                     .set(field("device_type", String.class), "POS_TERMINAL")
                     .set(field("status", String.class), SyncDeviceStatus.ACTIVE.code())
                     .set(field("updated_at"), OffsetDateTime.now())
-                    .where(field("id", Long.class).eq(deviceId)).returning().fetchOne();
+                    .where(field("id", Long.class).eq(deviceId)).returning(field("id", Long.class)).fetchOne();
+            if (idRow != null) {
+                row = dsl.select().from(table("sync_devices"))
+                        .where(field("id", Long.class).eq(idRow.get(field("id", Long.class))))
+                        .fetchOne();
+            }
         } catch (Exception e) {
             LOGGER.debug("sync_devices update RETURNING failed; falling back to execute + select by id", e);
         }

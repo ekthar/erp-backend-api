@@ -80,10 +80,13 @@ public class JooqPaymentGatewayOrderRepository implements PaymentGatewayOrderRep
                 .set(field("created_at", OffsetDateTime.class), order.createdAt())
                 .set(field("updated_at", OffsetDateTime.class), order.updatedAt())
                 .set(field("verified_at", OffsetDateTime.class), order.verifiedAt())
-                .returning()
+                // returning() on a plain table renders no RETURNING clause (empty
+                // table.fields()); return the id and reload the row.
+                .returning(field("id", Long.class))
                 .fetchOne();
         if (record == null) throw new IllegalStateException("Payment gateway order was not persisted");
-        return mapOrder(record);
+        return findById(order.organizationId(), record.get(field("id", Long.class)))
+                .orElseThrow(() -> new IllegalStateException("Payment gateway order was not reloaded after insert"));
     }
 
     @Override
@@ -143,6 +146,13 @@ public class JooqPaymentGatewayOrderRepository implements PaymentGatewayOrderRep
                 .where(field("provider", String.class).eq(provider))
                 .and(field("event_id", String.class).eq(eventId))
                 .fetchOptional(0, String.class);
+    }
+
+    private Optional<GatewayOrder> findById(Long organizationId, Long id) {
+        return dsl.select().from(ORDERS)
+                .where(field("id", Long.class).eq(id))
+                .and(field("organization_id", Long.class).eq(organizationId))
+                .fetchOptional(this::mapOrder);
     }
 
     private GatewayOrder mapOrder(Record record) {

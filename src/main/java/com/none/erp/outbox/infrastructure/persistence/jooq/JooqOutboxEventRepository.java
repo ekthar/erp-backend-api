@@ -75,7 +75,26 @@ public class JooqOutboxEventRepository implements OutboxEventRepository {
                                 .forUpdate()
                                 .skipLocked()
                 ))
-                .returning()
+                // A no-arg returning() expands to table.fields(), which is empty for a plain
+                // (untyped) table: no RETURNING clause is rendered and fetch() would return
+                // an empty list while the rows were already flipped to PROCESSING — silently
+                // dropping every claimed event. The mapped columns are listed explicitly.
+                .returning(
+                        field("id", Long.class),
+                        field("organization_id", Long.class),
+                        field("aggregate_type", String.class),
+                        field("aggregate_id", Long.class),
+                        field("event_type", String.class),
+                        field("event_version", Integer.class),
+                        field("payload", JSON.class),
+                        field("occurred_at", OffsetDateTime.class),
+                        field("status", String.class),
+                        field("retry_count", Integer.class),
+                        field("published_at", OffsetDateTime.class),
+                        field("claimed_at", OffsetDateTime.class),
+                        field("next_attempt_at", OffsetDateTime.class),
+                        field("last_error", String.class),
+                        field("failed_at", OffsetDateTime.class))
                 .fetch(this::mapEvent);
     }
 

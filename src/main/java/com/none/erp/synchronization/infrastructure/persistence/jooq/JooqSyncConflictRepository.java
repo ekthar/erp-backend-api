@@ -56,8 +56,10 @@ public class JooqSyncConflictRepository implements SyncConflictRepository {
                 .set(field("resolved_by", Long.class), resolvedBy)
                 .where(field("id", Long.class).eq(id))
                 .and(field("organization_id", Long.class).eq(organizationId))
-                .returning().fetchOne();
-        return Optional.ofNullable(row).map(this::conflict);
+                // returning() on a plain table renders no RETURNING clause (empty
+                // table.fields()), so the id is returned explicitly and the row reloaded.
+                .returning(field("id", Long.class)).fetchOne();
+        return row == null ? Optional.empty() : findById(id, organizationId);
     }
 
     @Override
@@ -65,6 +67,13 @@ public class JooqSyncConflictRepository implements SyncConflictRepository {
         return dsl.fetchCount(table("sync_conflicts"),
                 field("organization_id", Long.class).eq(organizationId)
                         .and(field("status", String.class).eq(SyncConflictStatus.OPEN.code())));
+    }
+
+    private Optional<ConflictRow> findById(Long id, Long organizationId) {
+        return dsl.select().from(table("sync_conflicts"))
+                .where(field("id", Long.class).eq(id))
+                .and(field("organization_id", Long.class).eq(organizationId))
+                .fetchOptional(this::conflict);
     }
 
     private ConflictRow conflict(Record row) {

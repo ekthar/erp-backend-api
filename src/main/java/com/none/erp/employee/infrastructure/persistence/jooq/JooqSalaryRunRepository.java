@@ -31,9 +31,11 @@ public class JooqSalaryRunRepository implements SalaryRunRepository {
                 .set(field("period_end", LocalDate.class), periodEnd)
                 .set(field("total_amount", BigDecimal.class), totalAmount)
                 .set(field("created_by", Long.class), createdBy)
-                .returning()
+                // returning() on a plain table renders no RETURNING clause (empty
+                // table.fields()); return the id and reload the row.
+                .returning(field("id", Long.class))
                 .fetchOne();
-        return Optional.ofNullable(row).map(this::toRow);
+        return row == null ? Optional.empty() : findById(row.get(field("id", Long.class)), organizationId);
     }
 
     @Override
@@ -46,9 +48,17 @@ public class JooqSalaryRunRepository implements SalaryRunRepository {
                 .where(field("id", Long.class).eq(id))
                 .and(field("organization_id", Long.class).eq(organizationId))
                 .and(field("status", String.class).eq(expectedStatus))
-                .returning()
+                .returning(field("id", Long.class))
                 .fetchOne();
-        return Optional.ofNullable(row).map(this::toRow);
+        return row == null ? Optional.empty() : findById(id, organizationId);
+    }
+
+    private Optional<SalaryRunRow> findById(Long id, Long organizationId) {
+        return dsl.select()
+                .from(table("salary_runs"))
+                .where(field("id", Long.class).eq(id))
+                .and(field("organization_id", Long.class).eq(organizationId))
+                .fetchOptional(this::toRow);
     }
 
     private SalaryRunRow toRow(Record record) {

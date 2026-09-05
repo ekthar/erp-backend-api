@@ -30,9 +30,12 @@ public class JooqRestaurantRepository implements RestaurantRepository {
                 .set(field("store_id", Long.class), storeId)
                 .set(field("table_code", String.class), tableCode)
                 .set(field("capacity", Integer.class), capacity)
-                .returning()
+                // returning() on a plain table renders no RETURNING clause (empty
+                // table.fields()), so the generated id is returned explicitly and the
+                // row reloaded.
+                .returning(field("id", Long.class))
                 .fetchOne();
-        return Optional.ofNullable(row).map(this::toTableRow);
+        return row == null ? Optional.empty() : findTable(row.get(field("id", Long.class)), organizationId);
     }
 
     @Override
@@ -92,9 +95,9 @@ public class JooqRestaurantRepository implements RestaurantRepository {
                 .set(field("total", BigDecimal.class), total)
                 .set(field("opened_at", OffsetDateTime.class), openedAt)
                 .set(field("created_by", Long.class), createdBy)
-                .returning()
+                .returning(field("id", Long.class))
                 .fetchOne();
-        return Optional.ofNullable(row).map(this::toOrderRow);
+        return row == null ? Optional.empty() : findOrder(row.get(field("id", Long.class)), organizationId);
     }
 
     @Override
@@ -105,9 +108,9 @@ public class JooqRestaurantRepository implements RestaurantRepository {
                 .set(field("updated_at"), updatedAt)
                 .where(field("id", Long.class).eq(id))
                 .and(field("organization_id", Long.class).eq(organizationId))
-                .returning()
+                .returning(field("id", Long.class))
                 .fetchOne();
-        return Optional.ofNullable(row).map(this::toOrderRow);
+        return row == null ? Optional.empty() : findOrder(row.get(field("id", Long.class)), organizationId);
     }
 
     @Override
@@ -117,6 +120,22 @@ public class JooqRestaurantRepository implements RestaurantRepository {
                 .where(field("id", Long.class).eq(tableId))
                 .and(field("organization_id", Long.class).eq(organizationId))
                 .execute();
+    }
+
+    private Optional<RestaurantTableRow> findTable(Long id, Long organizationId) {
+        return dsl.select()
+                .from(table("restaurant_tables"))
+                .where(field("id", Long.class).eq(id))
+                .and(field("organization_id", Long.class).eq(organizationId))
+                .fetchOptional(this::toTableRow);
+    }
+
+    private Optional<RestaurantOrderRow> findOrder(Long id, Long organizationId) {
+        return dsl.select()
+                .from(table("restaurant_orders"))
+                .where(field("id", Long.class).eq(id))
+                .and(field("organization_id", Long.class).eq(organizationId))
+                .fetchOptional(this::toOrderRow);
     }
 
     private RestaurantTableRow toTableRow(Record record) {
