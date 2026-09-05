@@ -1977,6 +1977,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/licenses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["issue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/licenses/validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["validate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/licenses/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["activate_5"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/inventory/movements": {
         parameters: {
             query?: never;
@@ -2122,7 +2170,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["activate_5"];
+        post: operations["activate_6"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2234,7 +2282,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["validate"];
+        post: operations["validate_1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3247,6 +3295,22 @@ export interface paths {
         };
         /** Get transaction details by ID */
         get: operations["getById_19"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/licenses/current": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["currentPlan"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4444,6 +4508,7 @@ export interface components {
             stateCode?: string;
             postalCode?: string;
             countryCode?: string;
+            country?: string;
             isDefault?: boolean;
             /** Format: int64 */
             version?: number;
@@ -4486,6 +4551,7 @@ export interface components {
             stateCode?: string;
             postalCode: string;
             countryCode: string;
+            country?: string;
             isDefault: boolean;
             /** Format: int64 */
             expectedVersion: number;
@@ -5760,6 +5826,48 @@ export interface components {
             baseCurrency?: string;
             timezone?: string;
         };
+        IssueLicenseRequest: {
+            /** Format: int64 */
+            organizationId?: number;
+            hardwareFingerprint: string;
+        };
+        LicenseIssuedResponse: {
+            licenseId?: string;
+            licenseKey?: string;
+            organizationCode?: string;
+            planCode?: string;
+            /** Format: date-time */
+            issuedAt?: string;
+            /** Format: date-time */
+            expiresAt?: string;
+            /** Format: int32 */
+            gracePeriodDays?: number;
+            features?: {
+                [key: string]: number;
+            };
+        };
+        ValidateLicenseRequest: {
+            licenseKey: string;
+            hardwareFingerprint?: string;
+        };
+        LicenseValidationResponse: {
+            valid?: boolean;
+            reason?: string;
+            licenseId?: string;
+            /** Format: int64 */
+            organizationId?: number;
+            organizationCode?: string;
+            planCode?: string;
+            /** Format: date-time */
+            issuedAt?: string;
+            /** Format: date-time */
+            expiresAt?: string;
+            /** Format: int32 */
+            gracePeriodDays?: number;
+            features?: {
+                [key: string]: number;
+            };
+        };
         CreateMovementRequest: {
             /** Format: int64 */
             warehouseId: number;
@@ -5922,6 +6030,7 @@ export interface components {
             stateCode?: string;
             postalCode: string;
             countryCode: string;
+            country?: string;
             isDefault: boolean;
         };
         CreateGroupRequest: {
@@ -6717,6 +6826,17 @@ export interface components {
             totalPages?: number;
             isFirst?: boolean;
             isLast?: boolean;
+        };
+        PlanResponse: {
+            planCode?: string;
+            planName?: string;
+            /** Format: int32 */
+            gracePeriodDays?: number;
+            /** Format: date-time */
+            expiresAt?: string;
+            features?: {
+                [key: string]: number;
+            };
         };
         PageResponseMovementResponse: {
             content?: components["schemas"]["MovementResponse"][];
@@ -11664,6 +11784,78 @@ export interface operations {
             };
         };
     };
+    issue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IssueLicenseRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["LicenseIssuedResponse"];
+                };
+            };
+        };
+    };
+    validate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ValidateLicenseRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["LicenseValidationResponse"];
+                };
+            };
+        };
+    };
+    activate_5: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IssueLicenseRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["LicenseIssuedResponse"];
+                };
+            };
+        };
+    };
     list_11: {
         parameters: {
             query?: {
@@ -11934,7 +12126,7 @@ export interface operations {
             };
         };
     };
-    activate_5: {
+    activate_6: {
         parameters: {
             query?: never;
             header?: never;
@@ -12203,7 +12395,7 @@ export interface operations {
             };
         };
     };
-    validate: {
+    validate_1: {
         parameters: {
             query?: never;
             header?: never;
@@ -13901,6 +14093,26 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["PaymentTransactionResponse"];
+                };
+            };
+        };
+    };
+    currentPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PlanResponse"];
                 };
             };
         };
