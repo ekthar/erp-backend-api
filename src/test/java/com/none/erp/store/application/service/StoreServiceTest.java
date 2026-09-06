@@ -53,7 +53,7 @@ class StoreServiceTest {
         when(storeRepository.save(any())).thenAnswer(i -> i.getArgument(0));
 
         var response = service.createStore(null,
-                new CreateStoreRequest("main", "Main Store", "GST", "+100", "s@t.local", null));
+                new CreateStoreRequest("main", "Main Store", "GST", "+100", "s@t.local", null, null));
 
         ArgumentCaptor<Store> captor = ArgumentCaptor.forClass(Store.class);
         verify(storeRepository).save(captor.capture());
@@ -75,7 +75,7 @@ class StoreServiceTest {
                 .when(licensingContract).assertWithinQuota(ORG_ID, "MAX_STORES", 3L);
 
         assertThatThrownBy(() -> service.createStore(null,
-                new CreateStoreRequest("extra", "Extra Store", null, null, null, null)))
+                new CreateStoreRequest("extra", "Extra Store", null, null, null, null, null)))
                 .isInstanceOf(com.none.erp.licensing.domain.exception.LicensingExceptions.QuotaExceeded.class);
         verify(storeRepository, never()).save(any());
     }
@@ -86,7 +86,7 @@ class StoreServiceTest {
         when(storeRepository.existsByCodeAndOrganizationId("MAIN", ORG_ID)).thenReturn(true);
 
         assertThatThrownBy(() -> service.createStore(null,
-                new CreateStoreRequest("main", "Main Store", "GST", "+100", "s@t.local", null)))
+                new CreateStoreRequest("main", "Main Store", "GST", "+100", "s@t.local", null, null)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("already exists");
         verify(storeRepository, never()).save(any());
@@ -118,12 +118,12 @@ class StoreServiceTest {
     void getAllStoresUsesOffsetAndOrgScope() {
         CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
         var pageResult = new ResponseDto.PageResult<>(List.of(DomainFixtures.store(1L, ORG_ID)), 1L);
-        when(storeRepository.findAllByOrganizationId(ORG_ID, "ma", 10, 20)).thenReturn(pageResult);
+        when(storeRepository.findAllByOrganizationId(ORG_ID, "ma", null, 10, 20)).thenReturn(pageResult);
 
         PageResponse<?> page = service.getAllStores("ma", 2, 10);
 
         assertThat(page.totalElements()).isEqualTo(1L);
-        verify(storeRepository).findAllByOrganizationId(ORG_ID, "ma", 10, 20);
+        verify(storeRepository).findAllByOrganizationId(ORG_ID, "ma", null, 10, 20);
     }
 
     @Test
@@ -194,5 +194,75 @@ class StoreServiceTest {
         assertThat(saved.isActive()).isFalse();
         assertThat(saved.getCode()).isEqualTo("MAIN");
         assertThat(saved.getName()).isEqualTo("Main");
+    }
+
+    // ---------------------------------------------------- business unit (V567, additive)
+
+    @Test
+    void createStoreCarriesOptionalBusinessUnitId() {
+        CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
+        when(storeRepository.existsByCodeAndOrganizationId("MAIN", ORG_ID)).thenReturn(false);
+        when(storeRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+
+        service.createStore(null, new CreateStoreRequest(
+                "main", "Main Store", "GST", "+100", "s@t.local", null, 11L));
+
+        ArgumentCaptor<Store> captor = ArgumentCaptor.forClass(Store.class);
+        verify(storeRepository).save(captor.capture());
+        assertThat(captor.getValue().getBusinessUnitId()).isEqualTo(11L);
+    }
+
+    @Test
+    void assignBusinessUnitWritesAssignmentThroughDedicatedPortMethod() {
+        CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
+        Store assigned = new Store(5L, ORG_ID, "STORE-5", "Store 5", null,
+                "+1000000000", "store@test.local", null, 11L, true,
+                java.time.OffsetDateTime.now(), java.time.OffsetDateTime.now(), 1L, null);
+        when(storeRepository.findByIdAndOrganizationId(5L, ORG_ID))
+                .thenReturn(Optional.of(DomainFixtures.store(5L, ORG_ID)))
+                .thenReturn(Optional.of(assigned));
+        when(storeRepository.assignBusinessUnit(5L, ORG_ID, 11L, USER_ID)).thenReturn(true);
+
+        var response = service.assignBusinessUnit(5L, 11L);
+
+        assertThat(response.businessUnitId()).isEqualTo(11L);
+        verify(storeRepository).assignBusinessUnit(5L, ORG_ID, 11L, USER_ID);
+    }
+
+    @Test
+    void assignBusinessUnitWithNullUnassignsTheStore() {
+        CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
+        when(storeRepository.findByIdAndOrganizationId(5L, ORG_ID))
+                .thenReturn(Optional.of(DomainFixtures.store(5L, ORG_ID)))
+                .thenReturn(Optional.of(DomainFixtures.store(5L, ORG_ID)));
+        when(storeRepository.assignBusinessUnit(5L, ORG_ID, null, USER_ID)).thenReturn(true);
+
+        var response = service.assignBusinessUnit(5L, null);
+
+        assertThat(response.businessUnitId()).isNull();
+        verify(storeRepository).assignBusinessUnit(5L, ORG_ID, null, USER_ID);
+    }
+
+    @Test
+    void assignBusinessUnitThrowsWhenStoreNotFound() {
+        CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
+        when(storeRepository.findByIdAndOrganizationId(99L, ORG_ID)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.assignBusinessUnit(99L, 11L))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Store not found");
+        verify(storeRepository, never()).assignBusinessUnit(any(), any(), any(), any());
+    }
+
+    @Test
+    void getAllStoresPassesBusinessUnitFilterToTheRepository() {
+        CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
+        var pageResult = new ResponseDto.PageResult<>(List.of(DomainFixtures.store(1L, ORG_ID)), 1L);
+        when(storeRepository.findAllByOrganizationId(ORG_ID, null, 11L, 20, 0)).thenReturn(pageResult);
+
+        PageResponse<?> page = service.getAllStores(null, 11L, 0, 20);
+
+        assertThat(page.totalElements()).isEqualTo(1L);
+        verify(storeRepository).findAllByOrganizationId(ORG_ID, null, 11L, 20, 0);
     }
 }

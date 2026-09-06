@@ -44,6 +44,7 @@ public class StoreService {
                 request.phone(),
                 request.email(),
                 request.addressId(),
+                request.businessUnitId(),
                 true,
                 now,
                 now,
@@ -65,15 +66,42 @@ public class StoreService {
 
     @Transactional(readOnly = true)
     public PageResponse<StoreResponse> getAllStores(String search, int page, int size) {
+        return getAllStores(search, null, page, size);
+    }
+
+    /** Paged list with an optional business unit filter (null = all stores). */
+    @Transactional(readOnly = true)
+    public PageResponse<StoreResponse> getAllStores(String search, Long businessUnitId, int page, int size) {
         Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
         int offset = page * size;
-        ResponseDto.PageResult<Store> pageResult = storeRepository.findAllByOrganizationId(organizationId, search, size, offset);
+        ResponseDto.PageResult<Store> pageResult =
+                storeRepository.findAllByOrganizationId(organizationId, search, businessUnitId, size, offset);
 
         List<StoreResponse> list = pageResult.content().stream()
                 .map(this::mapToResponse)
                 .toList();
 
         return PageResponse.of(list, page, size, pageResult.totalElements());
+    }
+
+    /**
+     * Additive assignment: attaches/detaches a store to/from a business unit. Existence and
+     * organization scoping of the business unit are validated declaratively on the request
+     * DTO ({@code @Exists(table = "business_units", organizationScoped = true)}).
+     */
+    @Transactional
+    public StoreResponse assignBusinessUnit(Long id, Long businessUnitId) {
+        Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
+        storeRepository.findByIdAndOrganizationId(id, organizationId)
+                .orElseThrow(() -> new IllegalArgumentException("Store not found with ID: " + id));
+
+        if (!storeRepository.assignBusinessUnit(id, organizationId, businessUnitId,
+                CurrentUserContext.getCurrentUserId().orElse(null))) {
+            throw new IllegalArgumentException("Store not found with ID: " + id);
+        }
+        return storeRepository.findByIdAndOrganizationId(id, organizationId)
+                .map(this::mapToResponse)
+                .orElseThrow(() -> new IllegalArgumentException("Store not found with ID: " + id));
     }
 
     @Transactional
@@ -138,6 +166,7 @@ public class StoreService {
                 store.getPhone(),
                 store.getEmail(),
                 store.getAddressId(),
+                store.getBusinessUnitId(),
                 store.isActive(),
                 store.getCreatedAt(),
                 store.getUpdatedAt()
