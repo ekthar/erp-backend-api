@@ -66,6 +66,16 @@ public class JooqJournalEntryRepository implements JournalEntryRepository, Trial
     }
 
     @Override
+    public List<JournalEntry> listJournalEntriesAfter(Long organizationId, Long afterId, int limit) {
+        return dsl.select().from(table("journal_entries"))
+                .where(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId)
+                        .and(field("id", Long.class).lt(afterId)))
+                .orderBy(field("id", Long.class).desc())
+                .limit(limit)
+                .fetch().map(this::mapEntryWithLines);
+    }
+
+    @Override
     public long countJournalEntries(Long organizationId) {
         Long count = dsl.selectCount().from(table("journal_entries"))
                 .where(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId))
@@ -126,7 +136,8 @@ public class JooqJournalEntryRepository implements JournalEntryRepository, Trial
     @Override
     public List<TrialBalanceRow> trialBalance(Long organizationId, LocalDate from, LocalDate to) {
         return dsl.select(
-                        field("a.id", Long.class), field("a.code", String.class), field("a.name", String.class),
+                        field("a.id", Long.class).as("id"), field("a.code", String.class).as("code"),
+                        field("a.name", String.class).as("name"),
                         sum(field("l.debit", BigDecimal.class)).as("total_debit"),
                         sum(field("l.credit", BigDecimal.class)).as("total_credit"))
                 .from(table("journal_entry_lines").as("l"))

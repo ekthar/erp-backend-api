@@ -3,6 +3,8 @@ package com.none.erp.barcode.presentation.rest;
 import com.none.erp.barcode.application.dto.BarcodeDto;
 import com.none.erp.barcode.application.service.BarcodeLabelService;
 import com.none.erp.barcode.application.service.BarcodeService;
+import com.none.erp.shared.infrastructure.cache.ProductLookupCache;
+import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.ContentDisposition;
@@ -28,10 +30,14 @@ public class BarcodeController {
 
     private final BarcodeService barcodeService;
     private final BarcodeLabelService barcodeLabelService;
+    private final ProductLookupCache productLookupCache;
 
-    public BarcodeController(BarcodeService barcodeService, BarcodeLabelService barcodeLabelService) {
+    public BarcodeController(BarcodeService barcodeService,
+                             BarcodeLabelService barcodeLabelService,
+                             ProductLookupCache productLookupCache) {
         this.barcodeService = barcodeService;
         this.barcodeLabelService = barcodeLabelService;
+        this.productLookupCache = productLookupCache;
     }
 
     @GetMapping("/lookup")
@@ -39,7 +45,14 @@ public class BarcodeController {
     public ResponseEntity<BarcodeDto.BarcodeLookupResponse> lookup(
             @RequestParam String barcode
     ) {
-        return ResponseEntity.ok(barcodeService.lookup(barcode));
+        // POS hot path: read-through Redis cache (fail-open on Redis errors). Invalidation
+        // is version-key based — ProductLookupCache.bumpVersion is called on every
+        // product/barcode write for the org.
+        return ResponseEntity.ok(productLookupCache.get(
+                CurrentUserContext.getEffectiveOrganizationId(),
+                barcode,
+                BarcodeDto.BarcodeLookupResponse.class,
+                () -> barcodeService.lookup(barcode)));
     }
 
     @GetMapping("/products/{productId}")

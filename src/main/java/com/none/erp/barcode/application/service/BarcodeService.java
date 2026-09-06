@@ -7,6 +7,7 @@ import com.none.erp.barcode.domain.exception.BarcodeExceptions;
 import com.none.erp.barcode.domain.model.Barcode;
 import com.none.erp.barcode.domain.repository.BarcodeRepository;
 import com.none.erp.shared.infrastructure.audit.AuditLogWriter;
+import com.none.erp.shared.infrastructure.cache.ProductLookupCache;
 import com.none.erp.shared.infrastructure.exception.MissingOrganizationContextException;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import org.springframework.stereotype.Service;
@@ -25,15 +26,18 @@ public class BarcodeService {
     private final BarcodeRepository barcodeRepository;
     private final AuditLogWriter auditLogWriter;
     private final ObjectMapper objectMapper;
+    private final ProductLookupCache productLookupCache;
 
     public BarcodeService(
             BarcodeRepository barcodeRepository,
             AuditLogWriter auditLogWriter,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            ProductLookupCache productLookupCache
     ) {
         this.barcodeRepository = barcodeRepository;
         this.auditLogWriter = auditLogWriter;
         this.objectMapper = objectMapper;
+        this.productLookupCache = productLookupCache;
     }
 
     @Transactional
@@ -41,9 +45,14 @@ public class BarcodeService {
         Long organizationId = requiredOrganizationId();
         requireProduct(productId, organizationId);
 
-        return barcodeRepository.findByProductIdAndKind(productId, organizationId, "AUTO")
+        BarcodeDto.BarcodeResponse response = barcodeRepository
+                .findByProductIdAndKind(productId, organizationId, "AUTO")
                 .map(this::mapToResponse)
                 .orElseGet(() -> createAutoBarcode(productId, organizationId));
+        // Auto-barcode creation (also fires from product create) may add a scannable
+        // barcode: invalidate the org-scoped read-through lookup cache.
+        productLookupCache.bumpVersion(organizationId);
+        return response;
     }
 
     @Transactional(readOnly = true)
@@ -97,6 +106,10 @@ public class BarcodeService {
                     .orElseThrow(() -> new BarcodeExceptions.VersionConflict(productId));
             writeAudit(organizationId, productId, "UPDATE_MANUAL", existing, updated);
         }
+
+        // Any manual-barcode write may change the POS lookup payload: invalidate the
+        // org-scoped read-through cache (version-key bump; fail-open on Redis errors).
+        productLookupCache.bumpVersion(organizationId);
 
         return getProductBarcodes(productId);
     }

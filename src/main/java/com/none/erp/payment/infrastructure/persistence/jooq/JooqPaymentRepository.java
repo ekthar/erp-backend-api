@@ -141,6 +141,32 @@ public class JooqPaymentRepository implements PaymentRepository {
     }
 
     @Override
+    public List<Payment> findAllWithSearchAfter(Long organizationId, String search, Long afterId, int limit) {
+        Condition condition = DSL.noCondition();
+
+        if (organizationId != null) {
+            condition = condition.and(field("organization_id").eq(organizationId));
+        }
+
+        if (search != null && !search.trim().isEmpty()) {
+            String searchPattern = "%" + search.trim() + "%";
+            condition = condition.and(
+                    field("reference_no", String.class).likeIgnoreCase(searchPattern)
+                            .or(field("authorization_code", String.class).likeIgnoreCase(searchPattern))
+                            .or(field("status", String.class).likeIgnoreCase(searchPattern))
+            );
+        }
+
+        condition = condition.and(field("id", Long.class).lt(afterId));
+
+        return dsl.selectFrom(PAYMENTS)
+                .where(condition)
+                .orderBy(field("id", Long.class).desc())
+                .limit(limit)
+                .fetch(this::mapRecordToPayment);
+    }
+
+    @Override
     public Optional<Payment> update(Long id, Payment payment, Long expectedVersion) {
         int updated = dsl.update(PAYMENTS)
                 .set(field("organization_id"), payment.getOrganizationId())

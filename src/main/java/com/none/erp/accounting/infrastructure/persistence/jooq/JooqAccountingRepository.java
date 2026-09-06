@@ -189,6 +189,11 @@ public class JooqAccountingRepository implements AccountingRepository {
     }
 
     @Override
+    public List<JournalEntry> listJournalEntriesAfter(Long organizationId, Long afterId, int limit) {
+        return journalEntries.listJournalEntriesAfter(organizationId, afterId, limit);
+    }
+
+    @Override
     public long countJournalEntries(Long organizationId) {
         return journalEntries.countJournalEntries(organizationId);
     }

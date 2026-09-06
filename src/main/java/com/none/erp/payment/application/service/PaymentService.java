@@ -114,6 +114,24 @@ public class PaymentService {
         return PageResponse.of(list, page, size, pageResult.totalElements());
     }
 
+    /**
+     * Keyset (cursor) variant of {@link #getAllPayments}: when {@code afterId} is supplied,
+     * payments with {@code id < afterId} are returned ordered by {@code id DESC} without a
+     * COUNT or OFFSET. The response keeps the {@link PageResponse} shape but carries
+     * {@code totalElements = -1} ({@code totalPages = 0}) — a documented sentinel for
+     * "unknown totals" in cursor mode. The page/size path is untouched.
+     */
+    @Transactional(readOnly = true)
+    public PageResponse<PaymentResponse> getAllPayments(String search, Long afterId, int size) {
+        com.none.erp.shared.infrastructure.validator.PageRequestValidator.validate(0, size);
+        Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
+        List<Payment> payments = paymentRepository.findAllWithSearchAfter(organizationId, search, afterId, size);
+        List<PaymentResponse> list = payments.stream()
+                .map(this::mapToResponse)
+                .toList();
+        return PageResponse.of(list, 0, size, -1);
+    }
+
     @Transactional
     public PaymentResponse updatePayment(Long id, UpdatePaymentRequest req) {
         Long organizationId = CurrentUserContext.getEffectiveOrganizationId();

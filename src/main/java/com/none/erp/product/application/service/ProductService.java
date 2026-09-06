@@ -18,6 +18,7 @@ import com.none.erp.product.event.ProductUpdatedEvent;
 import com.none.erp.outbox.application.OutboxEventAppender;
 import com.none.erp.shared.application.dto.PageResponse;
 import com.none.erp.shared.infrastructure.audit.AuditLogWriter;
+import com.none.erp.shared.infrastructure.cache.ProductLookupCache;
 import com.none.erp.shared.infrastructure.exception.MissingOrganizationContextException;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import org.springframework.stereotype.Service;
@@ -42,6 +43,7 @@ public class ProductService {
     private final AuditLogWriter auditLogWriter;
     private final ObjectMapper objectMapper;
     private final OutboxEventAppender outboxEventAppender;
+    private final ProductLookupCache productLookupCache;
 
     public ProductService(ProductRepository productRepository,
                           BarcodeService barcodeService,
@@ -49,7 +51,8 @@ public class ProductService {
                           BrandRepository brandRepository,
                           AuditLogWriter auditLogWriter,
                           ObjectMapper objectMapper,
-                          OutboxEventAppender outboxEventAppender) {
+                          OutboxEventAppender outboxEventAppender,
+                          ProductLookupCache productLookupCache) {
         this.productRepository = productRepository;
         this.barcodeService = barcodeService;
         this.categoryRepository = categoryRepository;
@@ -57,6 +60,7 @@ public class ProductService {
         this.auditLogWriter = auditLogWriter;
         this.objectMapper = objectMapper;
         this.outboxEventAppender = outboxEventAppender;
+        this.productLookupCache = productLookupCache;
     }
 
     @Transactional
@@ -201,6 +205,10 @@ public class ProductService {
                 saved.getCategoryId(), saved.getBrandId(), saved.getProductType(), saved.isTrackBatch(),
                 saved.isTrackSerial(), saved.isTrackExpiry(), saved.isActive(), saved.getVersion(),
                 saved.getUpdatedAt()));
+
+        // Product payloads surface in the POS barcode lookup: invalidate the org-scoped
+        // read-through cache (version-key bump; fail-open on Redis errors).
+        productLookupCache.bumpVersion(saved.getOrganizationId());
         return mapToResponse(saved);
     }
 
@@ -244,6 +252,10 @@ public class ProductService {
                 toAuditJson(existing),
                 toAuditJson(saved)
         );
+
+        // Deactivation hides the product from POS: invalidate the org-scoped read-through
+        // lookup cache (version-key bump; fail-open on Redis errors).
+        productLookupCache.bumpVersion(saved.getOrganizationId());
         return mapToResponse(saved);
     }
 

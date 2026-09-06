@@ -55,6 +55,9 @@ class ProductServiceTest {
     @Mock
     private com.none.erp.outbox.application.OutboxEventAppender outboxEventAppender;
 
+    @Mock
+    private com.none.erp.shared.infrastructure.cache.ProductLookupCache productLookupCache;
+
     @InjectMocks
     private ProductService productService;
 

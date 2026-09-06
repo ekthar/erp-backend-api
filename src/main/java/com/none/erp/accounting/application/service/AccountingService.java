@@ -287,6 +287,22 @@ public class AccountingService {
         return PageResponse.of(content, page, size, total);
     }
 
+    /**
+     * Keyset (cursor) variant of {@link #listJournalEntries(int, int)}: when {@code afterId}
+     * is supplied, entries with {@code id < afterId} are returned ordered by {@code id DESC}
+     * without a COUNT or OFFSET. The response keeps the {@link PageResponse} shape but
+     * carries {@code totalElements = -1} ({@code totalPages = 0}) — a documented sentinel
+     * for "unknown totals" in cursor mode. The page/size path is untouched.
+     */
+    @Transactional(readOnly = true)
+    public PageResponse<AccountingDto.JournalEntryResponse> listJournalEntries(Long afterId, int size) {
+        PageRequestValidator.validate(0, size);
+        Long org = effectiveOrganizationId();
+        return PageResponse.of(repository
+                .listJournalEntriesAfter(org, afterId, size).stream().map(this::journal).toList(),
+                0, size, -1);
+    }
+
     // --- Trial balance --------------------------------------------------------
 
     @Transactional(readOnly = true)

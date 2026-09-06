@@ -1,0 +1,71 @@
+-- =============================================================================
+-- V559: journal_entry_lines growth mitigation (plan B) + partitioning ADR
+-- =============================================================================
+-- journal_entry_lines is the highest-growth table in the system (two lines per
+-- posted journal entry across sales, purchases, AR/AP, vouchers, ...). The
+-- preferred long-term fix is declarative range partitioning by id. That was
+-- EVALUATED AND ABORTED for now, for the reasons recorded in the ADR below.
+-- This migration instead ships the two index changes that deliver most of the
+-- benefit on the current hot paths and are safe on a fresh or populated DB.
+
+-- -----------------------------------------------------------------------------
+-- 1. Composite index for the dominant access pattern.
+-- Per-entry line reads (posting verification, trial balance, AR/AP sub-ledger
+-- joins) all filter by journal_entry_id and often aggregate/lookup by
+-- account_id. This composite serves those reads with one index instead of
+-- two (idx_je_lines_entry_id + idx_je_lines_account_id, which stay in place
+-- for other consumers and for a safe rollback path).
+-- -----------------------------------------------------------------------------
+CREATE INDEX IF NOT EXISTS idx_je_lines_entry_account
+    ON journal_entry_lines (journal_entry_id, account_id);
+
+-- -----------------------------------------------------------------------------
+-- 2. BRIN index on id.
+-- journal_entry_lines.id is an IDENTITY surrogate that only ever increases, so
+-- a BRIN index gives O(1) storage with effective pruning for any id-range scan
+-- (keyset pagination cursors, future partition-boundary analysis, archival
+-- batch jobs). The existing btree PK covers exact lookups; BRIN covers ranges
+-- at a fraction of the cost of maintaining a second full btree on id.
+-- -----------------------------------------------------------------------------
+CREATE INDEX IF NOT EXISTS idx_je_lines_id_brin
+    ON journal_entry_lines USING BRIN (id);
+
+-- =============================================================================
+-- ADR (recorded in-repo; supersede this file when executed):
+-- Future partitioning of journal_entry_lines
+-- =============================================================================
+-- PLAN (when prerequisites are met):
+--   CREATE TABLE journal_entry_lines_partitioned
+--       (LIKE journal_entry_lines INCLUDING ALL)
+--       PARTITION BY RANGE (id);
+--   ALTER TABLE journal_entry_lines_partitioned
+--       ADD PRIMARY KEY (id, journal_entry_id);   -- partition key MUST be in PK
+--   CREATE TABLE journal_entry_lines_p0 PARTITION OF ... FOR VALUES FROM (0) TO (10000000);
+--   ... p1 (10M..100M), p2 (100M..1B), plus a DEFAULT partition ...
+--   INSERT INTO journal_entry_lines_partitioned SELECT * FROM journal_entry_lines;
+--   (swap inside one transaction: drop old, rename new, recreate sequence ownership)
+--
+-- WHY ABORTED TODAY (blocking prerequisites):
+--   1. Inbound foreign keys: accounts_receivable.journal_entry_line_id and
+--      accounts_payable.journal_entry_line_id both REFERENCE journal_entry_lines(id)
+--      (V2__foreign_key_schema.sql, fk_ar_*/fk_ap_* constraints). Postgres requires
+--      every FK target column to be covered by a UNIQUE/PK constraint on the
+--      referenced table. A range-partitioned journal_entry_lines can only carry
+--      PK (id, journal_entry_id), so the plain (id) reference becomes impossible
+--      without redesigning AR/AP to reference (id, journal_entry_id) — a wider
+--      schema migration across both sub-ledgers (drop/recreate constraints,
+--      backfill journal_entry_id onto AR/AP rows).
+--   2. The PRIMARY KEY must change from (id) to (id, journal_entry_id), which
+--      changes FK semantics for any external consumer that assumed id-only
+--      uniqueness guarantees (they still hold in practice because id is
+--      globally unique via the sequence, but the constraint no longer enforces
+--      it across partitions).
+-- PRECONDITIONS TO REVISIT:
+--   a) AR/AP redesigned to store journal_entry_id (or FK dropped in favor of
+--      application-level integrity), and
+--   b) a maintenance window for the copy-and-swap (or pg_partman + logical
+--      copy), and
+--   c) keyset pagination (shipped in this release for sales/payments/journal
+--      lists) confirmed as the dominant read pattern, so OFFSET depth is no
+--      longer a live risk.
+-- =============================================================================

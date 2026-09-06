@@ -45,7 +45,14 @@ public class JournalEntryController {
     @GetMapping
     @PreAuthorize("hasAuthority('accounting:read')")
     public PageResponse<AccountingDto.JournalEntryResponse> listJournalEntries(
+            @RequestParam(required = false) Long afterId,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
+        // Keyset (cursor) mode: afterId selects entries with id < afterId ordered by id DESC
+        // (totalElements = -1, totals unknown). Without afterId the page/size offset path is
+        // preserved unchanged.
+        if (afterId != null) {
+            return service.listJournalEntries(afterId, size);
+        }
         return service.listJournalEntries(page, size);
     }
 

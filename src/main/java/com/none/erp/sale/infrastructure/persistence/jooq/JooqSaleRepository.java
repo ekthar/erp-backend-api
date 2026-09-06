@@ -170,6 +170,19 @@ public class JooqSaleRepository implements SaleRepository {
     }
 
     @Override
+    public List<Sale> findAllAfter(Long organizationId, String status, Long storeId, Long registerId,
+                                   Long employeeId, LocalDate businessDate, String search,
+                                   Long afterId, int limit) {
+        Condition cursor = field("id", Long.class).lt(afterId);
+        return dsl.selectFrom(SALES)
+                .where(buildCondition(organizationId, status, storeId, registerId, employeeId, businessDate, search)
+                        .and(cursor))
+                .orderBy(field("id", Long.class).desc())
+                .limit(limit)
+                .fetch(this::mapSale);
+    }
+
+    @Override
     public long count(Long organizationId, String status, Long storeId, Long registerId,
                       Long employeeId, LocalDate businessDate, String search) {
         Long count = dsl.selectCount()

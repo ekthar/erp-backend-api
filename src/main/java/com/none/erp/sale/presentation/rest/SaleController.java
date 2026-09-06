@@ -80,8 +80,16 @@ public class SaleController {
             @RequestParam(required = false) Long employeeId,
             @RequestParam(required = false) LocalDate businessDate,
             @RequestParam(required = false) String search,
+            @RequestParam(required = false) @Min(1) Long afterId,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
+        // Keyset (cursor) mode: afterId selects rows with id < afterId ordered by id DESC;
+        // totals are unknown (totalElements = -1). Without afterId the classic page/size
+        // offset path is preserved unchanged.
+        if (afterId != null) {
+            return ResponseEntity.ok(
+                    saleService.list(status, storeId, registerId, employeeId, businessDate, search, afterId, size));
+        }
         return ResponseEntity.ok(saleService.list(status, storeId, registerId, employeeId, businessDate, search, page, size));
     }
 }
