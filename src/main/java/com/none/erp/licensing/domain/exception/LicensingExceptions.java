@@ -20,4 +20,13 @@ public final class LicensingExceptions {
     public static class QuotaExceeded extends RuntimeException {
         public QuotaExceeded(String message) { super(message); }
     }
+
+    /**
+     * The organization's subscription state (expired trial, lapsed subscription beyond
+     * grace, cancelled, or a deactivated tenant) does not allow new billable
+     * transactions. Mapped to HTTP 409 by the shared GlobalExceptionHandler.
+     */
+    public static class SubscriptionExpired extends RuntimeException {
+        public SubscriptionExpired(String message) { super(message); }
+    }
 }

@@ -17,4 +17,17 @@ public interface LicensingContract {
      *         when the plan's quota for the feature is already fully used
      */
     void assertWithinQuota(Long organizationId, String featureKey, long currentUsage);
+
+    /**
+     * Ensures the organization's subscription state allows new billable transactions
+     * (e.g. POS sale draft creation). Allow rules: no subscription row at all resolves to
+     * the seeded FREE plan and is allowed; TRIALING is allowed while {@code trial_ends_at}
+     * has not lapsed; ACTIVE is allowed; PAST_DUE is allowed within the configured grace
+     * window past {@code end_date} ({@code licensing.expiry.grace-days}); EXPIRED,
+     * CANCELLED, a lapsed PAST_DUE, or a deactivated (erased) organization is blocked.
+     *
+     * @throws com.none.erp.licensing.domain.exception.LicensingExceptions.SubscriptionExpired
+     *         (HTTP 409) when transactions are blocked
+     */
+    void assertSubscriptionAllowsTransactions(Long organizationId);
 }

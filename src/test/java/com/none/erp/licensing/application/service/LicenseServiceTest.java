@@ -42,6 +42,7 @@ class LicenseServiceTest {
             .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
 
     @Mock private LicenseRepository repository;
+    @Mock private com.none.erp.licensing.domain.repository.SubscriptionRepository subscriptionRepository;
     @Mock private OrganizationContract organizationContract;
     @Mock private LicenseKeySigner signer;
 
@@ -50,7 +51,7 @@ class LicenseServiceTest {
     @BeforeEach
     void setUp() {
         CurrentUserContext.set(7L, 42L);
-        service = new LicenseService(repository, organizationContract, signer, MAPPER);
+        service = new LicenseService(repository, subscriptionRepository, organizationContract, signer, MAPPER, 0);
     }
 
     @AfterEach

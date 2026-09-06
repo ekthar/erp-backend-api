@@ -1,5 +1,6 @@
 package com.none.erp.shared.infrastructure.ratelimit;
 
+import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -28,6 +29,13 @@ import java.time.Duration;
  * configured {@code requests-per-minute} (see the {@code app.rate-limit.*}
  * keys in application.properties).
  *
+ * <p>In addition to the per-client limit, authenticated requests with an effective
+ * organization ({@link CurrentUserContext#getEffectiveOrganizationId()}) are counted a
+ * second time on {@code ratelimit:org:<orgId>:<epoch-minute>} with the coarser
+ * {@code app.rate-limit.org-requests-per-minute} capacity (default 1200) — noisy-neighbor
+ * protection that bounds the blast radius of one tenant. Super admins (no effective org)
+ * and anonymous traffic are not org-counted.</p>
+ *
  * <p>Failure policy is fail-open on purpose: a Redis outage must not take the
  * API down, so any Redis exception is logged and the request is allowed
  * through. The same applies while the filter is disabled via
@@ -44,6 +52,7 @@ public class ApiRateLimitFilter extends OncePerRequestFilter {
     private static final Logger LOGGER = LoggerFactory.getLogger(ApiRateLimitFilter.class);
 
     static final String KEY_PREFIX = "ratelimit:api:";
+    static final String ORG_KEY_PREFIX = "ratelimit:org:";
     static final String ANONYMOUS_PRINCIPAL = "anonymousUser";
     private static final String FORWARDED_FOR_HEADER = "X-Forwarded-For";
     private static final long WINDOW_SECONDS = 60;
@@ -52,14 +61,17 @@ public class ApiRateLimitFilter extends OncePerRequestFilter {
     private final StringRedisTemplate redisTemplate;
     private final boolean enabled;
     private final int requestsPerMinute;
+    private final int orgRequestsPerMinute;
 
     public ApiRateLimitFilter(
             StringRedisTemplate redisTemplate,
             @Value("${app.rate-limit.enabled:true}") boolean enabled,
-            @Value("${app.rate-limit.requests-per-minute:120}") int requestsPerMinute) {
+            @Value("${app.rate-limit.requests-per-minute:120}") int requestsPerMinute,
+            @Value("${app.rate-limit.org-requests-per-minute:1200}") int orgRequestsPerMinute) {
         this.redisTemplate = redisTemplate;
         this.enabled = enabled;
         this.requestsPerMinute = requestsPerMinute;
+        this.orgRequestsPerMinute = orgRequestsPerMinute;
     }
 
     @Override
@@ -88,6 +100,25 @@ public class ApiRateLimitFilter extends OncePerRequestFilter {
                         clientKey, count, WINDOW_SECONDS);
                 respondTooManyRequests(response);
                 return;
+            }
+
+            // Noisy-neighbor protection: a second, coarser limit per ORGANIZATION so one
+            // tenant with many users or scripts cannot starve the others. Uses the effective
+            // organization id (null for super admins, who operate cross-tenant, and for
+            // unauthenticated requests — the per-user/IP limit still applies to those).
+            Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
+            if (organizationId != null && orgRequestsPerMinute > 0) {
+                String orgKey = ORG_KEY_PREFIX + organizationId + ":" + windowIndex;
+                Long orgCount = redisTemplate.boundValueOps(orgKey).increment();
+                if (orgCount != null && orgCount == 1L) {
+                    redisTemplate.expire(orgKey, Duration.ofSeconds(WINDOW_SECONDS));
+                }
+                if (orgCount != null && orgCount > orgRequestsPerMinute) {
+                    LOGGER.warn("Organization rate limit exceeded for org {} ({} requests in current {}s window)",
+                            organizationId, orgCount, WINDOW_SECONDS);
+                    respondTooManyRequests(response);
+                    return;
+                }
             }
         } catch (Exception exception) {
             // Fail open: availability beats strict limiting when Redis is down.

@@ -7,17 +7,20 @@ import com.none.erp.licensing.contract.LicensingContract;
 import com.none.erp.licensing.domain.exception.LicensingExceptions;
 import com.none.erp.licensing.domain.model.LicensePayload;
 import com.none.erp.licensing.domain.repository.LicenseRepository;
+import com.none.erp.licensing.domain.repository.SubscriptionRepository;
 import com.none.erp.licensing.infrastructure.crypto.LicenseKeySigner;
 import com.none.erp.organization.contract.OrganizationContract;
 import com.none.erp.shared.infrastructure.exception.MissingOrganizationContextException;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -33,16 +36,24 @@ public class LicenseService implements LicensingContract {
     private static final Logger log = LoggerFactory.getLogger(LicenseService.class);
 
     private final LicenseRepository repository;
+    private final SubscriptionRepository subscriptionRepository;
     private final OrganizationContract organizationContract;
     private final LicenseKeySigner signer;
     private final ObjectMapper objectMapper;
+    private final int subscriptionGraceDays;
 
-    public LicenseService(LicenseRepository repository, OrganizationContract organizationContract,
-                          LicenseKeySigner signer, ObjectMapper objectMapper) {
+    public LicenseService(LicenseRepository repository,
+                          SubscriptionRepository subscriptionRepository,
+                          OrganizationContract organizationContract,
+                          LicenseKeySigner signer,
+                          ObjectMapper objectMapper,
+                          @Value("${licensing.expiry.grace-days:0}") int subscriptionGraceDays) {
         this.repository = repository;
+        this.subscriptionRepository = subscriptionRepository;
         this.organizationContract = organizationContract;
         this.signer = signer;
         this.objectMapper = objectMapper;
+        this.subscriptionGraceDays = subscriptionGraceDays;
     }
 
     @Transactional
@@ -78,6 +89,44 @@ public class LicenseService implements LicensingContract {
             throw new LicensingExceptions.QuotaExceeded(
                     "Plan " + plan.planCode() + " allows at most " + rule.quotaLimit()
                             + " for '" + featureKey + "' and " + currentUsage + " are already in use");
+        }
+    }
+
+    @Override
+    public void assertSubscriptionAllowsTransactions(Long organizationId) {
+        if (!subscriptionRepository.isOrganizationActive(organizationId)) {
+            throw new LicensingExceptions.SubscriptionExpired(
+                    "Organization " + organizationId + " is deactivated; new transactions are blocked");
+        }
+        Optional<SubscriptionRepository.SubscriptionSnapshot> subscription =
+                subscriptionRepository.findCurrentByOrganizationId(organizationId);
+        if (subscription.isEmpty()) {
+            // FREE tier: an organization without a subscription row is allowed (documented).
+            return;
+        }
+        SubscriptionRepository.SubscriptionSnapshot snapshot = subscription.get();
+        OffsetDateTime now = OffsetDateTime.now();
+        switch (snapshot.status() == null ? "" : snapshot.status()) {
+            case "TRIALING" -> {
+                if (snapshot.trialEndsAt() != null && now.isAfter(snapshot.trialEndsAt())) {
+                    throw new LicensingExceptions.SubscriptionExpired(
+                            "Trial ended on " + snapshot.trialEndsAt() + "; renew the subscription to continue");
+                }
+            }
+            case "ACTIVE" -> {
+                // the expiry job moves lapsed rows out of ACTIVE; treat ACTIVE as allowed
+            }
+            case "PAST_DUE" -> {
+                OffsetDateTime graceDeadline = snapshot.endDate().plusDays(Math.max(0, subscriptionGraceDays));
+                if (now.isAfter(graceDeadline)) {
+                    throw new LicensingExceptions.SubscriptionExpired(
+                            "Subscription ended on " + snapshot.endDate()
+                                    + " and the " + subscriptionGraceDays + "-day grace window elapsed on "
+                                    + graceDeadline + "; settle the outstanding invoice to continue");
+                }
+            }
+            default -> throw new LicensingExceptions.SubscriptionExpired(
+                    "Subscription status " + snapshot.status() + " does not allow new transactions");
         }
     }
 

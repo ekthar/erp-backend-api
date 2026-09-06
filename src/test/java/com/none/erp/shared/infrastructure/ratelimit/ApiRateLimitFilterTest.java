@@ -1,5 +1,6 @@
 package com.none.erp.shared.infrastructure.ratelimit;
 
+import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -40,6 +41,7 @@ class ApiRateLimitFilterTest {
     @AfterEach
     void clearSecurityContext() {
         SecurityContextHolder.clearContext();
+        CurrentUserContext.clear();
     }
 
     private boolean runFilter(ApiRateLimitFilter filter, HttpServletRequest request, HttpServletResponse response)
@@ -54,7 +56,7 @@ class ApiRateLimitFilterTest {
     void allowsRequestsAtOrUnderTheLimit() throws Exception {
         when(redisTemplate.boundValueOps(anyString())).thenReturn(valueOperations);
         when(valueOperations.increment()).thenReturn(1L, 2L);
-        ApiRateLimitFilter filter = new ApiRateLimitFilter(redisTemplate, true, 2);
+        ApiRateLimitFilter filter = new ApiRateLimitFilter(redisTemplate, true, 2, 1200);
 
         MockHttpServletRequest request = new MockHttpServletRequest();
         MockHttpServletResponse first = new MockHttpServletResponse();
@@ -70,7 +72,7 @@ class ApiRateLimitFilterTest {
     void answers429WithJsonBodyOnceTheLimitIsExceeded() throws Exception {
         when(redisTemplate.boundValueOps(anyString())).thenReturn(valueOperations);
         when(valueOperations.increment()).thenReturn(3L);
-        ApiRateLimitFilter filter = new ApiRateLimitFilter(redisTemplate, true, 2);
+        ApiRateLimitFilter filter = new ApiRateLimitFilter(redisTemplate, true, 2, 1200);
 
         MockHttpServletResponse response = new MockHttpServletResponse();
         boolean reachedEndOfChain = runFilter(filter, new MockHttpServletRequest(), response);
@@ -85,7 +87,7 @@ class ApiRateLimitFilterTest {
 
     @Test
     void passesThroughWithoutTouchingRedisWhenDisabled() throws Exception {
-        ApiRateLimitFilter filter = new ApiRateLimitFilter(redisTemplate, false, 120);
+        ApiRateLimitFilter filter = new ApiRateLimitFilter(redisTemplate, false, 120, 1200);
 
         MockHttpServletResponse response = new MockHttpServletResponse();
 
@@ -98,7 +100,7 @@ class ApiRateLimitFilterTest {
         when(redisTemplate.boundValueOps(anyString())).thenReturn(valueOperations);
         when(valueOperations.increment())
                 .thenThrow(new RedisConnectionFailureException("Redis is down"));
-        ApiRateLimitFilter filter = new ApiRateLimitFilter(redisTemplate, true, 2);
+        ApiRateLimitFilter filter = new ApiRateLimitFilter(redisTemplate, true, 2, 1200);
 
         MockHttpServletResponse response = new MockHttpServletResponse();
 
@@ -110,7 +112,7 @@ class ApiRateLimitFilterTest {
     void attributesAuthenticatedRequestsToTheJwtSubjectNotTheIp() throws Exception {
         when(redisTemplate.boundValueOps(anyString())).thenReturn(valueOperations);
         when(valueOperations.increment()).thenReturn(1L);
-        ApiRateLimitFilter filter = new ApiRateLimitFilter(redisTemplate, true, 120);
+        ApiRateLimitFilter filter = new ApiRateLimitFilter(redisTemplate, true, 120, 1200);
 
         // The 3-arg constructor marks the token authenticated, like a real JWT filter would.
         SecurityContextHolder.getContext().setAuthentication(
@@ -129,7 +131,7 @@ class ApiRateLimitFilterTest {
     void attributesAnonymousRequestsToTheForwardedClientIp() throws Exception {
         when(redisTemplate.boundValueOps(anyString())).thenReturn(valueOperations);
         when(valueOperations.increment()).thenReturn(1L);
-        ApiRateLimitFilter filter = new ApiRateLimitFilter(redisTemplate, true, 120);
+        ApiRateLimitFilter filter = new ApiRateLimitFilter(redisTemplate, true, 120, 1200);
 
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setRemoteAddr("10.0.0.1");
@@ -139,5 +141,63 @@ class ApiRateLimitFilterTest {
         org.mockito.Mockito.verify(redisTemplate)
                 .boundValueOps(org.mockito.ArgumentMatchers.startsWith(
                         ApiRateLimitFilter.KEY_PREFIX + "ip:203.0.113.7:"));
+    }
+
+    @Test
+    void countsRequestsAgainstTheEffectiveOrganizationKey() throws Exception {
+        CurrentUserContext.set(7L, 42L, java.util.List.of("ORGADMIN"));
+        when(redisTemplate.boundValueOps(anyString())).thenReturn(valueOperations);
+        // 1st increment = the user key, 2nd = the org key
+        when(valueOperations.increment()).thenReturn(1L, 1L);
+        ApiRateLimitFilter filter = new ApiRateLimitFilter(redisTemplate, true, 120, 1200);
+
+        assertTrue(runFilter(filter, new MockHttpServletRequest(), new MockHttpServletResponse()));
+
+        org.mockito.Mockito.verify(redisTemplate)
+                .boundValueOps(org.mockito.ArgumentMatchers.startsWith(ApiRateLimitFilter.ORG_KEY_PREFIX + "42:"));
+    }
+
+    @Test
+    void answers429WhenTheOrganizationLimitIsExceededEvenIfTheUserIsUnderItsLimit() throws Exception {
+        CurrentUserContext.set(7L, 42L, java.util.List.of("ORGADMIN"));
+        when(redisTemplate.boundValueOps(anyString())).thenReturn(valueOperations);
+        when(valueOperations.increment()).thenReturn(1L, 1201L);
+        ApiRateLimitFilter filter = new ApiRateLimitFilter(redisTemplate, true, 120, 1200);
+
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        assertFalse(runFilter(filter, new MockHttpServletRequest(), response));
+        assertEquals(429, response.getStatus());
+        assertTrue(response.getContentAsString().contains("\"error\":\"Too Many Requests\""));
+    }
+
+    @Test
+    void skipsTheOrganizationLimitForSuperAdminsWithNoEffectiveOrganization() throws Exception {
+        // getEffectiveOrganizationId() is null for super admins (cross-tenant operation)
+        CurrentUserContext.set(7L, 42L, java.util.List.of("SUPERADMIN"));
+        when(redisTemplate.boundValueOps(anyString())).thenReturn(valueOperations);
+        when(valueOperations.increment()).thenReturn(1L);
+        ApiRateLimitFilter filter = new ApiRateLimitFilter(redisTemplate, true, 120, 1200);
+
+        assertTrue(runFilter(filter, new MockHttpServletRequest(), new MockHttpServletResponse()));
+
+        org.mockito.Mockito.verify(redisTemplate, org.mockito.Mockito.times(1))
+                .boundValueOps(anyString());
+        org.mockito.Mockito.verify(redisTemplate, org.mockito.Mockito.never())
+                .boundValueOps(org.mockito.ArgumentMatchers.startsWith(ApiRateLimitFilter.ORG_KEY_PREFIX));
+    }
+
+    @Test
+    void organizationLimitFailsOpenTogetherWithTheUserLimitWhenRedisIsDown() throws Exception {
+        CurrentUserContext.set(7L, 42L, java.util.List.of("ORGADMIN"));
+        when(redisTemplate.boundValueOps(anyString())).thenReturn(valueOperations);
+        when(valueOperations.increment())
+                .thenThrow(new RedisConnectionFailureException("Redis is down"));
+        ApiRateLimitFilter filter = new ApiRateLimitFilter(redisTemplate, true, 120, 1200);
+
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        assertTrue(runFilter(filter, new MockHttpServletRequest(), response));
+        assertEquals(HttpServletResponse.SC_OK, response.getStatus());
     }
 }

@@ -82,6 +82,24 @@ public class GlobalExceptionHandler {
         ));
     }
 
+    /**
+     * Licensing subscription gate: thrown by {@code LicensingContract.assertSubscriptionAllowsTransactions}
+     * (e.g. from sale draft creation) when the tenant's subscription state blocks new
+     * transactions. 409 CONFLICT, same semantics as the licensing module's own QuotaExceeded.
+     */
+    @ExceptionHandler(com.none.erp.licensing.domain.exception.LicensingExceptions.SubscriptionExpired.class)
+    public ResponseEntity<ApiErrorResponse> handleSubscriptionExpired(
+            com.none.erp.licensing.domain.exception.LicensingExceptions.SubscriptionExpired exception,
+            HttpServletRequest request
+    ) {
+        log.info("Subscription gate blocked operation at {}: {}", request.getRequestURI(), exception.getMessage());
+        return response(
+                HttpStatus.CONFLICT,
+                exception.getMessage(),
+                request.getRequestURI()
+        );
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<ApiErrorResponse> handleIllegalArgument(
             IllegalArgumentException exception,
