@@ -1,0 +1,282 @@
+{
+  "uid": "erp-backend",
+  "title": "ERP Backend (Spring Boot / Micrometer)",
+  "description": "Golden-signal dashboard for erp-backend. Metrics are scraped from /actuator/prometheus. Panels marked 'metric to be registered' reference Micrometer meters that are not emitted yet — the panel stays here so the alert/ops path is visible; the description names the metric to register.",
+  "tags": ["erp", "spring-boot", "micrometer"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": { "from": "now-6h", "to": "now" },
+  "editable": true,
+  "graphTooltip": 1,
+  "templating": {
+    "list": [
+      {
+        "name": "DS_PROMETHEUS",
+        "label": "Datasource",
+        "type": "datasource",
+        "query": "prometheus",
+        "refresh": 1,
+        "current": {},
+        "hide": 0
+      },
+      {
+        "name": "application",
+        "label": "Application",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+        "query": "label_values(http_server_requests_seconds_count, application)",
+        "refresh": 2,
+        "includeAll": true,
+        "multi": true,
+        "current": {}
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "HTTP request rate by uri and status",
+      "description": "Requests/s across all routes, split by uri and HTTP status. A rise in 5xx or 429 series is the first signal for the latency / rate-limit alerts (see grafana/alerting-rules.yaml).",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "fieldConfig": { "defaults": { "unit": "reqps", "custom": { "lineWidth": 1, "fillOpacity": 10, "showPoints": "never" } }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (uri, status) (rate(http_server_requests_seconds_count{application=~\"$application\"}[5m]))",
+          "legendFormat": "{{status}} {{uri}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "HTTP latency p95 / p99 by uri",
+      "description": "Tail latency from the http_server_requests_seconds_bucket histogram (Prometheus client supplies _bucket from the Spring Boot timer). Alert thresholds: p99 > 2s for 10m.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "fieldConfig": { "defaults": { "unit": "s", "custom": { "lineWidth": 1, "fillOpacity": 10, "showPoints": "never" } }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le, uri) (rate(http_server_requests_seconds_bucket{application=~\"$application\"}[5m])))",
+          "legendFormat": "p95 {{uri}}"
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.99, sum by (le, uri) (rate(http_server_requests_seconds_bucket{application=~\"$application\"}[5m])))",
+          "legendFormat": "p99 {{uri}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "429 rate-limited requests",
+      "description": "Requests rejected by ApiRateLimitFilter (Redis INCR+EXPIRE fixed window, app.rate-limit.requests-per-minute, default 120 rpm). Redis outages fail open, so 429s only appear while Redis is healthy and the client is over budget — a broad 429 spike across clients usually means a misconfigured caller or an attack, not a server fault.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "fieldConfig": { "defaults": { "unit": "reqps", "custom": { "lineWidth": 1, "fillOpacity": 20, "showPoints": "never" } }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (uri) (rate(http_server_requests_seconds_count{application=~\"$application\", status=\"429\"}[5m]))",
+          "legendFormat": "429 {{uri}}"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "JVM heap used vs max",
+      "description": "Heap used per memory area/pool (jvm_memory_used_bytes, area=heap) against the committed max. Alert: heap > 85% of max for 10m.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "fieldConfig": { "defaults": { "unit": "bytes", "custom": { "lineWidth": 1, "fillOpacity": 10, "showPoints": "never" } }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (id) (jvm_memory_used_bytes{application=~\"$application\", area=\"heap\"})",
+          "legendFormat": "used {{id}}"
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (id) (jvm_memory_max_bytes{application=~\"$application\", area=\"heap\"})",
+          "legendFormat": "max {{id}}"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "JVM GC pause (rate and max)",
+      "description": "jvm_gc_pause_seconds timer: allocation pressure shows up as rising pause rate; a max-spiking series means stop-the-world pauses hurting p99.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
+      "fieldConfig": { "defaults": { "unit": "s", "custom": { "lineWidth": 1, "fillOpacity": 10, "showPoints": "never" } }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (action, cause) (rate(jvm_gc_pause_seconds_sum{application=~\"$application\"}[5m]))",
+          "legendFormat": "{{action}} {{cause}}"
+        },
+        {
+          "refId": "B",
+          "expr": "max by (action, cause) (jvm_gc_pause_seconds_max{application=~\"$application\"})",
+          "legendFormat": "max {{action}} {{cause}}"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "JVM thread count",
+      "description": "Live threads and per-state breakdown. Thread-count climbing steadily is often a leaked executor or a stuck pool.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
+      "fieldConfig": { "defaults": { "unit": "short", "custom": { "lineWidth": 1, "fillOpacity": 10, "showPoints": "never" } }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "jvm_threads_live_threads{application=~\"$application\"}",
+          "legendFormat": "live"
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (state) (jvm_threads_states_threads{application=~\"$application\"})",
+          "legendFormat": "{{state}}"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "HikariCP connections (active / idle / pending)",
+      "description": "Pool state from Hikari metrics. spring.datasource.hikari.maximum-pool-size defaults to 20 (DB_POOL_MAX), so active approaching 20 and pending > 0 means pool exhaustion. Alert: pending > 5 for 5m.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 24 },
+      "fieldConfig": { "defaults": { "unit": "short", "custom": { "lineWidth": 1, "fillOpacity": 10, "showPoints": "never" } }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "hikaricp_connections_active{application=~\"$application\"}",
+          "legendFormat": "active"
+        },
+        {
+          "refId": "B",
+          "expr": "hikaricp_connections_idle{application=~\"$application\"}",
+          "legendFormat": "idle"
+        },
+        {
+          "refId": "C",
+          "expr": "hikaricp_connections_pending{application=~\"$application\"}",
+          "legendFormat": "pending"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "HikariCP pool utilization (%)",
+      "description": "active / max (spring.datasource.hikari.maximum-pool-size) and connection acquisition time (hikaricp_connections_timeout — creations that hit the 30s connection-timeout — and hikaricp_connections_creation_seconds). Sustained utilization near 100% means raise DB_POOL_MAX (within Postgres max_connections) or fix the slow query.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 24 },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "max": 1, "custom": { "lineWidth": 1, "fillOpacity": 10, "showPoints": "never" } }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "hikaricp_connections_active{application=~\"$application\"} / hikaricp_connections_max{application=~\"$application\"}",
+          "legendFormat": "pool utilization"
+        },
+        {
+          "refId": "B",
+          "expr": "hikaricp_connections_acquire_seconds{application=~\"$application\"}",
+          "legendFormat": "acquire wait (max s)",
+          "hide": true
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "Redis command latency (Lettuce)",
+      "description": "Lettuce client metrics auto-configured by Spring Boot (lettuce_command_completion_seconds / lettuce_command_firstresponse_seconds). If this panel is empty, the Lettuce Micrometer recorder is not wired; command latency then has to be judged indirectly via 429 rate and rate-limiter filter time. spring.data.redis timeout is 6000ms / connect-timeout 2000ms.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 32 },
+      "fieldConfig": { "defaults": { "unit": "s", "custom": { "lineWidth": 1, "fillOpacity": 10, "showPoints": "never" } }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (command) (rate(lettuce_command_completion_seconds_sum{application=~\"$application\"}[5m])) / sum by (command) (rate(lettuce_command_completion_seconds_count{application=~\"$application\"}[5m]))",
+          "legendFormat": "avg {{command}}"
+        },
+        {
+          "refId": "B",
+          "expr": "max by (command) (lettuce_command_completion_seconds_max{application=~\"$application\"})",
+          "legendFormat": "max {{command}}"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "Outbox relay backlog (metric to be registered)",
+      "description": "PANEL SKELETON — metric not emitted yet. Register a Micrometer Gauge named 'erp.outbox.backlog' (renders as erp_outbox_backlog) counting outbox_events rows with status IN ('PENDING','FAILED','PROCESSING') that are older than the relay claim timeout (erp.outbox.relay.claim-timeout-seconds, 300s), plus 'erp.outbox.relay.published.total' from OutboxRelay. Until then, check backlog via SQL: SELECT status, count(*) FROM outbox_events WHERE status <> 'PUBLISHED' GROUP BY status; relay is configured by erp.outbox.relay.* (enabled, fixed-delay-ms=5000, batch-size=100, max-attempts=8).",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 32 },
+      "fieldConfig": { "defaults": { "unit": "short", "custom": { "lineWidth": 1, "fillOpacity": 10, "showPoints": "never" } }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "erp_outbox_backlog{application=~\"$application\"}",
+          "legendFormat": "backlog"
+        },
+        {
+          "refId": "B",
+          "expr": "erp_outbox_dead_letter_total{application=~\"$application\"}",
+          "legendFormat": "dead letter"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "title": "Accounting ledger failures (metric to be registered)",
+      "description": "PANEL SKELETON — metric not emitted yet. ledger_failures rows (V536__accounting_ledger_failures.sql) are the durable worklist for AFTER_COMMIT posting listeners that failed; register Counter 'erp.ledger.failures' incremented per row, or scrape the table into a Gauge 'erp.ledger.failures.open'. Until then, reconcile via SQL: SELECT organization_id, aggregate_type, event_type, count(*) FROM ledger_failures GROUP BY 1,2,3; re-drive the affected aggregates after fixing the root cause — the source document is already committed and must not be rolled back.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 40 },
+      "fieldConfig": { "defaults": { "unit": "short", "custom": { "lineWidth": 1, "fillOpacity": 10, "showPoints": "never" } }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (aggregate_type, event_type) (rate(erp_ledger_failures_total{application=~\"$application\"}[15m]))",
+          "legendFormat": "{{aggregate_type}} {{event_type}}"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "title": "Login lockout rate (metric to be registered)",
+      "description": "PANEL SKELETON — metric not emitted yet. Login lockout is enforced by the SEC-2 counters backed by Redis under security.login.* (max-attempts=5 per identifier, attempt-window-seconds=900, lock-seconds=900). Register Counter 'erp.login.lockouts' incremented when an identifier is locked. Until then, monitor via Redis: key pattern for the login-attempt counter plus 429s on the auth endpoints in the '429 rate-limited requests' panel.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 40 },
+      "fieldConfig": { "defaults": { "unit": "ops", "custom": { "lineWidth": 1, "fillOpacity": 10, "showPoints": "never" } }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(erp_login_lockouts_total{application=~\"$application\"}[5m]))",
+          "legendFormat": "lockouts/s"
+        },
+        {
+          "refId": "B",
+          "expr": "sum(rate(http_server_requests_seconds_count{application=~\"$application\", uri=~\"/api/auth.*\", status=\"401\"}[5m]))",
+          "legendFormat": "auth 401/s"
+        }
+      ]
+    }
+  ]
+}

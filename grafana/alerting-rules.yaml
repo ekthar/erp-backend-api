@@ -1,0 +1,78 @@
+# Prometheus alerting rules for erp-backend.
+# Metrics are the standard Spring Boot Micrometer meters scraped from /actuator/prometheus.
+# Import into Prometheus (rule_files) or Alertmanager-managed ruler (e.g. Grafana Mimir / Loki ruler).
+# Panels in erp-backend-dashboard.json visualize the same series.
+groups:
+  - name: erp-backend-latency
+    rules:
+      - alert: ErpBackendP99LatencyHigh
+        expr: |
+          histogram_quantile(0.99,
+            sum by (le) (rate(http_server_requests_seconds_bucket[5m]))
+          ) > 2
+        for: 10m
+        labels:
+          severity: warning
+          service: erp-backend
+        annotations:
+          summary: "erp-backend p99 latency above 2s for 10m"
+          description: "p99 of http_server_requests_seconds has been over 2 seconds for 10 minutes. Check the p95/p99 panel by uri, HikariCP pool utilization, and pg_stat_activity for long queries."
+
+  - name: erp-backend-errors
+    rules:
+      - alert: ErpBackend5xxRateHigh
+        expr: |
+          (
+            sum(rate(http_server_requests_seconds_count{status=~"5.."}[5m]))
+          ) / clamp_min(
+            sum(rate(http_server_requests_seconds_count[5m])),
+            0.001
+          ) > 0.01
+        for: 5m
+        labels:
+          severity: critical
+          service: erp-backend
+        annotations:
+          summary: "erp-backend 5xx rate above 1% for 5m"
+          description: "Server error rate exceeds 1% of all requests. Correlate with recent deploys, Flyway migration failures, and ledger_failures rows; follow docs/runbooks/incident-runbook.md (app 5xx spike section)."
+
+      - alert: ErpBackend429Spike
+        expr: |
+          sum(rate(http_server_requests_seconds_count{status="429"}[5m])) > 20
+        for: 5m
+        labels:
+          severity: warning
+          service: erp-backend
+        annotations:
+          summary: "erp-backend rate-limit 429 spike"
+          description: "More than 20 requests/s rejected by ApiRateLimitFilter for 5 minutes. A single client over app.rate-limit.requests-per-minute (default 120 rpm) is expected; a broad spike across uris suggests a bad client, retry storm, or brute-force attempt (cross-check the login lockout panel and Redis attempt counters)."
+
+  - name: erp-backend-database
+    rules:
+      - alert: ErpBackendHikariPendingConnections
+        expr: hikaricp_connections_pending > 5
+        for: 5m
+        labels:
+          severity: critical
+          service: erp-backend
+        annotations:
+          summary: "erp-backend Hikari pool exhaustion (pending > 5)"
+          description: "Threads are queueing for a connection for 5 minutes (spring.datasource.hikari.maximum-pool-size default 20). Find the long queries via pg_stat_activity; do not raise DB_POOL_MAX past Postgres max_connections headroom. See docs/runbooks/incident-runbook.md (DB pool exhaustion section)."
+
+  - name: erp-backend-jvm
+    rules:
+      - alert: ErpBackendJvmHeapHigh
+        expr: |
+          (
+            sum(jvm_memory_used_bytes{area="heap"})
+          ) / clamp_min(
+            sum(jvm_memory_max_bytes{area="heap"}),
+            1
+          ) > 0.85
+        for: 10m
+        labels:
+          severity: warning
+          service: erp-backend
+        annotations:
+          summary: "erp-backend JVM heap above 85% for 10m"
+          description: "Heap usage is over 85% of max for 10 minutes — risk of GC thrash (check the GC pause panel) or OOM. Take a heap dump before restarting if possible."
