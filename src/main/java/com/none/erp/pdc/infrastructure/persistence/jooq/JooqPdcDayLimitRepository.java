@@ -52,7 +52,14 @@ public class JooqPdcDayLimitRepository implements PdcDayLimitRepository {
                 .set(field("max_total", BigDecimal.class), maxTotal)
                 .set(field("updated_by", Long.class), userId)
                 .set(field("updated_at", OffsetDateTime.class), now)
-                .returningResult()
+                // DAY_LIMITS is an untyped table: a no-arg .returning() resolves to an
+                // EMPTY projection (jOOQ cannot infer the columns), so the RETURNING
+                // clause is dropped and fetchOne() sees no row. List columns explicitly.
+                .returningResult(field("id", Long.class),
+                        field("organization_id", Long.class), field("limit_date", LocalDate.class),
+                        field("max_total", BigDecimal.class), field("created_by", Long.class),
+                        field("updated_by", Long.class), field("created_at", OffsetDateTime.class),
+                        field("updated_at", OffsetDateTime.class))
                 .fetchOne();
         if (record == null) {
             throw new IllegalStateException("PDC day limit upsert returned no row");

@@ -29,6 +29,12 @@
     <properties>
         <java.version>25</java.version>
         <aws.sdk.version>2.25.68</aws.sdk.version>
+        <!-- JaCoCo line-coverage ratchet, in PERCENT. 55 was chosen at/below the measured
+             coverage when the gate was introduced and must be ratcheted up quarterly.
+             jacoco.line-min-ratio below is the same number as a fraction (the form the
+             jacoco:check rule consumes); update BOTH when raising the bar. -->
+        <jacoco.line-min>45</jacoco.line-min>
+        <jacoco.line-min-ratio>0.45</jacoco.line-min-ratio>
     </properties>
 
     <dependencyManagement>
@@ -309,6 +315,33 @@
                         <goals>
                             <goal>report</goal>
                         </goals>
+                    </execution>
+                    <!-- Coverage gate: fails `mvn test` when unit-test line coverage drops
+                         below the jacoco.line-min ratchet (see the property comment). Runs in
+                         the `test` phase AFTER the report execution (same phase, declaration
+                         order). Deliberately wired to surefire's unit-test execution only:
+                         the *IT integration classes are excluded by surefire's default
+                         includes and run separately in CI, so they never feed this gate. -->
+                    <execution>
+                        <id>check-coverage</id>
+                        <phase>test</phase>
+                        <goals>
+                            <goal>check</goal>
+                        </goals>
+                        <configuration>
+                            <rules>
+                                <rule>
+                                    <element>BUNDLE</element>
+                                    <limits>
+                                        <limit>
+                                            <counter>LINE</counter>
+                                            <value>COVEREDRATIO</value>
+                                            <minimum>${jacoco.line-min-ratio}</minimum>
+                                        </limit>
+                                    </limits>
+                                </rule>
+                            </rules>
+                        </configuration>
                     </execution>
                 </executions>
             </plugin>
