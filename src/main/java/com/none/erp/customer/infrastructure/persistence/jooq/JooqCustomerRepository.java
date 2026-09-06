@@ -70,6 +70,10 @@ public class JooqCustomerRepository implements CustomerRepository {
                 .set(field("customer_group_id", Long.class), customer.getCustomerGroupId())
                 .set(field("credit_limit", BigDecimal.class), customer.getCreditLimit())
                 .set(field("credit_days", Integer.class), customer.getCreditDays())
+                .set(field("customer_type", String.class), customer.getCustomerType())
+                .set(field("bill_wise_enabled", Boolean.class), customer.isBillWiseEnabled())
+                .set(field("route_code", String.class), customer.getRouteCode())
+                .set(field("ecommerce_flag", Boolean.class), customer.isEcommerceFlag())
                 .set(field("created_at", OffsetDateTime.class), customer.getCreatedAt())
                 .set(field("updated_at", OffsetDateTime.class), customer.getUpdatedAt())
                 .set(field("version", Long.class), 0L)
@@ -118,6 +122,10 @@ public class JooqCustomerRepository implements CustomerRepository {
                 field("customers.customer_group_id", Long.class).as("customer_group_id"),
                 field("customers.credit_limit", BigDecimal.class).as("credit_limit"),
                 field("customers.credit_days", Integer.class).as("credit_days"),
+                field("customers.customer_type", String.class).as("customer_type"),
+                field("customers.bill_wise_enabled", Boolean.class).as("bill_wise_enabled"),
+                field("customers.route_code", String.class).as("route_code"),
+                field("customers.ecommerce_flag", Boolean.class).as("ecommerce_flag"),
                 field("parties.is_active", Boolean.class).as("is_active"),
                 field("customers.version", Long.class).as("version"),
                 field("parties.created_at", OffsetDateTime.class).as("created_at"),
@@ -152,6 +160,10 @@ public class JooqCustomerRepository implements CustomerRepository {
                 .set(field("customer_group_id", Long.class), customer.getCustomerGroupId())
                 .set(field("credit_limit", BigDecimal.class), customer.getCreditLimit())
                 .set(field("credit_days", Integer.class), customer.getCreditDays())
+                .set(field("customer_type", String.class), customer.getCustomerType())
+                .set(field("bill_wise_enabled", Boolean.class), customer.isBillWiseEnabled())
+                .set(field("route_code", String.class), customer.getRouteCode())
+                .set(field("ecommerce_flag", Boolean.class), customer.isEcommerceFlag())
                 .set(field("updated_at", OffsetDateTime.class), customer.getUpdatedAt())
                 .set(field("version", Long.class), field("version", Long.class).add(1L))
                 .where(field("party_id", Long.class).eq(customer.getId()))
@@ -370,6 +382,10 @@ public class JooqCustomerRepository implements CustomerRepository {
                 record.get(field("tax_number", String.class)), record.get(field("phone", String.class)),
                 record.get(field("email", String.class)), record.get(field("customer_group_id", Long.class)),
                 record.get(field("credit_limit", BigDecimal.class)), record.get(field("credit_days", Integer.class)),
+                record.get(field("customer_type", String.class)),
+                Boolean.TRUE.equals(record.get(field("bill_wise_enabled", Boolean.class))),
+                record.get(field("route_code", String.class)),
+                Boolean.TRUE.equals(record.get(field("ecommerce_flag", Boolean.class))),
                 Boolean.TRUE.equals(record.get(field("is_active", Boolean.class))), record.get(field("version", Long.class)),
                 record.get(field("created_at", OffsetDateTime.class)), record.get(field("updated_at", OffsetDateTime.class)),
                 record.get(field("created_by", Long.class)), record.get(field("updated_by", Long.class)), addresses);

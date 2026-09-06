@@ -77,6 +77,21 @@ public class JooqAccountingRepository implements AccountingRepository {
         return groups.updateGroup(group, expectedVersion);
     }
 
+    @Override
+    public boolean hasChildGroups(Long id, Long organizationId) {
+        return groups.hasChildGroups(id, organizationId);
+    }
+
+    @Override
+    public boolean hasAccounts(Long id, Long organizationId) {
+        return groups.hasAccounts(id, organizationId);
+    }
+
+    @Override
+    public boolean deleteGroup(Long id, Long organizationId) {
+        return groups.deleteGroup(id, organizationId);
+    }
+
     // --- Accounts -------------------------------------------------------------
 
     @Override
@@ -112,6 +127,16 @@ public class JooqAccountingRepository implements AccountingRepository {
     @Override
     public boolean accountIsActive(Long accountId, Long organizationId) {
         return accounts.accountIsActive(accountId, organizationId);
+    }
+
+    @Override
+    public boolean hasPostedJournalLines(Long accountId, Long organizationId) {
+        return accounts.hasPostedJournalLines(accountId, organizationId);
+    }
+
+    @Override
+    public boolean deleteAccount(Long id, Long organizationId) {
+        return accounts.deleteAccount(id, organizationId);
     }
 
     // --- Posting rules --------------------------------------------------------

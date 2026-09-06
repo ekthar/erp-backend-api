@@ -45,6 +45,8 @@ public class AccountingService {
 
     private static final String GROUP_ENTITY = "ACCOUNT_GROUP";
     private static final String ACCOUNT_ENTITY = "ACCOUNT";
+    /** Upper bound for CSV exports; large enough for any realistic chart of accounts. */
+    private static final int EXPORT_LIMIT = 10_000;
 
     private final AccountingRepository repository;
     private final JournalPostingEngine postingEngine;
@@ -77,7 +79,8 @@ public class AccountingService {
         accountGroupParentValidator.validate(request.parentId(), org, null);
         OffsetDateTime now = OffsetDateTime.now();
         AccountGroup saved = repository.createGroup(new AccountGroup(null, org, request.parentId(), code,
-                request.name().trim(), normalized(request.groupType()), false, true, 0L, now, now, userId(), userId()));
+                request.name().trim(), nullableShortName(request.shortName()), normalized(request.groupType()),
+                false, true, 0L, now, now, userId(), userId()));
         audit.write(org, userId(), GROUP_ENTITY, saved.getId(), ActionType.CREATE.name(), null, jsonGroup(saved));
         return group(saved);
     }
@@ -90,6 +93,7 @@ public class AccountingService {
         accountGroupParentValidator.validate(request.parentId(), org, id);
         String before = jsonGroup(existing);
         existing.setName(request.name().trim());
+        existing.setShortName(nullableShortName(request.shortName()));
         existing.setParentId(request.parentId());
         if (request.groupType() != null && !request.groupType().isBlank()) {
             existing.setGroupType(normalized(request.groupType()));
@@ -107,6 +111,26 @@ public class AccountingService {
     public AccountingDto.AccountGroupResponse getGroup(Long id) {
         return group(repository.findGroup(id, effectiveOrganizationId())
                 .orElseThrow(() -> new AccountingExceptions.NotFound("Account group", id)));
+    }
+
+    @Transactional
+    public void deleteGroup(Long id) {
+        Long org = organizationId();
+        AccountGroup existing = repository.findGroup(id, org)
+                .orElseThrow(() -> new AccountingExceptions.NotFound("Account group", id));
+        if (existing.isSystem()) {
+            throw new AccountingExceptions.InUse("System account group " + id + " cannot be deleted");
+        }
+        if (repository.hasChildGroups(id, org)) {
+            throw new AccountingExceptions.InUse("Account group " + id + " still has child groups");
+        }
+        if (repository.hasAccounts(id, org)) {
+            throw new AccountingExceptions.InUse("Account group " + id + " still has accounts");
+        }
+        if (!repository.deleteGroup(id, org)) {
+            throw new AccountingExceptions.VersionConflict("Account group", id);
+        }
+        audit.write(org, userId(), GROUP_ENTITY, id, ActionType.DELETE.name(), jsonGroup(existing), null);
     }
 
     @Transactional(readOnly = true)
@@ -168,6 +192,20 @@ public class AccountingService {
                 .orElseThrow(() -> new AccountingExceptions.NotFound("Account", id)));
     }
 
+    @Transactional
+    public void deleteAccount(Long id) {
+        Long org = organizationId();
+        Account existing = repository.findAccount(id, org)
+                .orElseThrow(() -> new AccountingExceptions.NotFound("Account", id));
+        if (repository.hasPostedJournalLines(id, org)) {
+            throw new AccountingExceptions.InUse("Account " + id + " has posted journal lines and cannot be deleted");
+        }
+        if (!repository.deleteAccount(id, org)) {
+            throw new AccountingExceptions.VersionConflict("Account", id);
+        }
+        audit.write(org, userId(), ACCOUNT_ENTITY, id, ActionType.DELETE.name(), jsonAccount(existing), null);
+    }
+
     @Transactional(readOnly = true)
     public PageResponse<AccountingDto.AccountResponse> listAccounts(int page, int size) {
         PageRequestValidator.validate(page, size);
@@ -176,6 +214,47 @@ public class AccountingService {
         List<AccountingDto.AccountResponse> content = repository
                 .listAccounts(org, size, page * size).stream().map(this::account).toList();
         return PageResponse.of(content, page, size, total);
+    }
+
+    // --- CSV exports ----------------------------------------------------------
+
+    /** All account groups of the effective scope as CSV (header row included). */
+    @Transactional(readOnly = true)
+    public String exportGroupsCsv() {
+        Long org = effectiveOrganizationId();
+        DataScopeType scope = securityUtils.resolveDataScopeForPermission("accounting:read");
+        StringBuilder csv = new StringBuilder("id,parentId,code,short_name,name,group_type,is_system,is_active,version\n");
+        for (AccountGroup g : repository.listGroups(org, EXPORT_LIMIT, 0, scope)) {
+            csv.append(csvCell(g.getId())).append(',')
+                    .append(csvCell(g.getParentId())).append(',')
+                    .append(csvCell(g.getCode())).append(',')
+                    .append(csvCell(g.getShortName())).append(',')
+                    .append(csvCell(g.getName())).append(',')
+                    .append(csvCell(g.getGroupType())).append(',')
+                    .append(g.isSystem()).append(',')
+                    .append(g.isActive()).append(',')
+                    .append(g.getVersion()).append('\n');
+        }
+        return csv.toString();
+    }
+
+    /** All accounts of the effective scope as CSV (header row included). */
+    @Transactional(readOnly = true)
+    public String exportAccountsCsv() {
+        Long org = effectiveOrganizationId();
+        StringBuilder csv = new StringBuilder(
+                "id,account_group_id,code,name,account_type,currency,is_control_account,is_active\n");
+        for (Account a : repository.listAccounts(org, EXPORT_LIMIT, 0)) {
+            csv.append(csvCell(a.getId())).append(',')
+                    .append(csvCell(a.getAccountGroupId())).append(',')
+                    .append(csvCell(a.getCode())).append(',')
+                    .append(csvCell(a.getName())).append(',')
+                    .append(csvCell(a.getAccountType())).append(',')
+                    .append(csvCell(a.getCurrency())).append(',')
+                    .append(a.isControlAccount()).append(',')
+                    .append(a.isActive()).append('\n');
+        }
+        return csv.toString();
     }
 
     // --- Journal posting ------------------------------------------------------
@@ -243,6 +322,22 @@ public class AccountingService {
         return value.trim().toUpperCase(Locale.ROOT);
     }
 
+    private String nullableShortName(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    /** CSV quoting: wrap in quotes only when required, escaping embedded quotes. */
+    private String csvCell(Object value) {
+        if (value == null) {
+            return "";
+        }
+        String text = String.valueOf(value);
+        if (text.contains(",") || text.contains("\"") || text.contains("\n") || text.contains("\r")) {
+            return '"' + text.replace("\"", "\"\"") + '"';
+        }
+        return text;
+    }
+
     private BigDecimal money(BigDecimal value) {
         return (value == null ? BigDecimal.ZERO : value).setScale(2, RoundingMode.HALF_UP);
     }
@@ -250,8 +345,8 @@ public class AccountingService {
 
     private AccountingDto.AccountGroupResponse group(AccountGroup g) {
         return new AccountingDto.AccountGroupResponse(g.getId(), g.getOrganizationId(), g.getParentId(),
-                g.getCode(), g.getName(), g.getGroupType(), g.isSystem(), g.isActive(), g.getVersion(),
-                g.getCreatedAt(), g.getUpdatedAt());
+                g.getCode(), g.getName(), g.getShortName(), g.getGroupType(), g.isSystem(), g.isActive(),
+                g.getVersion(), g.getCreatedAt(), g.getUpdatedAt());
     }
 
     private AccountingDto.AccountResponse account(Account a) {
@@ -278,6 +373,7 @@ public class AccountingService {
         m.put("parentId", g.getParentId());
         m.put("code", g.getCode());
         m.put("name", g.getName());
+        m.put("shortName", g.getShortName());
         m.put("groupType", g.getGroupType());
         m.put("active", g.isActive());
         m.put("version", g.getVersion());

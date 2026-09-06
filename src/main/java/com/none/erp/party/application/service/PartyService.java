@@ -25,10 +25,15 @@ public class PartyService {
 
     /**
      * Party types owned by dedicated modules. Their base rows must stay consistent with the
-     * subtype tables, so the generic Party API refuses to write them (HTTP 400) and directs
-     * callers to /api/v1/customers or /api/v1/suppliers instead.
+     * subtype tables, so the generic Party API refuses to write them (HTTP 400/409) and directs
+     * callers to /api/v1/customers or /api/v1/suppliers instead. {@code BOTH} is NOT managed by
+     * a dedicated module: it is the dual customer+supplier role and is a first-class type the
+     * generic Party API creates and maintains directly.
      */
     private static final Set<String> MANAGED_TYPES = Set.of("CUSTOMER", "SUPPLIER");
+
+    /** Dual-role party type: acts as both customer and supplier. */
+    public static final String DUAL_ROLE_TYPE = "BOTH";
 
     private final PartyRepository repository;
     private final AuditLogWriter auditLogWriter;

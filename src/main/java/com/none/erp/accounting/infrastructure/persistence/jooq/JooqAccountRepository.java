@@ -119,6 +119,28 @@ public class JooqAccountRepository implements AccountRepository {
                 .and(field("is_active", Boolean.class).eq(true)));
     }
 
+    @Override
+    public boolean hasPostedJournalLines(Long accountId, Long organizationId) {
+        // Only POSTED entries block deletion: DRAFT lines are provisional and VOID entries
+        // have no ledger effect, so an account touched only by those may still be removed.
+        return accountId != null && dsl.fetchExists(selectOne()
+                .from(table("journal_entry_lines"))
+                .join(table("journal_entries"))
+                .on(field("journal_entry_lines.journal_entry_id", Long.class)
+                        .eq(field("journal_entries.id", Long.class)))
+                .where(field("journal_entry_lines.account_id", Long.class).eq(accountId))
+                .and(field("journal_entries.organization_id", Long.class).eq(organizationId))
+                .and(field("journal_entries.status", String.class).eq("POSTED")));
+    }
+
+    @Override
+    public boolean deleteAccount(Long id, Long organizationId) {
+        return dsl.deleteFrom(table("accounts"))
+                .where(field("id", Long.class).eq(id))
+                .and(field("organization_id", Long.class).eq(organizationId))
+                .execute() == 1;
+    }
+
     private Account mapAccount(Record row) {
         return new Account(row.get("id", Long.class), row.get("organization_id", Long.class),
                 row.get("account_group_id", Long.class), row.get("code", String.class), row.get("name", String.class),

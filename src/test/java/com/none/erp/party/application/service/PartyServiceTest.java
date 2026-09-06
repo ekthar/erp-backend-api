@@ -70,6 +70,35 @@ class PartyServiceTest {
     }
 
     @Test
+    void createsDualRoleParty() {
+        when(repository.codeExists(42L, "DUAL1", null)).thenReturn(false);
+        when(repository.create(any(Party.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        PartyDto.PartyResponse response = service.create(
+                new PartyDto.CreatePartyRequest(
+                        "BOTH", "dual1", "Legal", "Display", null, null, null));
+
+        assertThat(response.partyType()).isEqualTo("BOTH");
+        assertThat(response.code()).isEqualTo("DUAL1");
+    }
+
+    @Test
+    void allowsUpdatingDualRoleParty() {
+        OffsetDateTime now = OffsetDateTime.now();
+        Party dualRole = new Party(
+                9L, 42L, "BOTH", "DUAL1", "Legal", "Display",
+                null, null, null, true, now, now, 7L, 7L);
+        when(repository.findById(42L, 9L)).thenReturn(Optional.of(dualRole));
+        when(repository.update(any(Party.class))).thenAnswer(invocation -> Optional.of(invocation.getArgument(0)));
+
+        PartyDto.PartyResponse response = service.update(9L,
+                new PartyDto.UpdatePartyRequest("Legal Updated", "Display", null, null, null, true));
+
+        assertThat(response.legalName()).isEqualTo("Legal Updated");
+    }
+
+    @Test
     void returnsNotFoundForMissingParty() {
         when(repository.findById(42L, 9L)).thenReturn(Optional.empty());
 

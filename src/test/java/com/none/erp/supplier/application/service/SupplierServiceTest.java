@@ -66,10 +66,31 @@ class SupplierServiceTest {
                         null,
                         "S-001",
                         30,
-                        new BigDecimal("100.00")));
+                        new BigDecimal("100.00"),
+                        "b2b",
+                        true,
+                        "RT-9"));
 
         assertThat(response.code()).isEqualTo("SUP1");
         assertThat(response.supplierCode()).isEqualTo("S-001");
+        assertThat(response.supplierType()).isEqualTo("B2B");
+        assertThat(response.billWiseEnabled()).isTrue();
+        assertThat(response.routeCode()).isEqualTo("RT-9");
+    }
+
+    @Test
+    void createDefaultsSupplierTypeToB2B() {
+        when(repository.codeExists(42L, "SUP2", null)).thenReturn(false);
+        when(repository.create(any(Supplier.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        SupplierDto.SupplierResponse response = service.create(
+                new SupplierDto.CreateSupplierRequest(
+                        "SUP2", "Legal", "Display", null, null, null, null, null,
+                        new BigDecimal("10.00"), null, null, null));
+
+        assertThat(response.supplierType()).isEqualTo("B2B");
+        assertThat(response.billWiseEnabled()).isFalse();
     }
 
     @Test
@@ -79,7 +100,7 @@ class SupplierServiceTest {
         assertThatThrownBy(() -> service.create(
                 new SupplierDto.CreateSupplierRequest(
                         "SUP1", "Legal", "Display", null, null, null, null, null,
-                        new BigDecimal("10.00"))))
+                        new BigDecimal("10.00"), null, null, null)))
                 .isInstanceOf(SupplierExceptions.AlreadyExists.class);
         verifyNoInteractions(auditLogWriter);
     }
@@ -101,7 +122,7 @@ class SupplierServiceTest {
         assertThatThrownBy(() -> service.update(9L,
                 new SupplierDto.UpdateSupplierRequest(
                         "Legal", "Display", null, null, null, null, null,
-                        new BigDecimal("50.00"), true, 7L)))
+                        new BigDecimal("50.00"), null, null, null, true, 7L)))
                 .isInstanceOf(SupplierExceptions.VersionConflict.class);
     }
 
@@ -109,7 +130,7 @@ class SupplierServiceTest {
         OffsetDateTime now = OffsetDateTime.now();
         return new Supplier(
                 id, 42L, "SUP1", "Legal", "Display", null, null, null, "S-001", 30,
-                new BigDecimal("100.00"), true, version, now, now, 7L, 7L);
+                new BigDecimal("100.00"), "B2B", false, null, true, version, now, now, 7L, 7L);
     }
 
     @Test

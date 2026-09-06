@@ -51,8 +51,13 @@ class AccountingServiceTest {
     }
 
     private AccountGroup group(Long id, Long org, Long version, Long parentId) {
+        return group(id, org, version, parentId, false);
+    }
+
+    private AccountGroup group(Long id, Long org, Long version, Long parentId, boolean system) {
         OffsetDateTime now = OffsetDateTime.now();
-        return new AccountGroup(id, org, parentId, "ASSETS", "Assets", "ASSET", false, true, version, now, now, 1L, 1L);
+        return new AccountGroup(id, org, parentId, "ASSETS", "Assets", "AST", "ASSET", system, true,
+                version, now, now, 1L, 1L);
     }
 
     private Account account(Long id, Long org, Long version) {
@@ -127,7 +132,7 @@ class AccountingServiceTest {
         CurrentUserContext.set(7L, 42L);
         when(repository.findGroup(100L, 42L)).thenReturn(Optional.of(group(100L, 42L, 1L, null)));
         assertThatThrownBy(() -> service.updateGroup(100L,
-                new AccountingDto.UpdateAccountGroupRequest("Assets", 100L, "ASSET", true, 1L)))
+                new AccountingDto.UpdateAccountGroupRequest("Assets", "AST", 100L, "ASSET", true, 1L)))
                 .isInstanceOf(AccountingExceptions.SelfParent.class);
         verify(repository, never()).updateGroup(any(), any());
     }
@@ -139,7 +144,7 @@ class AccountingServiceTest {
         when(repository.existsGroupId(101L, 42L)).thenReturn(true);
         when(repository.findGroup(101L, 42L)).thenReturn(Optional.of(group(101L, 42L, 1L, 100L)));
         assertThatThrownBy(() -> service.updateGroup(100L,
-                new AccountingDto.UpdateAccountGroupRequest("Assets", 101L, "ASSET", true, 3L)))
+                new AccountingDto.UpdateAccountGroupRequest("Assets", "AST", 101L, "ASSET", true, 3L)))
                 .isInstanceOf(AccountingExceptions.Cycle.class);
         verify(repository, never()).updateGroup(any(), any());
     }
@@ -149,5 +154,71 @@ class AccountingServiceTest {
         CurrentUserContext.set(7L, 42L);
         when(repository.findAccount(999L, 42L)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.getAccount(999L)).isInstanceOf(AccountingExceptions.NotFound.class);
+    }
+
+    @Test
+    void deleteGroupRejectsSystemGroups() {
+        CurrentUserContext.set(7L, 42L);
+        when(repository.findGroup(100L, 42L)).thenReturn(Optional.of(group(100L, 42L, 1L, null, true)));
+        assertThatThrownBy(() -> service.deleteGroup(100L))
+                .isInstanceOf(AccountingExceptions.InUse.class)
+                .hasMessageContaining("System");
+        verify(repository, never()).deleteGroup(any(), any());
+    }
+
+    @Test
+    void deleteGroupRejectsGroupWithChildren() {
+        CurrentUserContext.set(7L, 42L);
+        when(repository.findGroup(100L, 42L)).thenReturn(Optional.of(group(100L, 42L, 1L, null)));
+        when(repository.hasChildGroups(100L, 42L)).thenReturn(true);
+        assertThatThrownBy(() -> service.deleteGroup(100L))
+                .isInstanceOf(AccountingExceptions.InUse.class)
+                .hasMessageContaining("child");
+        verify(repository, never()).deleteGroup(any(), any());
+    }
+
+    @Test
+    void deleteGroupRejectsGroupWithAccounts() {
+        CurrentUserContext.set(7L, 42L);
+        when(repository.findGroup(100L, 42L)).thenReturn(Optional.of(group(100L, 42L, 1L, null)));
+        when(repository.hasChildGroups(100L, 42L)).thenReturn(false);
+        when(repository.hasAccounts(100L, 42L)).thenReturn(true);
+        assertThatThrownBy(() -> service.deleteGroup(100L))
+                .isInstanceOf(AccountingExceptions.InUse.class)
+                .hasMessageContaining("accounts");
+        verify(repository, never()).deleteGroup(any(), any());
+    }
+
+    @Test
+    void deleteGroupRemovesUnreferencedGroupAndAudits() {
+        CurrentUserContext.set(7L, 42L);
+        when(repository.findGroup(100L, 42L)).thenReturn(Optional.of(group(100L, 42L, 1L, null)));
+        when(repository.hasChildGroups(100L, 42L)).thenReturn(false);
+        when(repository.hasAccounts(100L, 42L)).thenReturn(false);
+        when(repository.deleteGroup(100L, 42L)).thenReturn(true);
+        service.deleteGroup(100L);
+        verify(audit).write(eq(42L), eq(7L), eq("ACCOUNT_GROUP"), eq(100L), eq("DELETE"), anyString(), isNull());
+    }
+
+    @Test
+    void deleteAccountRejectsAccountWithPostedJournalLines() {
+        CurrentUserContext.set(7L, 42L);
+        when(repository.findAccount(200L, 42L)).thenReturn(Optional.of(account(200L, 42L, 3L)));
+        when(repository.hasPostedJournalLines(200L, 42L)).thenReturn(true);
+        assertThatThrownBy(() -> service.deleteAccount(200L))
+                .isInstanceOf(AccountingExceptions.InUse.class)
+                .hasMessageContaining("posted journal lines");
+        verify(repository, never()).deleteAccount(any(), any());
+    }
+
+    @Test
+    void createGroupPersistsShortName() {
+        CurrentUserContext.set(7L, 42L);
+        when(repository.existsGroupCode("ASSETS", 42L)).thenReturn(false);
+        when(repository.createGroup(any())).thenAnswer(i -> i.getArgument(0));
+        var response = service.createGroup(new AccountingDto.CreateAccountGroupRequest(
+                null, " assets ", "Assets", "AST", "asset"));
+        assertThat(response.shortName()).isEqualTo("AST");
+        verify(repository).createGroup(any());
     }
 }

@@ -44,6 +44,28 @@ public class JooqAccountGroupRepository implements AccountGroupRepository {
     }
 
     @Override
+    public boolean hasChildGroups(Long id, Long organizationId) {
+        return dsl.fetchExists(selectOne().from(table("account_groups"))
+                .where(field("parent_id", Long.class).eq(id))
+                .and(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId)));
+    }
+
+    @Override
+    public boolean hasAccounts(Long id, Long organizationId) {
+        return dsl.fetchExists(selectOne().from(table("accounts"))
+                .where(field("account_group_id", Long.class).eq(id))
+                .and(field("organization_id", Long.class).eq(organizationId)));
+    }
+
+    @Override
+    public boolean deleteGroup(Long id, Long organizationId) {
+        return dsl.deleteFrom(table("account_groups"))
+                .where(field("id", Long.class).eq(id))
+                .and(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId))
+                .execute() == 1;
+    }
+
+    @Override
     public Optional<AccountGroup> findGroup(Long id, Long organizationId) {
         Record row = dsl.select().from(table("account_groups"))
                 .where(field("id", Long.class).eq(id))
@@ -86,6 +108,7 @@ public class JooqAccountGroupRepository implements AccountGroupRepository {
                     .set(field("parent_id"), g.getParentId())
                     .set(field("code"), g.getCode())
                     .set(field("name"), g.getName())
+                    .set(field("short_name"), g.getShortName())
                     .set(field("group_type"), g.getGroupType())
                     .set(field("is_system"), g.isSystem())
                     .set(field("is_active"), g.isActive())
@@ -114,6 +137,7 @@ public class JooqAccountGroupRepository implements AccountGroupRepository {
         int updated = dsl.update(table("account_groups"))
                 .set(field("parent_id"), g.getParentId())
                 .set(field("name"), g.getName())
+                .set(field("short_name"), g.getShortName())
                 .set(field("group_type"), g.getGroupType())
                 .set(field("is_active"), g.isActive())
                 .set(field("version"), field("version", Long.class).add(1L))
@@ -129,7 +153,8 @@ public class JooqAccountGroupRepository implements AccountGroupRepository {
     private AccountGroup mapGroup(Record row) {
         return new AccountGroup(row.get("id", Long.class), row.get("organization_id", Long.class),
                 row.get("parent_id", Long.class), row.get("code", String.class), row.get("name", String.class),
-                row.get("group_type", String.class), Boolean.TRUE.equals(row.get("is_system", Boolean.class)),
+                row.get("short_name", String.class), row.get("group_type", String.class),
+                Boolean.TRUE.equals(row.get("is_system", Boolean.class)),
                 Boolean.TRUE.equals(row.get("is_active", Boolean.class)), row.get("version", Long.class),
                 row.get("created_at", java.time.OffsetDateTime.class),
                 row.get("updated_at", java.time.OffsetDateTime.class),

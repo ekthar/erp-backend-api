@@ -23,7 +23,10 @@ public final class SupplierDto {
             @Email @Size(max = 150) String email,
             @Size(max = 40) String supplierCode,
             @DecimalMin("0") Integer paymentTermsDays,
-            @NotNull @DecimalMin("0.00") BigDecimal creditLimit) {
+            @NotNull @DecimalMin("0.00") BigDecimal creditLimit,
+            @Size(max = 8) String supplierType,
+            Boolean billWiseEnabled,
+            @Size(max = 40) String routeCode) {
     }
 
     public record UpdateSupplierRequest(
@@ -35,6 +38,9 @@ public final class SupplierDto {
             @Size(max = 40) String supplierCode,
             @DecimalMin("0") Integer paymentTermsDays,
             @NotNull @DecimalMin("0.00") BigDecimal creditLimit,
+            @Size(max = 8) String supplierType,
+            Boolean billWiseEnabled,
+            @Size(max = 40) String routeCode,
             @NotNull Boolean active,
             @NotNull Long expectedVersion) {
     }
@@ -55,6 +61,9 @@ public final class SupplierDto {
             String supplierCode,
             Integer paymentTermsDays,
             BigDecimal creditLimit,
+            String supplierType,
+            Boolean billWiseEnabled,
+            String routeCode,
             Boolean active,
             Long version,
             OffsetDateTime createdAt,

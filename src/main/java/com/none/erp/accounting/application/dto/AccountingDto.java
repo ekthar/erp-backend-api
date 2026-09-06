@@ -19,11 +19,13 @@ public final class AccountingDto {
             Long parentId,
             @NotBlank @Size(max = 40) String code,
             @NotBlank @Size(max = 120) String name,
+            @Size(max = 30) String shortName,
             @NotBlank @Size(max = 30) String groupType
     ) { }
 
     public record UpdateAccountGroupRequest(
             @NotBlank @Size(max = 120) String name,
+            @Size(max = 30) String shortName,
             Long parentId,
             @Size(max = 30) String groupType,
             boolean active,
@@ -32,7 +34,7 @@ public final class AccountingDto {
 
     public record AccountGroupResponse(
             Long id, Long organizationId, Long parentId, String code, String name,
-            String groupType, boolean system, boolean active, Long version,
+            String shortName, String groupType, boolean system, boolean active, Long version,
             OffsetDateTime createdAt, OffsetDateTime updatedAt
     ) { }
 

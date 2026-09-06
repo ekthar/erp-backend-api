@@ -25,7 +25,8 @@ public class AccountingExceptionHandler {
     @ExceptionHandler({
             AccountingExceptions.AlreadyExists.class,
             AccountingExceptions.VersionConflict.class,
-            AccountingExceptions.Cycle.class
+            AccountingExceptions.Cycle.class,
+            AccountingExceptions.InUse.class
     })
     public ResponseEntity<ApiErrorResponse> conflict(RuntimeException e, HttpServletRequest r) {
         return error(HttpStatus.CONFLICT, e, r);

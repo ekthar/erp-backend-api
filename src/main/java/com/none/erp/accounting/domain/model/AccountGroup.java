@@ -9,6 +9,7 @@ public final class AccountGroup {
     private Long parentId;
     private String code;
     private String name;
+    private String shortName;
     private String groupType;
     private boolean system;
     private boolean active;
@@ -19,13 +20,14 @@ public final class AccountGroup {
     private Long updatedBy;
 
     public AccountGroup(Long id, Long organizationId, Long parentId, String code, String name,
-                        String groupType, boolean system, boolean active, Long version,
+                        String shortName, String groupType, boolean system, boolean active, Long version,
                         OffsetDateTime createdAt, OffsetDateTime updatedAt, Long createdBy, Long updatedBy) {
         this.id = id;
         this.organizationId = organizationId;
         this.parentId = parentId;
         this.code = code;
         this.name = name;
+        this.shortName = shortName;
         this.groupType = groupType;
         this.system = system;
         this.active = active;
@@ -41,6 +43,7 @@ public final class AccountGroup {
     public Long getParentId() { return parentId; }
     public String getCode() { return code; }
     public String getName() { return name; }
+    public String getShortName() { return shortName; }
     public String getGroupType() { return groupType; }
     public boolean isSystem() { return system; }
     public boolean isActive() { return active; }
@@ -52,6 +55,7 @@ public final class AccountGroup {
 
     public void setParentId(Long parentId) { this.parentId = parentId; }
     public void setName(String name) { this.name = name; }
+    public void setShortName(String shortName) { this.shortName = shortName; }
     public void setGroupType(String groupType) { this.groupType = groupType; }
     public void setActive(boolean active) { this.active = active; }
     public void setUpdatedAt(OffsetDateTime updatedAt) { this.updatedAt = updatedAt; }

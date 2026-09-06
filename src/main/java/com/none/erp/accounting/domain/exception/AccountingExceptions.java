@@ -16,6 +16,11 @@ public final class AccountingExceptions {
         public AlreadyExists(String code) { super("Accounting code already exists in this organization: " + code); }
     }
 
+    /** Raised when a master (group, account, cost center) is still referenced and cannot be deleted. */
+    public static class InUse extends RuntimeException {
+        public InUse(String message) { super(message); }
+    }
+
     public static class VersionConflict extends RuntimeException {
         public VersionConflict(String entity, Long id) {
             super(entity + " was modified by another request; reload it and try again (id: " + id + ")");

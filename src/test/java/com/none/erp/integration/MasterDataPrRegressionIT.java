@@ -89,7 +89,7 @@ class MasterDataPrRegressionIT {
         String code = "CUST-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
         CustomerDto.CustomerResponse created = customerService.create(new CustomerDto.CreateCustomerRequest(
                 code, "Acme Legal", "Acme", null, null, null, null,
-                new BigDecimal("100.00"), 30));
+                new BigDecimal("100.00"), 30, "B2C", null, null, null));
 
         // The parties+customers join mapping resolved the audit columns (no ambiguous
         // created_at/created_by lookups) and the audit snapshot is valid JSON.
@@ -112,7 +112,7 @@ class MasterDataPrRegressionIT {
         String code = "ADDR-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
         CustomerDto.CustomerResponse customer = customerService.create(new CustomerDto.CreateCustomerRequest(
                 code, "Acme Legal", "Acme", null, null, null, null,
-                new BigDecimal("100.00"), 30));
+                new BigDecimal("100.00"), 30, "B2C", null, null, null));
 
         CustomerDto.AddressResponse address = customerAddressService.addAddress(customer.id(),
                 new CustomerDto.CreateAddressRequest("SHIPPING", "1 Main", null, "Bengaluru",

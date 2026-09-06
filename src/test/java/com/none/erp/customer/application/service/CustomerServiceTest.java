@@ -63,12 +63,32 @@ class CustomerServiceTest {
 
         CustomerDto.CustomerResponse response = service.create(
                 new CustomerDto.CreateCustomerRequest(" acme ", "Acme Legal", "Acme", null, "999", "a@b.com",
-                        3L, new BigDecimal("1000.00"), 30));
+                        3L, new BigDecimal("1000.00"), 30, "b2b", true, "RT-1", true));
 
         assertThat(response.id()).isEqualTo(10L);
         assertThat(response.code()).isEqualTo("ACME");
+        org.mockito.ArgumentCaptor<Customer> captor = org.mockito.ArgumentCaptor.forClass(Customer.class);
+        verify(repository).create(captor.capture());
+        assertThat(captor.getValue().getCustomerType()).isEqualTo("B2B");
+        assertThat(captor.getValue().isBillWiseEnabled()).isTrue();
+        assertThat(captor.getValue().getRouteCode()).isEqualTo("RT-1");
+        assertThat(captor.getValue().isEcommerceFlag()).isTrue();
         verify(auditLogWriter).write(eq(42L), eq(7L), eq("CUSTOMER"), eq(10L),
                 eq("CREATE"), isNull(), anyString());
+    }
+
+    @Test
+    void createDefaultsCustomerTypeToB2C() {
+        when(repository.codeExists(42L, "ACME", null)).thenReturn(false);
+        when(repository.create(any(Customer.class))).thenAnswer(i -> i.getArgument(0));
+
+        CustomerDto.CustomerResponse response = service.create(
+                new CustomerDto.CreateCustomerRequest(" acme ", "Acme Legal", "Acme", null, "999", "a@b.com",
+                        null, new BigDecimal("1000.00"), 30, null, null, null, null));
+
+        assertThat(response.customerType()).isEqualTo("B2C");
+        assertThat(response.billWiseEnabled()).isFalse();
+        assertThat(response.ecommerceFlag()).isFalse();
     }
 
     @Test
@@ -78,7 +98,7 @@ class CustomerServiceTest {
         when(repository.update(any(Customer.class), eq(1L))).thenReturn(Optional.empty());
 
         var request = new CustomerDto.UpdateCustomerRequest("Acme Legal", "Acme", null, null, null, null,
-                new BigDecimal("10.00"), 0, true, 1L);
+                new BigDecimal("10.00"), 0, null, null, null, null, true, 1L);
         assertThatThrownBy(() -> service.update(10L, request))
                 .isInstanceOf(RuntimeException.class)
                 .hasMessageContaining("changed");
@@ -87,6 +107,6 @@ class CustomerServiceTest {
     private Customer customer(Long id, String code, Long version) {
         OffsetDateTime now = OffsetDateTime.now();
         return new Customer(id, 42L, code, "Legal", "Display", null, null, null, null,
-                new BigDecimal("100.00"), 0, true, version, now, now, 1L, null, List.of());
+                new BigDecimal("100.00"), 0, "B2C", false, null, false, true, version, now, now, 1L, null, List.of());
     }
 }

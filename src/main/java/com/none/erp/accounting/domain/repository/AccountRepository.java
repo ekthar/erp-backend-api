@@ -14,4 +14,6 @@ public interface AccountRepository {
     Account createAccount(Account account);
     Optional<Account> updateAccount(Account account, Long expectedVersion);
     boolean accountIsActive(Long accountId, Long organizationId);
+    boolean hasPostedJournalLines(Long accountId, Long organizationId);
+    boolean deleteAccount(Long id, Long organizationId);
 }

@@ -24,7 +24,11 @@ public final class CustomerDto {
             @Email @Size(max = 150) String email,
             @Exists(table = "customer_groups") Long customerGroupId,
             @NotNull @DecimalMin("0.00") BigDecimal creditLimit,
-            @NotNull @DecimalMin("0") Integer creditDays
+            @NotNull @DecimalMin("0") Integer creditDays,
+            @Size(max = 8) String customerType,
+            Boolean billWiseEnabled,
+            @Size(max = 40) String routeCode,
+            Boolean ecommerceFlag
     ) {}
 
     public record UpdateCustomerRequest(
@@ -36,6 +40,10 @@ public final class CustomerDto {
             @Exists(table = "customer_groups") Long customerGroupId,
             @NotNull @DecimalMin("0.00") BigDecimal creditLimit,
             @NotNull @DecimalMin("0") Integer creditDays,
+            @Size(max = 8) String customerType,
+            Boolean billWiseEnabled,
+            @Size(max = 40) String routeCode,
+            Boolean ecommerceFlag,
             @NotNull Boolean active,
             @NotNull Long expectedVersion
     ) {}
@@ -85,6 +93,8 @@ public final class CustomerDto {
     public record CustomerResponse(Long id, Long organizationId, String code, String legalName,
                                    String displayName, String taxNumber, String phone, String email,
                                    Long customerGroupId, BigDecimal creditLimit, Integer creditDays,
+                                   String customerType, Boolean billWiseEnabled, String routeCode,
+                                   Boolean ecommerceFlag,
                                    Boolean active, Long version, OffsetDateTime createdAt,
                                    OffsetDateTime updatedAt, List<AddressResponse> addresses) {}
 

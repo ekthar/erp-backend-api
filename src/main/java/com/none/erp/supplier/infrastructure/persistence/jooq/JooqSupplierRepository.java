@@ -67,6 +67,9 @@ public class JooqSupplierRepository implements SupplierRepository {
                 .set(field("supplier_code", String.class), supplier.getSupplierCode())
                 .set(field("payment_terms_days", Integer.class), supplier.getPaymentTermsDays())
                 .set(field("credit_limit", BigDecimal.class), supplier.getCreditLimit())
+                .set(field("supplier_type", String.class), supplier.getSupplierType())
+                .set(field("bill_wise_enabled", Boolean.class), supplier.isBillWiseEnabled())
+                .set(field("route_code", String.class), supplier.getRouteCode())
                 .set(field("created_at", OffsetDateTime.class), supplier.getCreatedAt())
                 .set(field("updated_at", OffsetDateTime.class), supplier.getUpdatedAt())
                 .set(field("version", Long.class), 0L)
@@ -132,6 +135,9 @@ public class JooqSupplierRepository implements SupplierRepository {
                 .set(field("supplier_code", String.class), supplier.getSupplierCode())
                 .set(field("payment_terms_days", Integer.class), supplier.getPaymentTermsDays())
                 .set(field("credit_limit", BigDecimal.class), supplier.getCreditLimit())
+                .set(field("supplier_type", String.class), supplier.getSupplierType())
+                .set(field("bill_wise_enabled", Boolean.class), supplier.isBillWiseEnabled())
+                .set(field("route_code", String.class), supplier.getRouteCode())
                 .set(field("updated_at", OffsetDateTime.class), supplier.getUpdatedAt())
                 .set(field("version", Long.class), field("version", Long.class).add(1L))
                 .where(field("party_id", Long.class).eq(supplier.getId()))
@@ -205,6 +211,9 @@ public class JooqSupplierRepository implements SupplierRepository {
                 record.get(field("supplier_code", String.class)),
                 record.get(field("payment_terms_days", Integer.class)),
                 record.get(field("credit_limit", BigDecimal.class)),
+                record.get(field("supplier_type", String.class)),
+                Boolean.TRUE.equals(record.get(field("bill_wise_enabled", Boolean.class))),
+                record.get(field("route_code", String.class)),
                 Boolean.TRUE.equals(record.get(field("is_active", Boolean.class))),
                 record.get(field("version", Long.class)),
                 record.get(field("created_at", OffsetDateTime.class)),

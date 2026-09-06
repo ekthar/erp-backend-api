@@ -66,7 +66,8 @@ class CustomerAddressServiceTest {
     private Customer customer(Long id, String code, Long version) {
         OffsetDateTime now = OffsetDateTime.now();
         return new Customer(id, 42L, code, "Legal", "Display", null, null, null, null,
-                java.math.BigDecimal.ZERO, 0, true, version, now, now, 1L, null, java.util.List.of());
+                java.math.BigDecimal.ZERO, 0, "B2C", false, null, false,
+                true, version, now, now, 1L, null, java.util.List.of());
     }
 
     private CustomerAddress address(Long id, boolean isDefault, Long version) {

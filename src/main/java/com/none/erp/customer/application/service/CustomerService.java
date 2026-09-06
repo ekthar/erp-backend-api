@@ -52,7 +52,10 @@ public class CustomerService {
         Customer customer = new Customer(null, organizationId, code, text(request.legalName()),
                 text(request.displayName()), nullable(request.taxNumber()), nullable(request.phone()),
                 nullable(request.email()), request.customerGroupId(), money(request.creditLimit()),
-                request.creditDays(), true, 0L, now, now, currentUserId(), currentUserId(), List.of());
+                request.creditDays(), customerType(request.customerType()),
+                Boolean.TRUE.equals(request.billWiseEnabled()), nullable(request.routeCode()),
+                Boolean.TRUE.equals(request.ecommerceFlag()), true, 0L, now, now,
+                currentUserId(), currentUserId(), List.of());
         Customer saved = repository.create(customer);
         auditLogWriter.write(organizationId, currentUserId(), "CUSTOMER", saved.getId(),
                 ActionType.CREATE.name(), null, audit(saved));
@@ -82,8 +85,11 @@ public class CustomerService {
         Customer changed = new Customer(id, organizationId, existing.getCode(), text(request.legalName()),
                 text(request.displayName()), nullable(request.taxNumber()), nullable(request.phone()),
                 nullable(request.email()), request.customerGroupId(), money(request.creditLimit()),
-                request.creditDays(), request.active(), existing.getVersion(), existing.getCreatedAt(),
-                OffsetDateTime.now(), existing.getCreatedBy(), currentUserId(), existing.getAddresses());
+                request.creditDays(), customerType(request.customerType()),
+                Boolean.TRUE.equals(request.billWiseEnabled()), nullable(request.routeCode()),
+                Boolean.TRUE.equals(request.ecommerceFlag()), request.active(), existing.getVersion(),
+                existing.getCreatedAt(), OffsetDateTime.now(), existing.getCreatedBy(), currentUserId(),
+                existing.getAddresses());
         Customer saved = repository.update(changed, request.expectedVersion())
                 .orElseThrow(() -> new CustomerExceptions.VersionConflict(id));
         auditLogWriter.write(organizationId, currentUserId(), "CUSTOMER", id, ActionType.UPDATE.name(),
@@ -150,6 +156,11 @@ public class CustomerService {
         return value.trim().toUpperCase(Locale.ROOT);
     }
 
+    /** Customer type defaults to B2C when omitted; values are uppercased (B2B/B2C). */
+    private String customerType(String value) {
+        return value == null || value.isBlank() ? "B2C" : value.trim().toUpperCase(Locale.ROOT);
+    }
+
     private BigDecimal money(BigDecimal value) {
         try {
             return value.setScale(2, RoundingMode.UNNECESSARY);
@@ -161,7 +172,8 @@ public class CustomerService {
     private CustomerDto.CustomerResponse response(Customer c) {
         return new CustomerDto.CustomerResponse(c.getId(), c.getOrganizationId(), c.getCode(), c.getLegalName(),
                 c.getDisplayName(), c.getTaxNumber(), c.getPhone(), c.getEmail(), c.getCustomerGroupId(),
-                c.getCreditLimit(), c.getCreditDays(), c.isActive(), c.getVersion(), c.getCreatedAt(),
+                c.getCreditLimit(), c.getCreditDays(), c.getCustomerType(), c.isBillWiseEnabled(),
+                c.getRouteCode(), c.isEcommerceFlag(), c.isActive(), c.getVersion(), c.getCreatedAt(),
                 c.getUpdatedAt(), c.getAddresses().stream().map(this::addressResponse).toList());
     }
 

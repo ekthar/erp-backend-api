@@ -15,6 +15,9 @@ public final class Supplier {
     private final String supplierCode;
     private final Integer paymentTermsDays;
     private final BigDecimal creditLimit;
+    private final String supplierType;
+    private final boolean billWiseEnabled;
+    private final String routeCode;
     private final boolean active;
     private final Long version;
     private final OffsetDateTime createdAt;
@@ -24,7 +27,8 @@ public final class Supplier {
 
     public Supplier(Long id, Long organizationId, String code, String legalName, String displayName,
                     String taxNumber, String phone, String email, String supplierCode,
-                    Integer paymentTermsDays, BigDecimal creditLimit, boolean active, Long version,
+                    Integer paymentTermsDays, BigDecimal creditLimit, String supplierType,
+                    boolean billWiseEnabled, String routeCode, boolean active, Long version,
                     OffsetDateTime createdAt, OffsetDateTime updatedAt, Long createdBy, Long updatedBy) {
         this.id = id;
         this.organizationId = organizationId;
@@ -37,6 +41,9 @@ public final class Supplier {
         this.supplierCode = supplierCode;
         this.paymentTermsDays = paymentTermsDays;
         this.creditLimit = creditLimit;
+        this.supplierType = supplierType;
+        this.billWiseEnabled = billWiseEnabled;
+        this.routeCode = routeCode;
         this.active = active;
         this.version = version;
         this.createdAt = createdAt;
@@ -56,6 +63,9 @@ public final class Supplier {
     public String getSupplierCode() { return supplierCode; }
     public Integer getPaymentTermsDays() { return paymentTermsDays; }
     public BigDecimal getCreditLimit() { return creditLimit; }
+    public String getSupplierType() { return supplierType; }
+    public boolean isBillWiseEnabled() { return billWiseEnabled; }
+    public String getRouteCode() { return routeCode; }
     public boolean isActive() { return active; }
     public Long getVersion() { return version; }
     public OffsetDateTime getCreatedAt() { return createdAt; }

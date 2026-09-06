@@ -56,6 +56,9 @@ public class SupplierService {
                 nullable(request.supplierCode()),
                 request.paymentTermsDays(),
                 money(request.creditLimit()),
+                supplierType(request.supplierType()),
+                Boolean.TRUE.equals(request.billWiseEnabled()),
+                nullable(request.routeCode()),
                 true,
                 0L,
                 now,
@@ -101,6 +104,9 @@ public class SupplierService {
                 nullable(request.supplierCode()),
                 request.paymentTermsDays(),
                 money(request.creditLimit()),
+                supplierType(request.supplierType()),
+                Boolean.TRUE.equals(request.billWiseEnabled()),
+                nullable(request.routeCode()),
                 request.active(),
                 existing.getVersion(),
                 existing.getCreatedAt(),
@@ -165,6 +171,11 @@ public class SupplierService {
         return value.trim().toUpperCase(Locale.ROOT);
     }
 
+    /** Supplier type defaults to B2B when omitted; values are uppercased (B2B/B2C). */
+    private String supplierType(String value) {
+        return value == null || value.isBlank() ? "B2B" : value.trim().toUpperCase(Locale.ROOT);
+    }
+
     private BigDecimal money(BigDecimal value) {
         try {
             return value.setScale(2, RoundingMode.UNNECESSARY);
@@ -186,6 +197,9 @@ public class SupplierService {
                 supplier.getSupplierCode(),
                 supplier.getPaymentTermsDays(),
                 supplier.getCreditLimit(),
+                supplier.getSupplierType(),
+                supplier.isBillWiseEnabled(),
+                supplier.getRouteCode(),
                 supplier.isActive(),
                 supplier.getVersion(),
                 supplier.getCreatedAt(),

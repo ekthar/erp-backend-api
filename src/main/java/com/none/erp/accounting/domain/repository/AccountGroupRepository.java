@@ -15,4 +15,7 @@ public interface AccountGroupRepository {
     long countGroups(Long organizationId, DataScopeType scope);
     AccountGroup createGroup(AccountGroup group);
     Optional<AccountGroup> updateGroup(AccountGroup group, Long expectedVersion);
+    boolean hasChildGroups(Long id, Long organizationId);
+    boolean hasAccounts(Long id, Long organizationId);
+    boolean deleteGroup(Long id, Long organizationId);
 }
