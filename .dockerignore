@@ -1,0 +1,10 @@
+target/
+frontend/
+.git/
+.idea/
+*.iml
+docs/
+perf/
+scripts/
+sdk/node_modules/
+.DS_Store
