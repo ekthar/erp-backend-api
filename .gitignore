@@ -52,3 +52,7 @@ docs/samples/.DS_Store
 # Junie (JetBrains AI) local config
 .junie/
 .zcode/
+
+### Frontend
+frontend/node_modules/
+frontend/dist/

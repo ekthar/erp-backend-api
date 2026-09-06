@@ -1,0 +1,140 @@
+@import "tailwindcss";
+
+/* Manual dark mode: class on <html>, initialized from persisted preference or the OS. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Monochrome Apple design language.
+ * One grayscale ramp, inverted for dark mode; no accent hues anywhere.
+ * Surfaces are flat with hairline borders; depth comes from blur + borders, not shadows.
+ */
+:root {
+  --g0: #ffffff; /* page canvas */
+  --g1: #f5f5f7; /* grouped background / recessed surfaces */
+  --g2: #e8e8ed; /* fill: tertiary controls, table stripes */
+  --g3: #d2d2d7; /* hairline-strong, disabled */
+  --g4: #8e8e93; /* secondary icons */
+  --g5: #6e6e73; /* secondary text */
+  --g6: #3a3a3c; /* input borders on emphasis */
+  --g7: #1d1d1f; /* primary text */
+  --g8: #000000; /* primary buttons, highest contrast */
+
+  --bg: var(--g0);
+  --surface: var(--g0);
+  --surface-recessed: var(--g1);
+  --fill: var(--g2);
+  --border: rgba(0, 0, 0, 0.09);
+  --border-strong: rgba(0, 0, 0, 0.16);
+  --text: var(--g7);
+  --text-secondary: var(--g5);
+  --text-tertiary: var(--g4);
+  --inverted-bg: var(--g8);
+  --inverted-text: var(--g0);
+  --overlay: rgba(0, 0, 0, 0.32);
+  --shadow: 0 10px 40px rgba(0, 0, 0, 0.12);
+}
+
+.dark {
+  --bg: #000000;
+  --surface: #1c1c1e;
+  --surface-recessed: #111113;
+  --fill: #2c2c2e;
+  --border: rgba(255, 255, 255, 0.12);
+  --border-strong: rgba(255, 255, 255, 0.22);
+  --text: #f5f5f7;
+  --text-secondary: #98989d;
+  --text-tertiary: #6e6e73;
+  --inverted-bg: #f5f5f7;
+  --inverted-text: #1d1d1f;
+  --overlay: rgba(0, 0, 0, 0.55);
+  --shadow: 0 10px 40px rgba(0, 0, 0, 0.6);
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-recessed: var(--surface-recessed);
+  --color-fill: var(--fill);
+  --color-line: var(--border);
+  --color-line-strong: var(--border-strong);
+  --color-text: var(--text);
+  --color-secondary: var(--text-secondary);
+  --color-tertiary: var(--text-tertiary);
+  --color-invert: var(--inverted-bg);
+  --color-invert-text: var(--inverted-text);
+  --color-overlay: var(--overlay);
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", "Segoe UI",
+    Roboto, Arial, sans-serif;
+  --radius-apple: 10px;
+  --radius-apple-lg: 14px;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-size: 14px;
+    line-height: 1.45;
+  }
+  ::selection {
+    background: var(--fill);
+  }
+  input,
+  select,
+  textarea,
+  button {
+    font: inherit;
+    color: inherit;
+  }
+  /* Numeric alignment for money/quantity columns. */
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Skeleton shimmer: a quiet sweep instead of a pulse. */
+@keyframes shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+.skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--surface-recessed) 25%,
+    var(--fill) 50%,
+    var(--surface-recessed) 75%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.4s ease-in-out infinite;
+  border-radius: 6px;
+}
+
+/* frosted glass for the fixed chrome */
+.frost {
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--fill);
+  border-radius: 8px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
