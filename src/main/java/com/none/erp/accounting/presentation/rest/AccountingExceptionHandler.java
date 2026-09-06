@@ -10,7 +10,8 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 /**
  * Maps typed accounting exceptions to HTTP responses, reusing the shared
- * {@link ApiErrorResponse}. NotFound -> 404; uniqueness/version/cycle conflicts -> 409;
+ * {@link ApiErrorResponse}. NotFound -> 404; uniqueness/version/cycle conflicts and
+ * accounting-period refusals (overlap, duplicate start, closed/locked period) -> 409;
  * client input errors (invalid/self parent, balance, rule, activation, status
  * transition) -> 400.
  */
@@ -26,7 +27,10 @@ public class AccountingExceptionHandler {
             AccountingExceptions.AlreadyExists.class,
             AccountingExceptions.VersionConflict.class,
             AccountingExceptions.Cycle.class,
-            AccountingExceptions.InUse.class
+            AccountingExceptions.InUse.class,
+            AccountingExceptions.PeriodOverlap.class,
+            AccountingExceptions.PeriodExists.class,
+            AccountingExceptions.PeriodClosed.class
     })
     public ResponseEntity<ApiErrorResponse> conflict(RuntimeException e, HttpServletRequest r) {
         return error(HttpStatus.CONFLICT, e, r);

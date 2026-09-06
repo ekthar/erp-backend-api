@@ -3,7 +3,9 @@ package com.none.erp.accounting.application.service;
 import com.none.erp.accounting.application.contract.LedgerPostingContract;
 import com.none.erp.accounting.domain.enums.JournalEntryStatus;
 import com.none.erp.accounting.domain.exception.AccountingExceptions;
+import com.none.erp.accounting.domain.model.AccountingPeriod;
 import com.none.erp.accounting.domain.model.JournalEntry;
+import com.none.erp.accounting.domain.repository.AccountingPeriodRepository;
 import com.none.erp.accounting.domain.repository.AccountingRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,6 +24,9 @@ import java.util.UUID;
  * event-driven postings (via {@link LedgerPostingContract}) share this one component,
  * so validation and persistence logic is never duplicated. Responsibilities:</p>
  * <ol>
+ *   <li>enforce the accounting-period guard: an entry date inside a CLOSED period is
+ *       refused (LOCKED refused with a stronger message); an entry date with NO covering
+ *       period is posted normally — locking is opt-in per organization,</li>
  *   <li>validate each line is debit-XOR-credit,</li>
  *   <li>validate every account is active and organization-owned,</li>
  *   <li>validate {@code totalDebit == totalCredit} and {@code > 0} with at least two lines,</li>
@@ -34,15 +39,27 @@ public class JournalPostingEngine implements LedgerPostingContract {
 
     private static final int MIN_LINES = 2;
 
-    private final AccountingRepository repository;
+    /**
+     * Source type of the year-end carry-forward entry. A posting with this source type whose
+     * {@code sourceId} is exactly the covering period is the closing entry of that period and
+     * is exempt from the CLOSED/LOCKED guard — the carry-forward must be able to post into the
+     * period it is closing (engine idempotency on the source key keeps it single-shot).
+     */
+    public static final String SOURCE_YEAR_END_CLOSE = "YEAR_END_CLOSE";
 
-    public JournalPostingEngine(AccountingRepository repository) {
+    private final AccountingRepository repository;
+    private final AccountingPeriodRepository periods;
+
+    public JournalPostingEngine(AccountingRepository repository, AccountingPeriodRepository periods) {
         this.repository = repository;
+        this.periods = periods;
     }
 
     /**
      * Validates and posts a balanced entry, returning the persisted aggregate.
-     * Idempotent: if a POSTED entry already exists for the source, it is returned as-is.
+     * Idempotent: if a POSTED entry already exists for the source, it is returned as-is
+     * (checked BEFORE the period guard so re-deliveries of an already-posted event keep
+     * converging on the winner even after the period was closed afterwards).
      */
     @Transactional
     public JournalEntry post(PostingRequest request) {
@@ -55,6 +72,8 @@ public class JournalPostingEngine implements LedgerPostingContract {
                 return existing.get();
             }
         }
+
+        enforcePeriodOpen(organizationId, request);
 
         List<PostingLine> lines = request.lines();
         validate(organizationId, lines);
@@ -112,6 +131,48 @@ public class JournalPostingEngine implements LedgerPostingContract {
             throw new AccountingExceptions.UnbalancedEntry(
                     "Journal entry debits (" + totalDebit + ") and credits (" + totalCredit + ") must balance and be positive");
         }
+    }
+
+    /**
+     * Period guard: refuses postings whose entry date falls inside a CLOSED or LOCKED
+     * accounting period. No covering period row means the organization has not opted into
+     * period locking and the posting proceeds. Because this is the single posting path, the
+     * guard applies to manual journals, vouchers, PDC clearances, and event-driven postings
+     * alike; for AFTER_COMMIT listeners the exception is caught by the listener and recorded
+     * in ledger_failures instead of surfacing.
+     *
+     * <p>The sole exemption is the year-end carry-forward itself: a {@code YEAR_END_CLOSE}
+     * posting whose {@code sourceId} is the id of the very period covering the entry date is
+     * allowed into its CLOSED period (LOCKED included, so a retry after the lock still
+     * converges on the idempotent winner). Without this exemption the close-year workflow
+     * could never post the zeroing entry into the period it closes.</p>
+     */
+    private void enforcePeriodOpen(Long organizationId, PostingRequest request) {
+        java.time.LocalDate entryDate = request.entryDate();
+        if (entryDate == null) {
+            return;
+        }
+        periods.findPeriodCovering(organizationId, entryDate).ifPresent(period -> {
+            if (isOwnYearEndClose(period, request)) {
+                return;
+            }
+            if (AccountingPeriod.STATUS_CLOSED.equals(period.getStatus())) {
+                throw new AccountingExceptions.PeriodClosed(
+                        "Accounting period " + period.getPeriodName() + " is CLOSED; postings with entry date "
+                                + entryDate + " are refused. Reopen the period to post into it.");
+            }
+            if (AccountingPeriod.STATUS_LOCKED.equals(period.getStatus())) {
+                throw new AccountingExceptions.PeriodClosed(
+                        "Accounting period " + period.getPeriodName() + " is LOCKED; postings with entry date "
+                                + entryDate + " are permanently refused.");
+            }
+        });
+    }
+
+    /** True when the request is the carry-forward entry that closes exactly this period. */
+    private static boolean isOwnYearEndClose(AccountingPeriod period, PostingRequest request) {
+        return SOURCE_YEAR_END_CLOSE.equals(request.sourceType()) && period.getId() != null
+                && period.getId().equals(request.sourceId());
     }
 
     private String entryNo(String sourceType, Long sourceId) {

@@ -56,4 +56,23 @@ public final class AccountingExceptions {
     public static class IllegalStatusTransition extends RuntimeException {
         public IllegalStatusTransition(String message) { super(message); }
     }
+
+    /** Raised when a new period range intersects an existing period of the same organization. */
+    public static class PeriodOverlap extends RuntimeException {
+        public PeriodOverlap(String message) { super(message); }
+    }
+
+    /** Raised when a period with the same start date already exists (unique-key backstop). */
+    public static class PeriodExists extends RuntimeException {
+        public PeriodExists(String message) { super(message); }
+    }
+
+    /**
+     * Raised by the {@code JournalPostingEngine} posting guard when the period covering the
+     * entry date is CLOSED (postings refused) or LOCKED (terminal — reopen refused). Both
+     * statuses map to 409; the message names the period and its status.
+     */
+    public static class PeriodClosed extends RuntimeException {
+        public PeriodClosed(String message) { super(message); }
+    }
 }
