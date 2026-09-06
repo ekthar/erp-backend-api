@@ -1,10 +1,12 @@
 package com.none.erp.register.application.service;
 
 import com.none.erp.shared.domain.security.DataScopeType;
+import com.none.erp.accounting.application.contract.LedgerPostingContract;
 import com.none.erp.register.application.dto.RegisterDto.RegisterResponse;
 import com.none.erp.register.application.dto.RegisterSessionDto.*;
 import com.none.erp.register.domain.model.Register;
 import com.none.erp.register.domain.model.RegisterSession;
+import com.none.erp.register.domain.model.RegisterSessionDayTotals;
 import com.none.erp.register.domain.model.RegisterSessionStatus;
 import com.none.erp.register.domain.repository.RegisterSessionRepository;
 import com.none.erp.register.infrastructure.persistence.jooq.JooqRegisterRepository;
@@ -26,20 +28,26 @@ public class RegisterSessionService {
 
     private static final String ROLE_STORE_MANAGER = "STOREMANAGER";
 
+    /** sourceType stamped on ledger postings for register cash variance. */
+    static final String VARIANCE_SOURCE_TYPE = "REGISTER_VARIANCE";
+
     private final RegisterSessionRepository sessionRepository;
     private final JooqRegisterRepository registerRepository;
     private final StoreRepository storeRepository;
     private final SecurityUtils securityUtils;
+    private final LedgerPostingContract ledgerPostingContract;
 
     public RegisterSessionService(
             RegisterSessionRepository sessionRepository,
             JooqRegisterRepository registerRepository,
             StoreRepository storeRepository,
-            SecurityUtils securityUtils) {
+            SecurityUtils securityUtils,
+            LedgerPostingContract ledgerPostingContract) {
         this.sessionRepository = sessionRepository;
         this.registerRepository = registerRepository;
         this.storeRepository = storeRepository;
         this.securityUtils = securityUtils;
+        this.ledgerPostingContract = ledgerPostingContract;
     }
 
     @Transactional
@@ -196,6 +204,157 @@ public class RegisterSessionService {
                 .toList();
 
         return PageResponse.of(list, page, size, pageResult.totalElements());
+    }
+
+    /**
+     * Back-office day-close verification: PENDING_VERIFICATION -> VERIFIED.
+     * The session must be a closed POS session; anything not pending verification
+     * (already verified, already day-closed) is a conflict (IllegalStateException -> 409).
+     */
+    @Transactional
+    public RegisterSessionResponse verifyDayClose(Long sessionId, Long targetStoreId) {
+        Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
+        Long currentUserId = CurrentUserContext.getCurrentUserId()
+                .orElseThrow(() -> new IllegalStateException("Unauthenticated user context"));
+
+        Long effectiveStoreId = CurrentUserContext.resolveWriteStoreId(targetStoreId);
+        storeRepository.findByIdAndOrganizationId(effectiveStoreId, organizationId)
+                .orElseThrow(() -> new IllegalArgumentException("Invalid store or access denied."));
+
+        RegisterSession session = sessionRepository.findByIdAndStoreId(sessionId, effectiveStoreId)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        String.format("Register session %d not found for store %d", sessionId, effectiveStoreId)));
+
+        if (!RegisterSessionStatus.fromCode(session.getStatus()).isClosed()) {
+            throw new IllegalStateException("Only closed sessions can be verified.");
+        }
+
+        // Compare-and-swap on day_close_status: doubles as the optimistic guard against
+        // concurrent verification or a session already verified/day-closed.
+        int updated = sessionRepository.markDayCloseVerified(sessionId, currentUserId, OffsetDateTime.now());
+        if (updated == 0) {
+            throw new IllegalStateException(
+                    String.format("Register session %d is not pending day-close verification.", sessionId));
+        }
+
+        return sessionRepository.findByIdAndStoreId(sessionId, effectiveStoreId)
+                .map(this::mapToResponse)
+                .orElseThrow(() -> new IllegalStateException("Failed to retrieve verified register session."));
+    }
+
+    /**
+     * Posts the closed session's cash variance to the ledger through the accounting
+     * {@link LedgerPostingContract} (never accounting tables directly) and terminates
+     * the day-close workflow: VERIFIED -> CLOSED.
+     *
+     * <p>A shortage (negative variance) debits the variance account and credits the cash
+     * account; an excess (positive variance) is reversed. Idempotency is delegated to the
+     * posting engine on (organizationId, sourceType="REGISTER_VARIANCE", sourceId=session id).
+     * The compare-and-swap VERIFIED -> CLOSED is the optimistic guard against concurrent
+     * posting; a failure rolls the ledger posting back in the same transaction.</p>
+     */
+    @Transactional
+    public RegisterSessionResponse postVariance(Long sessionId, PostVarianceRequest request, Long targetStoreId) {
+        Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
+
+        Long effectiveStoreId = CurrentUserContext.resolveWriteStoreId(targetStoreId);
+        storeRepository.findByIdAndOrganizationId(effectiveStoreId, organizationId)
+                .orElseThrow(() -> new IllegalArgumentException("Invalid store or access denied."));
+
+        RegisterSession session = sessionRepository.findByIdAndStoreId(sessionId, effectiveStoreId)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        String.format("Register session %d not found for store %d", sessionId, effectiveStoreId)));
+
+        if (!RegisterSessionStatus.fromCode(session.getStatus()).isClosed()) {
+            throw new IllegalStateException("Variance can only be posted for a closed session.");
+        }
+        BigDecimal variance = session.getVariance();
+        if (variance == null || variance.signum() == 0) {
+            throw new IllegalArgumentException("Session variance is zero; there is nothing to post.");
+        }
+        if (request.postToEmployee() && request.employeeId() == null) {
+            throw new IllegalArgumentException("postToEmployee requires an employeeId.");
+        }
+
+        BigDecimal magnitude = variance.abs();
+        // Shortage (variance < 0): debit the variance account, credit the cash account.
+        // Excess (variance > 0): reversed.
+        LedgerPostingContract.LedgerLine debitLine = variance.signum() < 0
+                ? new LedgerPostingContract.LedgerLine(request.varianceAccountId(), magnitude, null, null, null, null, null)
+                : new LedgerPostingContract.LedgerLine(request.cashAccountId(), magnitude, null, null, null, null, null);
+        LedgerPostingContract.LedgerLine creditLine = variance.signum() < 0
+                ? new LedgerPostingContract.LedgerLine(request.cashAccountId(), null, magnitude, null, null, null, null)
+                : new LedgerPostingContract.LedgerLine(request.varianceAccountId(), null, magnitude, null, null, null, null);
+
+        LedgerPostingContract.LedgerPostingCommand command = new LedgerPostingContract.LedgerPostingCommand(
+                organizationId,
+                effectiveStoreId,
+                session.getBusinessDate(),
+                VARIANCE_SOURCE_TYPE,
+                sessionId,
+                String.format("Register session %d cash variance %s", sessionId, variance.toPlainString()),
+                List.of(debitLine, creditLine));
+
+        Long journalId = ledgerPostingContract.postBalancedEntry(command);
+
+        Long postedToEmployeeId = request.postToEmployee() ? request.employeeId() : null;
+        int updated = sessionRepository.postDayCloseVariance(sessionId, journalId, postedToEmployeeId);
+        if (updated == 0) {
+            throw new IllegalStateException(
+                    String.format("Register session %d is not verified for day close.", sessionId));
+        }
+
+        return sessionRepository.findByIdAndStoreId(sessionId, effectiveStoreId)
+                .map(this::mapToResponse)
+                .orElseThrow(() -> new IllegalStateException("Failed to retrieve day-closed register session."));
+    }
+
+    /**
+     * Single-session day (counter shift) breakdown. Mirrors the {@code counter_shift}
+     * report data source; the derivation duplication between the read model and
+     * {@link RegisterSessionDayTotals} is intentional and documented.
+     */
+    @Transactional(readOnly = true)
+    public DayReportResponse getDayReport(Long sessionId, Long storeId) {
+        Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
+        storeRepository.findByIdAndOrganizationId(storeId, organizationId)
+                .orElseThrow(() -> new IllegalArgumentException("Invalid store or access denied."));
+
+        RegisterSession session = sessionRepository.findByIdAndStoreId(sessionId, storeId)
+                .orElseThrow(() -> new IllegalArgumentException("Register session not found: " + sessionId));
+
+        RegisterSessionDayTotals totals = sessionRepository.findDayTotals(sessionId, storeId)
+                .orElseThrow(() -> new IllegalArgumentException("Register session not found: " + sessionId));
+
+        return new DayReportResponse(
+                session.getId(),
+                session.getRegisterId(),
+                session.getBusinessDate(),
+                totals.shiftName(),
+                session.getStatus(),
+                totals.dayCloseStatus(),
+                session.getOpeningCash(),
+                session.getOpeningCash(),
+                totals.cashSaleAmount(),
+                totals.cardSaleAmount(),
+                totals.upiAmount(),
+                totals.cardAmount(),
+                totals.couponAmount(),
+                totals.redeemAmount(),
+                totals.creditAmount(),
+                totals.salesReturnAmount(),
+                totals.srAdjustedAmount(),
+                totals.refundAmount(),
+                totals.prepaidCouponAmount(),
+                totals.adjustAmount(),
+                totals.cashBalance(),
+                session.getClosingCash(),
+                session.getExpectedCash(),
+                totals.grandTotal(),
+                session.getOpenedByUser() != null
+                        ? new UserSummaryResponse(session.getOpenedByUser().id(), session.getOpenedByUser().name(), session.getOpenedByUser().email())
+                        : null
+        );
     }
 
     private RegisterSessionResponse mapToResponse(RegisterSession session) {

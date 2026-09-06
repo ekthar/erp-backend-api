@@ -60,8 +60,32 @@ public final class PlanReportCatalog {
                 .build();
     }
 
-    /** All canonical Plan EPIC-15 report configurations. */
+    /** Counter shift: per-register-session cash/tender breakdown for a business day. */
+    public static ReportDefinition counterShiftReport() {
+        return ReportDefinition.builder("counter_shift")
+                .dimension("store_id")
+                .dimension("register_id")
+                .dimension("session_id")
+                .dimension("shift_name")
+                .measure("cash_sale_amount", Aggregation.SUM)
+                .measure("card_sale_amount", Aggregation.SUM)
+                .measure("upi_amount", Aggregation.SUM)
+                .measure("card_amount", Aggregation.SUM)
+                .measure("coupon_amount", Aggregation.SUM)
+                .measure("redeem_amount", Aggregation.SUM)
+                .measure("credit_amount", Aggregation.SUM)
+                .measure("sales_return_amount", Aggregation.SUM)
+                .measure("refund_amount", Aggregation.SUM)
+                .measure("cash_balance", Aggregation.SUM)
+                .measure("closing_physical_cash", Aggregation.SUM)
+                .measure("closing_system_cash", Aggregation.SUM)
+                .measure("grand_total", Aggregation.SUM)
+                .sort("sum_grand_total", SortDirection.DESC)
+                .build();
+    }
+
+    /** All canonical report configurations. */
     public static List<ReportDefinition> all() {
-        return List.of(monthlySalesByStore(), inventoryValuationByProduct(), monthlyTaxSummary());
+        return List.of(monthlySalesByStore(), inventoryValuationByProduct(), monthlyTaxSummary(), counterShiftReport());
     }
 }

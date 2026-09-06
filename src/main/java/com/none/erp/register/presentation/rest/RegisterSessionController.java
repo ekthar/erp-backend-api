@@ -39,6 +39,31 @@ public class RegisterSessionController {
         return ResponseEntity.ok(sessionService.closeSession(id, request, storeId));
     }
 
+    @PostMapping("/{id}/verify")
+    @PreAuthorize("hasAuthority('register-sessions:verify')")
+    public ResponseEntity<RegisterSessionResponse> verifyDayClose(
+            @RequestHeader("X-Store-Id") Long storeId,
+            @PathVariable Long id) {
+        return ResponseEntity.ok(sessionService.verifyDayClose(id, storeId));
+    }
+
+    @PostMapping("/{id}/post-variance")
+    @PreAuthorize("hasAuthority('register-sessions:update')")
+    public ResponseEntity<RegisterSessionResponse> postVariance(
+            @RequestHeader("X-Store-Id") Long storeId,
+            @PathVariable Long id,
+            @Valid @RequestBody PostVarianceRequest request) {
+        return ResponseEntity.ok(sessionService.postVariance(id, request, storeId));
+    }
+
+    @GetMapping("/{id}/day-report")
+    @PreAuthorize("hasAuthority('register-sessions:read')")
+    public ResponseEntity<DayReportResponse> getDayReport(
+            @RequestHeader("X-Store-Id") Long storeId,
+            @PathVariable Long id) {
+        return ResponseEntity.ok(sessionService.getDayReport(id, storeId));
+    }
+
     @GetMapping("/{id}")
     @PreAuthorize("hasAuthority('register-sessions:read')")
     public ResponseEntity<RegisterSessionResponse> getById( @RequestHeader("X-Store-Id") Long storeId, @PathVariable Long id) {

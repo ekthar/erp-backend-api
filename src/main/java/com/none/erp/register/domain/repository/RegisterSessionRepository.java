@@ -1,11 +1,13 @@
 package com.none.erp.register.domain.repository;
 
 import com.none.erp.register.domain.model.RegisterSession;
+import com.none.erp.register.domain.model.RegisterSessionDayTotals;
 import com.none.erp.shared.application.dto.ResponseDto;
 import com.none.erp.shared.domain.security.DataScopeType;
 import jakarta.validation.constraints.NotNull;
 
 import java.math.BigDecimal;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -32,4 +34,30 @@ public interface RegisterSessionRepository {
      * manager closing a session opened by another user.
      */
     boolean hasAnyRole(Long userId, Long organizationId, List<String> roleCodes);
+
+    /**
+     * Optimistic day-close transition PENDING_VERIFICATION -> VERIFIED. The update
+     * is a compare-and-swap on {@code day_close_status}, so a concurrent verify or
+     * an already-verified/closed session updates nothing.
+     *
+     * @return the number of rows updated (1 on success, 0 when not pending verification)
+     */
+    int markDayCloseVerified(Long sessionId, Long verifiedBy, OffsetDateTime verifiedAt);
+
+    /**
+     * Terminal day-close transition VERIFIED -> CLOSED, recording the ledger journal
+     * entry that posted the cash variance and the optional employee the variance was
+     * charged to. Compare-and-swap on {@code day_close_status} guards double posting.
+     *
+     * @return the number of rows updated (1 on success, 0 when not verified)
+     */
+    int postDayCloseVariance(Long sessionId, Long journalId, Long postedToEmployeeId);
+
+    /**
+     * Computes the counter/day totals for one session from the real source tables
+     * (payments, sale_coupon_redemptions, loyalty_transactions, sales, sale_returns,
+     * refunds) — the same derivation as the {@code reporting_counter_shift} read
+     * model, scoped to the given store through the registers join.
+     */
+    Optional<RegisterSessionDayTotals> findDayTotals(Long sessionId, Long storeId);
 }

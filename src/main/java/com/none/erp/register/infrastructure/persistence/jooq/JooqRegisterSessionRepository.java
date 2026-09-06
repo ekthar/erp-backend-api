@@ -4,15 +4,18 @@ import com.none.erp.payment.domain.enums.PaymentStatus;
 import com.none.erp.payment.domain.enums.RefundStatus;
 import com.none.erp.sale.domain.model.SaleStatus;
 import com.none.erp.shared.domain.security.DataScopeType;
+import com.none.erp.register.domain.model.DayCloseStatus;
 import com.none.erp.register.domain.model.Register;
 import com.none.erp.register.domain.model.RegisterSession;
 import com.none.erp.register.domain.model.RegisterSession.UserSummary;
+import com.none.erp.register.domain.model.RegisterSessionDayTotals;
 import com.none.erp.register.domain.model.RegisterSessionStatus;
 import com.none.erp.register.domain.repository.RegisterSessionRepository;
 import com.none.erp.shared.application.dto.ResponseDto;
 import com.none.erp.shared.infrastructure.security.DataScopeEvaluator;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
+import org.jooq.Field;
 import org.jooq.Record;
 import org.jooq.SelectOnConditionStep;
 import org.jooq.exception.DataAccessException;
@@ -318,6 +321,182 @@ public class JooqRegisterSessionRepository implements RegisterSessionRepository 
                 .where(condition)
                 .fetchOne(0, Long.class);
         return count != null && count > 0;
+    }
+
+    @Override
+    public int markDayCloseVerified(Long sessionId, Long verifiedBy, OffsetDateTime verifiedAt) {
+        return dsl.update(table("register_sessions"))
+                .set(field("day_close_status"), DayCloseStatus.VERIFIED.code())
+                .set(field("day_close_verified_by"), verifiedBy)
+                .set(field("day_close_verified_at"), verifiedAt)
+                .where(field("id", Long.class).eq(sessionId))
+                .and(field("day_close_status", String.class).eq(DayCloseStatus.PENDING_VERIFICATION.code()))
+                .execute();
+    }
+
+    @Override
+    public int postDayCloseVariance(Long sessionId, Long journalId, Long postedToEmployeeId) {
+        return dsl.update(table("register_sessions"))
+                .set(field("day_close_status"), DayCloseStatus.CLOSED.code())
+                .set(field("variance_posted_journal_id"), journalId)
+                .set(field("variance_posted_to_employee_id"), postedToEmployeeId)
+                .where(field("id", Long.class).eq(sessionId))
+                .and(field("day_close_status", String.class).eq(DayCloseStatus.VERIFIED.code()))
+                .execute();
+    }
+
+    @Override
+    public Optional<RegisterSessionDayTotals> findDayTotals(Long sessionId, Long storeId) {
+        Field<BigDecimal> cashSale = sessionPaymentsByMethodType(sessionId, "CASH");
+        Field<BigDecimal> cardSale = sessionPaymentsByMethodType(sessionId, "CARD", "CREDIT_CARD", "DEBIT_CARD");
+        Field<BigDecimal> upi = sessionPaymentsByMethodType(sessionId, "UPI");
+        Field<BigDecimal> cashRefund = sessionRefunds(sessionId, true);
+        Field<BigDecimal> cardRefund = sessionRefunds(sessionId, false, "CARD", "CREDIT_CARD", "DEBIT_CARD");
+        Field<BigDecimal> refundAll = sessionRefunds(sessionId, false);
+
+        Record r = dsl.select(
+                        field("rs.shift_name", String.class).as("shift_name"),
+                        field("rs.day_close_status", String.class).as("day_close_status"),
+                        field("rs.opening_cash", BigDecimal.class).as("opening_cash"),
+                        cashSale.as("cash_sale"),
+                        cardSale.as("card_sale"),
+                        upi.as("upi"),
+                        cashRefund.as("cash_refund"),
+                        cardRefund.as("card_refund"),
+                        couponAmount(sessionId).as("coupon"),
+                        redeemAmount(sessionId).as("redeem"),
+                        creditAmount(sessionId).as("credit"),
+                        salesReturnAmount(sessionId).as("returns"),
+                        refundAll.as("refunds")
+                )
+                .from(table("register_sessions").as("rs"))
+                .join(table("registers").as("r")).on(field("r.id", Long.class).eq(field("rs.register_id", Long.class)))
+                .where(field("rs.id", Long.class).eq(sessionId))
+                .and(field("r.store_id", Long.class).eq(storeId))
+                .fetchOne();
+
+        if (r == null) {
+            return Optional.empty();
+        }
+
+        BigDecimal zero = BigDecimal.ZERO;
+        BigDecimal opening = nvl(r.get("opening_cash", BigDecimal.class));
+        BigDecimal cashSaleAmount = nvl(r.get("cash_sale", BigDecimal.class));
+        BigDecimal cardSaleAmount = nvl(r.get("card_sale", BigDecimal.class));
+        BigDecimal upiAmount = nvl(r.get("upi", BigDecimal.class));
+        BigDecimal couponAmount = nvl(r.get("coupon", BigDecimal.class));
+        BigDecimal redeemAmount = nvl(r.get("redeem", BigDecimal.class));
+        BigDecimal creditAmount = nvl(r.get("credit", BigDecimal.class));
+        BigDecimal salesReturnAmount = nvl(r.get("returns", BigDecimal.class));
+        BigDecimal refundAmount = nvl(r.get("refunds", BigDecimal.class));
+        BigDecimal cashRefundAmount = nvl(r.get("cash_refund", BigDecimal.class));
+        BigDecimal cardRefundAmount = nvl(r.get("card_refund", BigDecimal.class));
+
+        BigDecimal cardAmount = cardSaleAmount.subtract(cardRefundAmount);
+        BigDecimal cashBalance = opening.add(cashSaleAmount).subtract(cashRefundAmount);
+        BigDecimal grandTotal = cashSaleAmount.add(cardAmount).add(upiAmount).add(creditAmount)
+                .add(couponAmount).add(redeemAmount).subtract(salesReturnAmount).subtract(refundAmount);
+
+        return Optional.of(new RegisterSessionDayTotals(
+                r.get("shift_name", String.class),
+                r.get("day_close_status", String.class),
+                cashSaleAmount,
+                cardSaleAmount,
+                upiAmount,
+                cardAmount,
+                couponAmount,
+                redeemAmount,
+                creditAmount,
+                salesReturnAmount,
+                zero,
+                refundAmount,
+                zero,
+                zero,
+                cashBalance,
+                grandTotal));
+    }
+
+    /**
+     * Scalar sub-select summing completed payments on the session's non-voided sales
+     * for the given payment method types (same semantics as {@link #sumNetCashMovement}).
+     */
+    private Field<BigDecimal> sessionPaymentsByMethodType(Long sessionId, String... methodTypes) {
+        return DSL.field(dsl.select(DSL.coalesce(DSL.sum(field("p.amount", BigDecimal.class)), BigDecimal.ZERO))
+                .from(table("payments").as("p"))
+                .join(table("sales").as("s")).on(field("s.id", Long.class).eq(field("p.sale_id", Long.class)))
+                .join(table("payment_methods").as("pm")).on(field("pm.id", Long.class).eq(field("p.payment_method_id", Long.class)))
+                .where(field("s.register_session_id", Long.class).eq(sessionId))
+                .and(field("s.status", String.class).ne(SaleStatus.VOIDED.code()))
+                .and(DSL.upper(field("pm.method_type", String.class)).in(methodTypes))
+                .and(field("p.status", String.class).in(
+                        PaymentStatus.COMPLETED.name(),
+                        PaymentStatus.PARTIALLY_REFUNDED.name(),
+                        PaymentStatus.REFUNDED.name())));
+    }
+
+    /**
+     * Scalar sub-select summing approved/processing/processed refunds on the session's
+     * sales. When {@code cashOnly} is set, only refunds against CASH payments count;
+     * otherwise an optional non-empty {@code methodTypes} filters the refund's
+     * originating payment method.
+     */
+    private Field<BigDecimal> sessionRefunds(Long sessionId, boolean cashOnly, String... methodTypes) {
+        var step = dsl.select(DSL.coalesce(DSL.sum(field("rf.amount", BigDecimal.class)), BigDecimal.ZERO))
+                .from(table("refunds").as("rf"))
+                .join(table("sales").as("s")).on(field("s.id", Long.class).eq(field("rf.sale_id", Long.class)))
+                .join(table("payments").as("p")).on(field("p.id", Long.class).eq(field("rf.payment_id", Long.class)))
+                .join(table("payment_methods").as("pm")).on(field("pm.id", Long.class).eq(field("p.payment_method_id", Long.class)))
+                .where(field("s.register_session_id", Long.class).eq(sessionId))
+                .and(field("s.status", String.class).ne(SaleStatus.VOIDED.code()))
+                .and(field("rf.status", String.class).in(
+                        RefundStatus.APPROVED.code(),
+                        RefundStatus.PROCESSING.code(),
+                        RefundStatus.PROCESSED.code()));
+        step = cashOnly
+                ? step.and(DSL.upper(field("pm.method_type", String.class)).eq("CASH"))
+                : (methodTypes.length == 0
+                        ? step
+                        : step.and(DSL.upper(field("pm.method_type", String.class)).in(methodTypes)));
+        return DSL.field(step);
+    }
+
+    /** Scalar sub-select summing REDEEMED coupon discounts on the session's sales. */
+    private Field<BigDecimal> couponAmount(Long sessionId) {
+        return DSL.field(dsl.select(DSL.coalesce(DSL.sum(field("cr.discount_amount", BigDecimal.class)), BigDecimal.ZERO))
+                .from(table("sale_coupon_redemptions").as("cr"))
+                .join(table("sales").as("s")).on(field("s.id", Long.class).eq(field("cr.sale_id", Long.class)))
+                .where(field("s.register_session_id", Long.class).eq(sessionId))
+                .and(field("s.status", String.class).ne(SaleStatus.VOIDED.code()))
+                .and(field("cr.status", String.class).eq("REDEEMED")));
+    }
+
+    /** Scalar sub-select summing loyalty redemption amounts (type REDEEM) on the session's sales. */
+    private Field<BigDecimal> redeemAmount(Long sessionId) {
+        return DSL.field(dsl.select(DSL.coalesce(DSL.sum(field("lt.amount", BigDecimal.class)), BigDecimal.ZERO))
+                .from(table("loyalty_transactions").as("lt"))
+                .join(table("sales").as("s")).on(field("s.id", Long.class).eq(field("lt.sale_id", Long.class)))
+                .where(field("s.register_session_id", Long.class).eq(sessionId))
+                .and(field("s.status", String.class).ne(SaleStatus.VOIDED.code()))
+                .and(DSL.upper(field("lt.transaction_type", String.class)).eq("REDEEM")));
+    }
+
+    /** Scalar sub-select summing non-voided CREDIT-type sale grand totals for the session. */
+    private Field<BigDecimal> creditAmount(Long sessionId) {
+        return DSL.field(dsl.select(DSL.coalesce(DSL.sum(field("s.grand_total", BigDecimal.class)), BigDecimal.ZERO))
+                .from(table("sales").as("s"))
+                .where(field("s.register_session_id", Long.class).eq(sessionId))
+                .and(field("s.status", String.class).ne(SaleStatus.VOIDED.code()))
+                .and(DSL.upper(field("s.sale_type", String.class)).eq("CREDIT")));
+    }
+
+    /** Scalar sub-select summing completed sale return line refund amounts for the session. */
+    private Field<BigDecimal> salesReturnAmount(Long sessionId) {
+        return DSL.field(dsl.select(DSL.coalesce(DSL.sum(field("srl.refund_amount", BigDecimal.class)), BigDecimal.ZERO))
+                .from(table("sale_returns").as("sr"))
+                .join(table("sale_return_lines").as("srl")).on(field("srl.sale_return_id", Long.class).eq(field("sr.id", Long.class)))
+                .join(table("sales").as("s")).on(field("s.id", Long.class).eq(field("sr.sale_id", Long.class)))
+                .where(field("s.register_session_id", Long.class).eq(sessionId))
+                .and(field("sr.status", String.class).eq("COMPLETED")));
     }
 
     private boolean isUniqueViolation(DataAccessException ex) {

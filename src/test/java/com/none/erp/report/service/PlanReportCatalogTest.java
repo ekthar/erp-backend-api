@@ -49,7 +49,8 @@ class PlanReportCatalogTest {
     @BeforeEach
     void setUp() {
         ReportDataSourceRegistry registry = new ReportDataSourceRegistry(List.of(
-                new SalesDailyProvider(), new InventoryValuationProvider(), new TaxSummaryProvider()));
+                new SalesDailyProvider(), new InventoryValuationProvider(), new TaxSummaryProvider(),
+                new com.none.erp.report.service.provider.CounterShiftReportProvider()));
         ReportQueryBuilder builder = new ReportQueryBuilder(
                 dsl, new DataScopeEvaluator(), new ReportEngineProperties(100, 1000, 50000));
         ReportOutputWriterFactory writerFactory = new ReportOutputWriterFactory(List.of(new CsvReportWriter()));
