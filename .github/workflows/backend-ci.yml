@@ -51,6 +51,10 @@ jobs:
         # *IT.java classes are excluded from the default surefire run; execute them
         # explicitly. ubuntu-latest provides Docker for the Testcontainers engine.
         run: ./mvnw -B test -Dtest=SalePaymentLedgerFlowIT -DfailIfNoTests=false
+      - name: Verify jar packaging
+        # `test` above does not exercise the Spring Boot repackage goal; build the
+        # deployable fat jar so packaging regressions fail CI, not deployment.
+        run: ./mvnw -B -q -DskipTests package
       - name: Publish test reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -68,3 +72,13 @@ jobs:
           path: target/site/jacoco/**
           if-no-files-found: warn
           retention-days: 7
+  docker:
+    # Build sanity check for the Dockerfile (multi-stage Maven wrapper build +
+    # JRE runtime image). No registry push from CI; deployment tooling owns that.
+    runs-on: ubuntu-latest
+    needs: verify
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Build Docker image
+        run: docker build -t erp-backend:ci .
