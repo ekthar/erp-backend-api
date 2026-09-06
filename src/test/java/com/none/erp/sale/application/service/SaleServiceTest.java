@@ -80,11 +80,16 @@ class SaleServiceTest {
     void clearContext() { CurrentUserContext.clear(); }
 
     private SaleService service() {
-        return new SaleService(saleRepository, saleTaxRepository, saleNumberRepository, outboxRepository,
-                salePriceRepository, sessionRepository, movementRepository, inventoryMovementService,
+        SaleValidationService validationService = new SaleValidationService(
+                sessionRepository, movementRepository, salePriceRepository);
+        SaleStockService stockService = new SaleStockService(inventoryMovementService);
+        SaleCompletionService completionService = new SaleCompletionService(
+                saleRepository, outboxRepository, stockService, validationService,
                 auditLogWriter, mapper(), paymentPortProvider, saleFailureStateService,
-                saleCalculator, taxContextResolver, recalculationService, domainEventPublisher,
-                pricingSnapshotWriterProvider, false);
+                domainEventPublisher);
+        return new SaleService(saleRepository, saleTaxRepository, saleNumberRepository,
+                auditLogWriter, mapper(), saleCalculator, taxContextResolver, recalculationService,
+                validationService, stockService, completionService, pricingSnapshotWriterProvider, false);
     }
 
     private Register register() {

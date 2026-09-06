@@ -36,14 +36,22 @@ class PricingServiceTest {
     private PricingService service;
     @BeforeEach void setUp() {
         CurrentUserContext.set(7L, 42L);
-        service = new PricingService(repository, promotionRepository, couponRepository,
-                productContract, auditLogWriter, outboxEventAppender);
+        service = pricingService(promotionRepository, couponRepository);
     }
     @AfterEach void tearDown() { CurrentUserContext.clear(); }
 
+    /** Assembles the facade from its collaborators, mirroring the Spring wiring. */
+    private PricingService pricingService(PromotionRepository promotions, CouponRepository coupons) {
+        return new PricingService(
+                new PriceListCrudService(repository, productContract, auditLogWriter, outboxEventAppender),
+                new PricingOrchestrationService(repository,
+                        new PriceResolutionService(repository),
+                        new PromotionEvaluator(repository, promotions, coupons)));
+    }
+
     @Test void rejectsCouponWhenProviderIsNotConfigured() {
         // Coupon support is optional: a service assembled without it must reject coupon pricing.
-        PricingService unconfigured = new PricingService(repository, auditLogWriter, outboxEventAppender);
+        PricingService unconfigured = pricingService(null, null);
         when(repository.storeBelongsToOrganization(42L, 5L)).thenReturn(true);
         assertThatThrownBy(() -> unconfigured.calculate(new PricingDto.CalculateRequest(5L, 20L, null,
                         List.of(new PricingDto.CalculateLine(100L, null, 2L, new BigDecimal("1"))), null, "SAVE10")))

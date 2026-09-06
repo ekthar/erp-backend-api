@@ -45,6 +45,13 @@ build/
 /docs/.*
 !/docs/samples/
 docs/samples/.DS_Store
+# Architecture decision records and operational runbooks are deliverables, not
+# scratch notes: docs/adr/ADR-0001..0005 belong to the god-service-split
+# workstream and docs/runbooks/* to the observability workstream. Re-include
+# them explicitly (same mechanism as the samples exception above); everything
+# else under /docs stays local-only.
+!/docs/adr/
+!/docs/runbooks/
 
 # local agent task metadata (kept on disk, not in git)
 /.agents/
