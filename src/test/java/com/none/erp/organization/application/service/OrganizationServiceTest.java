@@ -1,6 +1,7 @@
 package com.none.erp.organization.application.service;
 
 import com.none.erp.organization.application.dto.OrganizationDto.CreateOrganizationRequest;
+import com.none.erp.organization.application.dto.OrganizationDto.OrganizationResponse;
 import com.none.erp.organization.application.dto.OrganizationDto.UpdateOrganizationRequest;
 import com.none.erp.organization.domain.exception.OrganizationAlreadyExistsException;
 import com.none.erp.organization.domain.model.Organization;
@@ -44,18 +45,31 @@ class OrganizationServiceTest {
         CurrentUserContextSupport.clear();
     }
 
+    private CreateOrganizationRequest createRequest(String code, String name, String legalName,
+                                                    String currency, String timezone) {
+        return new CreateOrganizationRequest(code, name, legalName, currency, timezone);
+    }
+
     @Test
     void createOrganizationUpperCasesCode() {
         CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
         when(organizationRepository.existsByCode("ACME")).thenReturn(false);
-        when(organizationRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+        when(organizationRepository.save(any())).thenAnswer(i -> {
+            Organization org = i.getArgument(0);
+            return new Organization(100L, org.getCode(), org.getName(), org.getLegalName(),
+                    org.getBaseCurrency(), org.getTimezone(), org.isActive(),
+                    org.getCreatedAt(), org.getUpdatedAt());
+        });
 
-        service.createOrganization(new CreateOrganizationRequest("acme", "Acme", "Acme Ltd", "USD", "UTC"));
+        OrganizationResponse response = service.createOrganization(
+                createRequest("acme", "Acme", "Acme Ltd", "USD", "UTC"));
 
         ArgumentCaptor<Organization> captor = ArgumentCaptor.forClass(Organization.class);
         verify(organizationRepository).save(captor.capture());
         assertThat(captor.getValue().getCode()).isEqualTo("ACME");
         verify(organizationRepository).existsByCode("ACME");
+        assertThat(response.code()).isEqualTo("ACME");
+        assertThat(response.id()).isEqualTo(100L);
     }
 
     @Test
@@ -64,7 +78,7 @@ class OrganizationServiceTest {
         when(organizationRepository.existsByCode("ACME")).thenReturn(true);
 
         assertThatThrownBy(() -> service.createOrganization(
-                new CreateOrganizationRequest("acme", "Acme", "Acme Ltd", "USD", "UTC")))
+                createRequest("acme", "Acme", "Acme Ltd", "USD", "UTC")))
                 .isInstanceOf(OrganizationAlreadyExistsException.class);
         verify(organizationRepository, never()).save(any());
     }
@@ -73,10 +87,15 @@ class OrganizationServiceTest {
     void createOrganizationDefaultsCurrencyAndTimezoneWhenNull() {
         CurrentUserContextSupport.asUser(USER_ID, ORG_ID);
         when(organizationRepository.existsByCode("ACME")).thenReturn(false);
-        when(organizationRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+        when(organizationRepository.save(any())).thenAnswer(i -> {
+            Organization org = i.getArgument(0);
+            return new Organization(100L, org.getCode(), org.getName(), org.getLegalName(),
+                    org.getBaseCurrency(), org.getTimezone(), org.isActive(),
+                    org.getCreatedAt(), org.getUpdatedAt());
+        });
 
         var response = service.createOrganization(
-                new CreateOrganizationRequest("acme", "Acme", "Acme Ltd", null, null));
+                createRequest("acme", "Acme", "Acme Ltd", null, null));
 
         assertThat(response.baseCurrency()).isEqualTo("INR");
         assertThat(response.timezone()).isEqualTo("Asia/Kolkata");

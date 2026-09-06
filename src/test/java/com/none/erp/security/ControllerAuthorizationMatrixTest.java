@@ -2,6 +2,7 @@ package com.none.erp.security;
 
 import com.none.erp.address.presentation.rest.AddressController;
 import com.none.erp.barcode.presentation.rest.BarcodeController;
+import com.none.erp.onboarding.presentation.rest.OnboardingController;
 import com.none.erp.employee.presentation.rest.EmployeeAttendanceController;
 import com.none.erp.employee.presentation.rest.EmployeeController;
 import com.none.erp.employee.presentation.rest.EmployeeSalaryRunController;
@@ -65,11 +66,18 @@ class ControllerAuthorizationMatrixTest {
 
     @Test
     void organizationControllerEnforcesExpectedAuthorities() {
-        assertAuthority(OrganizationController.class, "create", "organizations:create");
+        // create moved to the onboarding module (OnboardingController) with first-run
+        // provisioning; the organization controller keeps read/update only.
         assertAuthority(OrganizationController.class, "getById", "organizations:view");
         assertAuthority(OrganizationController.class, "getAll", "organizations:access");
         assertAuthority(OrganizationController.class, "update", "organizations:update");
         assertEveryMappedMethodIsSecured(OrganizationController.class);
+    }
+
+    @Test
+    void onboardingControllerEnforcesExpectedAuthorities() {
+        assertAuthority(OnboardingController.class, "create", "organizations:create");
+        assertEveryMappedMethodIsSecured(OnboardingController.class);
     }
 
     @Test

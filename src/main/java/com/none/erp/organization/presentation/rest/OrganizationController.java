@@ -21,11 +21,8 @@ public class OrganizationController {
         this.organizationService = organizationService;
     }
 
-    @PostMapping
-    @PreAuthorize("hasAuthority('organizations:create')")
-    public ResponseEntity<OrganizationResponse> create(@Valid @RequestBody CreateOrganizationRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(organizationService.createOrganization(request));
-    }
+    // POST /api/v1/organizations moved to the onboarding module (OnboardingController),
+    // which orchestrates first-run provisioning in the same transaction.
 
     @GetMapping("/{id}")
     @PreAuthorize("hasAuthority('organizations:view')")

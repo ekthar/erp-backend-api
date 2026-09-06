@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Optional;
 import com.none.erp.shared.domain.type.CurrencyCode;
 
 @Service
@@ -26,7 +27,24 @@ public class OrganizationService {
 
     @Transactional
     public OrganizationResponse createOrganization(CreateOrganizationRequest request) {
-        String upperCode = request.code().toUpperCase();
+        CreatedOrganization created = createOrganizationRow(new CreateOrganizationCommand(
+                request.code(), request.name(), request.legalName(),
+                request.baseCurrency(), request.timezone()));
+        return new OrganizationResponse(
+                created.id(), created.code(), created.name(), created.legalName(),
+                created.baseCurrency(), created.timezone(), created.active(),
+                created.createdAt(), created.updatedAt());
+    }
+
+    /**
+     * Row-level creation used by the onboarding module's creation flow. First-run
+     * provisioning (chart of accounts, roles, first store, admin user) is orchestrated
+     * there in the same transaction, NOT here: the organization module must not depend
+     * on the provisioning contracts (that would close module cycles).
+     */
+    @Transactional
+    public CreatedOrganization createOrganizationRow(CreateOrganizationCommand command) {
+        String upperCode = command.code().toUpperCase();
         if (organizationRepository.existsByCode(upperCode)) {
             throw new OrganizationAlreadyExistsException(upperCode);
         }
@@ -35,17 +53,25 @@ public class OrganizationService {
         Organization organization = new Organization(
                 null,
                 upperCode,
-                request.name(),
-                request.legalName(),
-                request.baseCurrency() != null ? request.baseCurrency() : CurrencyCode.INR.code(),
-                request.timezone() != null ? request.timezone() : "Asia/Kolkata",
+                command.name(),
+                command.legalName(),
+                command.baseCurrency() != null ? command.baseCurrency() : CurrencyCode.INR.code(),
+                command.timezone() != null ? command.timezone() : "Asia/Kolkata",
                 true,
                 now,
                 now
         );
 
         Organization saved = organizationRepository.save(organization);
-        return mapToResponse(saved);
+        return new CreatedOrganization(
+                saved.getId(), saved.getCode(), saved.getName(), saved.getLegalName(),
+                saved.getBaseCurrency(), saved.getTimezone(), saved.isActive(),
+                saved.getCreatedAt(), saved.getUpdatedAt());
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<String> findCodeById(Long organizationId) {
+        return organizationRepository.findById(organizationId).map(Organization::getCode);
     }
 
     @Transactional(readOnly = true)
@@ -103,5 +129,15 @@ public class OrganizationService {
                 org.getCreatedAt(),
                 org.getUpdatedAt()
         );
+    }
+
+    /** Raw projection of a saved organization row, shared with the onboarding contract. */
+    public record CreatedOrganization(
+            Long id, String code, String name, String legalName, String baseCurrency,
+            String timezone, Boolean active, OffsetDateTime createdAt, OffsetDateTime updatedAt) {
+    }
+
+    public record CreateOrganizationCommand(
+            String code, String name, String legalName, String baseCurrency, String timezone) {
     }
 }
