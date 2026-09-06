@@ -21,6 +21,7 @@ public class TokenDenylistService {
     private static final Logger LOGGER = LoggerFactory.getLogger(TokenDenylistService.class);
     private static final String PREFIX = "jwt:denylist:";
     private static final String USER_PREFIX = "jwt:denylist:user:";
+    private static final String SESSION_PREFIX = "jwt:denylist:session:";
 
     private final RedisTemplate<String, String> redisTemplate;
 
@@ -60,6 +61,44 @@ public class TokenDenylistService {
             redisTemplate.opsForValue().set(USER_PREFIX + userId, "1", remainingLifetime);
         } catch (DataAccessException redisUnavailable) {
             LOGGER.warn("User token revocation not persisted; Redis unavailable: {}", redisUnavailable.getMessage());
+        }
+    }
+
+    /**
+     * Revokes every access token minted for a refresh session. Access tokens carry the
+     * {@code sid} claim of the refresh session they were issued with, so revoking one
+     * session (from the session-management endpoints) can denylist exactly its outstanding
+     * access tokens — the finest granularity below per-token {@code jti}. The TTL equals
+     * the access-token lifetime so the entry self-cleans once the tokens have expired.
+     */
+    public void revokeSession(Long sessionId, Duration remainingLifetime) {
+        if (sessionId == null || remainingLifetime == null
+                || remainingLifetime.isZero() || remainingLifetime.isNegative()) {
+            return;
+        }
+        try {
+            redisTemplate.opsForValue().set(SESSION_PREFIX + sessionId, "1", remainingLifetime);
+        } catch (DataAccessException redisUnavailable) {
+            LOGGER.warn("Session token revocation not persisted; Redis unavailable: {}",
+                    redisUnavailable.getMessage());
+        }
+    }
+
+    /**
+     * Returns true when the refresh session has been revoked. Fails open like the other
+     * checks: an unavailable Redis must not lock out every session, and the refresh token
+     * itself is already revoked in the database.
+     */
+    public boolean isSessionRevoked(Long sessionId) {
+        if (sessionId == null) {
+            return false;
+        }
+        try {
+            return Boolean.TRUE.equals(redisTemplate.hasKey(SESSION_PREFIX + sessionId));
+        } catch (DataAccessException redisUnavailable) {
+            LOGGER.warn("Session token revocation check degraded; Redis unavailable: {}",
+                    redisUnavailable.getMessage());
+            return false;
         }
     }
 

@@ -11,6 +11,7 @@ public final class CurrentUserContext {
     private static final ThreadLocal<Long> CURRENT_ORGANIZATION_ID = new ThreadLocal<>();
     private static final ThreadLocal<List<String>> CURRENT_ROLE_CODES = new ThreadLocal<>();
     private static final ThreadLocal<Long> CURRENT_ACTIVE_STORE_ID = new ThreadLocal<>();
+    private static final ThreadLocal<Long> CURRENT_SESSION_ID = new ThreadLocal<>();
 
     private CurrentUserContext() {
     }
@@ -40,6 +41,19 @@ public final class CurrentUserContext {
 
     public static Optional<Long> getCurrentActiveStoreId() {
         return Optional.ofNullable(CURRENT_ACTIVE_STORE_ID.get());
+    }
+
+    /**
+     * Session id ({@code sid} claim) of the refresh session the presented access token was
+     * minted alongside. Empty for tokens issued before the claim existed; used by the
+     * session-management endpoints to flag/keep the caller's current session.
+     */
+    public static void setCurrentSessionId(Long sessionId) {
+        CURRENT_SESSION_ID.set(sessionId);
+    }
+
+    public static Optional<Long> getCurrentSessionId() {
+        return Optional.ofNullable(CURRENT_SESSION_ID.get());
     }
 
     public static boolean isSuperAdmin() {
@@ -100,5 +114,6 @@ public final class CurrentUserContext {
         CURRENT_ORGANIZATION_ID.remove();
         CURRENT_ROLE_CODES.remove();
         CURRENT_ACTIVE_STORE_ID.remove();
+        CURRENT_SESSION_ID.remove();
     }
 }

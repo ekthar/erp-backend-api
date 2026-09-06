@@ -20,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -44,8 +45,25 @@ class RefreshTokenServiceTest {
         // Only the SHA-256 hash may be persisted, never the raw token.
         ArgumentCaptor<String> hash = ArgumentCaptor.forClass(String.class);
         verify(refreshTokenRepository).insertToken(eq(7L), hash.capture(), any(UUID.class),
-                eq("device"), eq("1.2.3.4"), any(OffsetDateTime.class), any(OffsetDateTime.class));
+                eq("device"), eq("1.2.3.4"), any(OffsetDateTime.class), any(OffsetDateTime.class),
+                isNull(), any(OffsetDateTime.class));
         assertThat(hash.getValue()).isEqualTo(TokenHasher.sha256(raw));
+    }
+
+    @Test
+    void issueSessionReturnsRowIdAndRecordsDeviceNameWithLastUsedStamp() {
+        when(refreshTokenRepository.findIdByTokenHash(anyString())).thenReturn(2L);
+        RefreshTokenService.IssuedRefreshToken issued = service.issueSession(7L, "device", "1.2.3.4", "  iPhone 15  ");
+
+        assertThat(issued.rawToken()).hasSize(64);
+        assertThat(issued.sessionId()).isEqualTo(2L);
+        verify(refreshTokenRepository).findIdByTokenHash(TokenHasher.sha256(issued.rawToken()));
+        ArgumentCaptor<String> deviceName = ArgumentCaptor.forClass(String.class);
+        verify(refreshTokenRepository).insertToken(eq(7L), anyString(), any(UUID.class),
+                eq("device"), eq("1.2.3.4"), any(OffsetDateTime.class), any(OffsetDateTime.class),
+                deviceName.capture(), any(OffsetDateTime.class));
+        // Blank/whitespace labels normalize to a trimmed value or null; over-long ones are truncated.
+        assertThat(deviceName.getValue()).isEqualTo("iPhone 15");
     }
 
     @Test

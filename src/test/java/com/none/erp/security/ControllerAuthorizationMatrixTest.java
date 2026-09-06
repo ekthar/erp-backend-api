@@ -1,6 +1,7 @@
 package com.none.erp.security;
 
 import com.none.erp.address.presentation.rest.AddressController;
+import com.none.erp.auth.presentation.rest.SessionController;
 import com.none.erp.barcode.presentation.rest.BarcodeController;
 import com.none.erp.onboarding.presentation.rest.OnboardingController;
 import com.none.erp.employee.presentation.rest.EmployeeAttendanceController;
@@ -186,6 +187,14 @@ class ControllerAuthorizationMatrixTest {
         assertAuthority(EmployeeSalaryRunController.class, "create", "employees:payroll");
         assertAuthority(EmployeeSalaryRunController.class, "approve", "employees:payroll");
         assertEveryMappedMethodIsSecured(EmployeeSalaryRunController.class);
+    }
+
+    @Test
+    void sessionControllerEnforcesExpectedAuthorities() {
+        assertAuthority(SessionController.class, "list", "auth:sessions:manage");
+        assertAuthority(SessionController.class, "revokeOne", "auth:sessions:manage");
+        assertAuthority(SessionController.class, "revokeAllOthers", "auth:sessions:manage");
+        assertEveryMappedMethodIsSecured(SessionController.class);
     }
 
     private void assertAuthority(Class<?> controller, String methodName, String expectedAuthority) {

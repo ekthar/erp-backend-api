@@ -34,6 +34,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -74,9 +75,10 @@ class AuthenticationApplicationServiceTest {
                 .thenReturn(List.of("sale:create"));
         when(userStoreRepository.findPrimaryStoreByUserId(user.getId())).thenReturn(Optional.of(5L));
         when(jwtTokenService.generateAccessToken(eq(user.getId()), eq(user.getOrganizationId()),
-                eq(user.getUsername()), any(), any(), eq(Optional.of(5L)))).thenReturn("access-token");
+                eq(user.getUsername()), any(), any(), eq(Optional.of(5L)), eq(1L))).thenReturn("access-token");
         when(jwtTokenService.getExpirationInSeconds()).thenReturn(3600L);
-        when(refreshTokenService.issue(eq(user.getId()), any(), any())).thenReturn("refresh-token");
+        when(refreshTokenService.issueSession(eq(user.getId()), any(), any(), any()))
+                .thenReturn(new RefreshTokenService.IssuedRefreshToken("refresh-token", 1L));
     }
 
     @Test
@@ -94,7 +96,7 @@ class AuthenticationApplicationServiceTest {
         verify(userRepository).findRoleCodesByUserId(user.getId());
         verify(permissionRepository).findPermissionCodesByUserId(user.getId());
         verify(userStoreRepository).findPrimaryStoreByUserId(user.getId());
-        verify(refreshTokenService).issue(eq(user.getId()), any(), any());
+        verify(refreshTokenService).issueSession(eq(user.getId()), any(), any(), isNull());
         verify(smsNotificationService).enqueueSecurityNotification(
                 eq(user.getOrganizationId()), eq(user.getId()),
                 eq(user.getPhoneNumber()), eq(NotificationType.LOGIN_SECURITY_ALERT),
@@ -220,7 +222,7 @@ class AuthenticationApplicationServiceTest {
         assertThat(response).isInstanceOf(AuthTokenResponse.class);
         assertThat(((AuthTokenResponse) response).accessToken()).isEqualTo("access-token");
         verify(twoFactorService, never()).issueChallenge(any());
-        verify(refreshTokenService).issue(eq(user.getId()), any(), any());
+        verify(refreshTokenService).issueSession(eq(user.getId()), any(), any(), isNull());
     }
 
     @Test
@@ -253,7 +255,7 @@ class AuthenticationApplicationServiceTest {
         assertThat(response.accessToken()).isEqualTo("access-token");
         assertThat(response.refreshToken()).isNotBlank();
         verify(twoFactorService).verifyChallenge("ref-123", "654321");
-        verify(refreshTokenService).issue(eq(user.getId()), any(), any());
+        verify(refreshTokenService).issueSession(eq(user.getId()), any(), any(), isNull());
         verify(smsNotificationService).enqueueSecurityNotification(
                 eq(user.getOrganizationId()), eq(user.getId()),
                 eq(user.getPhoneNumber()), eq(NotificationType.LOGIN_SECURITY_ALERT),
@@ -265,9 +267,10 @@ class AuthenticationApplicationServiceTest {
         when(permissionRepository.findPermissionCodesByUserId(user.getId())).thenReturn(List.of("sale:create"));
         when(userStoreRepository.findPrimaryStoreByUserId(user.getId())).thenReturn(Optional.of(5L));
         when(jwtTokenService.generateAccessToken(eq(user.getId()), eq(user.getOrganizationId()),
-                eq(user.getUsername()), any(), any(), eq(Optional.of(5L)))).thenReturn("access-token");
+                eq(user.getUsername()), any(), any(), eq(Optional.of(5L)), eq(1L))).thenReturn("access-token");
         when(jwtTokenService.getExpirationInSeconds()).thenReturn(3600L);
-        when(refreshTokenService.issue(eq(user.getId()), any(), any())).thenReturn("refresh-token");
+        when(refreshTokenService.issueSession(eq(user.getId()), any(), any(), any()))
+                .thenReturn(new RefreshTokenService.IssuedRefreshToken("refresh-token", 1L));
     }
 
     private User user() {

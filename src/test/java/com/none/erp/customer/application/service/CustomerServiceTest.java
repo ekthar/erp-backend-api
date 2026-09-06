@@ -40,13 +40,17 @@ class CustomerServiceTest {
     @Mock
     com.none.erp.outbox.application.OutboxEventAppender outboxEventAppender;
 
+    @Mock
+    com.none.erp.shared.infrastructure.audit.SensitiveReadAuditor sensitiveReadAuditor;
+
     private CustomerService service;
 
     @BeforeEach
     void setUp() {
         CurrentUserContext.set(7L, 42L);
         service = new CustomerService(repository, auditLogWriter,
-                new ObjectMapper().registerModule(new JavaTimeModule()), outboxEventAppender);
+                new ObjectMapper().registerModule(new JavaTimeModule()), outboxEventAppender,
+                sensitiveReadAuditor);
     }
 
     @AfterEach
@@ -102,6 +106,19 @@ class CustomerServiceTest {
         assertThatThrownBy(() -> service.update(10L, request))
                 .isInstanceOf(RuntimeException.class)
                 .hasMessageContaining("changed");
+    }
+
+    @Test
+    void getAndListRecordSensitiveReadAudits() {
+        when(repository.findById(42L, 10L)).thenReturn(Optional.of(customer(10L, "ACME", 0L)));
+        when(repository.findAll(42L, null, null, 20, 0)).thenReturn(List.of(customer(10L, "ACME", 0L)));
+        when(repository.count(42L, null, null)).thenReturn(1L);
+
+        service.get(10L);
+        service.list(null, null, 0, 20);
+
+        verify(sensitiveReadAuditor).recordRead("CUSTOMER", 10L);
+        verify(sensitiveReadAuditor).recordListRead("CUSTOMER", 1);
     }
 
     private Customer customer(Long id, String code, Long version) {

@@ -99,6 +99,22 @@ public class JwtTokenService {
             List<String> roles,
             List<String> permissions,
             Optional<Long> storeId) {
+        return generateAccessToken(userId, organizationId, username, roles, permissions, storeId, null);
+    }
+
+    /**
+     * Full form that also binds the access token to the refresh session ({@code sid} claim) it was
+     * minted alongside. The session id lets the session-management endpoints flag the caller's
+     * current session and lets the denylist reject tokens of a revoked session immediately.
+     */
+    public String generateAccessToken(
+            Long userId,
+            Long organizationId,
+            String username,
+            List<String> roles,
+            List<String> permissions,
+            Optional<Long> storeId,
+            Long sessionId) {
         Date issuedAt = new Date();
         Date expiresAt = new Date(issuedAt.getTime() + effectiveExpirationInMs());
 
@@ -112,6 +128,7 @@ public class JwtTokenService {
                 .claim("organizationId", organizationId)
                 .claim("roles", roles)
                 .claim("storeId", storeId == null ? null : storeId.orElse(null))
+                .claim("sid", sessionId)
                 .issuedAt(issuedAt)
                 .expiration(expiresAt)
                 .signWith(signingKey)
@@ -157,6 +174,12 @@ public class JwtTokenService {
     public Long extractOrganizationId(String token) {
         Number organizationId = extractAllClaims(token).get("organizationId", Number.class);
         return organizationId == null ? null : organizationId.longValue();
+    }
+
+    /** Refresh-session id the token was minted with ({@code sid} claim); null for legacy tokens. */
+    public Long extractSessionId(String token) {
+        Number sessionId = extractAllClaims(token).get("sid", Number.class);
+        return sessionId == null ? null : sessionId.longValue();
     }
 
     @SuppressWarnings("unchecked")

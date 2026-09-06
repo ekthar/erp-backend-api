@@ -132,22 +132,26 @@ public class AuthenticationApplicationService {
         List<String> permissions = permissionRepository.findPermissionCodesByUserId(user.getId());
         Optional<Long> userStoreId = this.userStoreRepository.findPrimaryStoreByUserId(user.getId());
 
+        // The refresh token (its session row id) is minted first so the access token can carry
+        // the sid claim: the session-management endpoints use it to flag/keep the current session.
+        RefreshTokenService.IssuedRefreshToken refresh =
+                refreshTokenService.issueSession(user.getId(), deviceInfo, ipAddress, null);
+
         String accessToken = jwtTokenService.generateAccessToken(
                 user.getId(),
                 user.getOrganizationId(),
                 user.getUsername(),
                 roles,
                 permissions,
-                userStoreId
+                userStoreId,
+                refresh.sessionId()
         );
-
-        String refreshToken = refreshTokenService.issue(user.getId(), deviceInfo, ipAddress);
 
         smsNotificationService.enqueueSecurityNotification(
                 user.getOrganizationId(), user.getId(), user.getPhoneNumber(),
                 NotificationType.LOGIN_SECURITY_ALERT, Map.of("username", user.getUsername()));
 
-        return AuthTokenResponse.of(accessToken, refreshToken, jwtTokenService.getExpirationInSeconds());
+        return AuthTokenResponse.of(accessToken, refresh.rawToken(), jwtTokenService.getExpirationInSeconds());
     }
 
     @Transactional
@@ -188,7 +192,19 @@ public class AuthenticationApplicationService {
 
     @Transactional
     public AuthTokenResponse refreshAccessToken(String refreshToken, String deviceInfo, String ipAddress) {
-        RefreshTokenService.Rotation rotation = refreshTokenService.rotate(refreshToken, deviceInfo, ipAddress);
+        return refreshAccessToken(refreshToken, deviceInfo, ipAddress, null);
+    }
+
+    /**
+     * Session-aware refresh: the optional client-supplied device label is recorded onto the
+     * replacement session row (null-safe — older clients omit it), and the new access token is
+     * bound to the replacement session via the sid claim.
+     */
+    @Transactional
+    public AuthTokenResponse refreshAccessToken(String refreshToken, String deviceInfo, String ipAddress,
+                                                String deviceName) {
+        RefreshTokenService.Rotation rotation =
+                refreshTokenService.rotateSession(refreshToken, deviceInfo, ipAddress, deviceName);
 
         User user = userRepository.findById(rotation.userId())
                 .orElseThrow(() -> new BadCredentialsException("User no longer exists"));
@@ -206,7 +222,8 @@ public class AuthenticationApplicationService {
                 user.getUsername(),
                 roles,
                 permissions,
-                userStoreId
+                userStoreId,
+                rotation.sessionId()
         );
 
         return AuthTokenResponse.of(newAccessToken, rotation.rawToken(), jwtTokenService.getExpirationInSeconds());

@@ -1,5 +1,6 @@
 package com.none.erp.supplier.infrastructure.persistence.jooq;
 
+import com.none.erp.shared.infrastructure.crypto.PiiCryptoService;
 import com.none.erp.shared.infrastructure.persistence.JooqConditions;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import com.none.erp.supplier.domain.model.Supplier;
@@ -25,9 +26,11 @@ public class JooqSupplierRepository implements SupplierRepository {
     private static final Table<Record> SUPPLIERS = table("suppliers");
 
     private final DSLContext dsl;
+    private final PiiCryptoService piiCryptoService;
 
-    public JooqSupplierRepository(DSLContext dsl) {
+    public JooqSupplierRepository(DSLContext dsl, PiiCryptoService piiCryptoService) {
         this.dsl = dsl;
+        this.piiCryptoService = piiCryptoService;
     }
 
     @Override
@@ -49,8 +52,10 @@ public class JooqSupplierRepository implements SupplierRepository {
                 .set(field("legal_name", String.class), supplier.getLegalName())
                 .set(field("display_name", String.class), supplier.getDisplayName())
                 .set(field("tax_number", String.class), supplier.getTaxNumber())
-                .set(field("phone", String.class), supplier.getPhone())
-                .set(field("email", String.class), supplier.getEmail())
+                // Phone/email are PII: sealed with AES-256-GCM before they touch the database
+                // (plaintext in DEGRADED mode when no key is configured).
+                .set(field("phone", String.class), piiCryptoService.encrypt(supplier.getPhone()))
+                .set(field("email", String.class), piiCryptoService.encrypt(supplier.getEmail()))
                 .set(field("is_active", Boolean.class), supplier.isActive())
                 .set(field("created_at", OffsetDateTime.class), supplier.getCreatedAt())
                 .set(field("updated_at", OffsetDateTime.class), supplier.getUpdatedAt())
@@ -120,8 +125,8 @@ public class JooqSupplierRepository implements SupplierRepository {
                 .set(field("legal_name", String.class), supplier.getLegalName())
                 .set(field("display_name", String.class), supplier.getDisplayName())
                 .set(field("tax_number", String.class), supplier.getTaxNumber())
-                .set(field("phone", String.class), supplier.getPhone())
-                .set(field("email", String.class), supplier.getEmail())
+                .set(field("phone", String.class), piiCryptoService.encrypt(supplier.getPhone()))
+                .set(field("email", String.class), piiCryptoService.encrypt(supplier.getEmail()))
                 .set(field("updated_at", OffsetDateTime.class), supplier.getUpdatedAt())
                 .set(field("updated_by", Long.class), supplier.getUpdatedBy())
                 .where(field("id", Long.class).eq(supplier.getId()))
@@ -206,8 +211,10 @@ public class JooqSupplierRepository implements SupplierRepository {
                 record.get(field("legal_name", String.class)),
                 record.get(field("display_name", String.class)),
                 record.get(field("tax_number", String.class)),
-                record.get(field("phone", String.class)),
-                record.get(field("email", String.class)),
+                // Rows written before encryption carry raw plaintext; decrypt() passes
+                // anything that is not a valid AES-GCM envelope through unchanged.
+                piiCryptoService.decrypt(record.get(field("phone", String.class))),
+                piiCryptoService.decrypt(record.get(field("email", String.class))),
                 record.get(field("supplier_code", String.class)),
                 record.get(field("payment_terms_days", Integer.class)),
                 record.get(field("credit_limit", BigDecimal.class)),

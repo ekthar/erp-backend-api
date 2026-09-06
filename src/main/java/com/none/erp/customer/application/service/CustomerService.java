@@ -12,6 +12,7 @@ import com.none.erp.outbox.application.OutboxEventAppender;
 import com.none.erp.shared.application.dto.PageResponse;
 import com.none.erp.shared.domain.type.ActionType;
 import com.none.erp.shared.infrastructure.audit.AuditLogWriter;
+import com.none.erp.shared.infrastructure.audit.SensitiveReadAuditor;
 import com.none.erp.shared.infrastructure.exception.MissingOrganizationContextException;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import com.none.erp.shared.infrastructure.validator.PageRequestValidator;
@@ -31,13 +32,15 @@ public class CustomerService {
     private final AuditLogWriter auditLogWriter;
     private final ObjectMapper objectMapper;
     private final OutboxEventAppender outboxEventAppender;
+    private final SensitiveReadAuditor sensitiveReadAuditor;
 
     public CustomerService(CustomerRepository repository, AuditLogWriter auditLogWriter, ObjectMapper objectMapper,
-                           OutboxEventAppender outboxEventAppender) {
+                           OutboxEventAppender outboxEventAppender, SensitiveReadAuditor sensitiveReadAuditor) {
         this.repository = repository;
         this.auditLogWriter = auditLogWriter;
         this.objectMapper = objectMapper;
         this.outboxEventAppender = outboxEventAppender;
+        this.sensitiveReadAuditor = sensitiveReadAuditor;
     }
 
     @Transactional
@@ -64,8 +67,11 @@ public class CustomerService {
 
     @Transactional(readOnly = true)
     public CustomerDto.CustomerResponse get(Long id) {
-        return response(repository.findById(effectiveOrganizationId(), id)
+        CustomerDto.CustomerResponse response = response(repository.findById(effectiveOrganizationId(), id)
                 .orElseThrow(() -> new CustomerExceptions.NotFound("Customer", id)));
+        // Customer master data carries personal contact details: the read itself is audited.
+        sensitiveReadAuditor.recordRead("CUSTOMER", id);
+        return response;
     }
 
     @Transactional(readOnly = true)
@@ -74,6 +80,8 @@ public class CustomerService {
         Long organizationId = effectiveOrganizationId();
         List<CustomerDto.CustomerResponse> content = repository
                 .findAll(organizationId, search, active, size, page * size).stream().map(this::response).toList();
+        // Bulk reads expose every contact record on the page; audit the read as a whole.
+        sensitiveReadAuditor.recordListRead("CUSTOMER", content.size());
         return PageResponse.of(content, page, size, repository.count(organizationId, search, active));
     }
 

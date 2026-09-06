@@ -4,6 +4,7 @@ import com.none.erp.customer.domain.model.Customer;
 import com.none.erp.customer.domain.model.CustomerAddress;
 import com.none.erp.customer.domain.model.CustomerGroup;
 import com.none.erp.customer.domain.repository.CustomerRepository;
+import com.none.erp.shared.infrastructure.crypto.PiiCryptoService;
 import com.none.erp.shared.infrastructure.persistence.JooqConditions;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import org.jooq.Condition;
@@ -28,8 +29,12 @@ public class JooqCustomerRepository implements CustomerRepository {
     private static final Table<Record> GROUPS = table("customer_groups");
     private static final Table<Record> ADDRESSES = table("party_addresses");
     private final DSLContext dsl;
+    private final PiiCryptoService piiCryptoService;
 
-    public JooqCustomerRepository(DSLContext dsl) { this.dsl = dsl; }
+    public JooqCustomerRepository(DSLContext dsl, PiiCryptoService piiCryptoService) {
+        this.dsl = dsl;
+        this.piiCryptoService = piiCryptoService;
+    }
 
     @Override
     public boolean codeExists(Long organizationId, String code, Long excludingId) {
@@ -55,8 +60,10 @@ public class JooqCustomerRepository implements CustomerRepository {
                 .set(field("legal_name", String.class), customer.getLegalName())
                 .set(field("display_name", String.class), customer.getDisplayName())
                 .set(field("tax_number", String.class), customer.getTaxNumber())
-                .set(field("phone", String.class), customer.getPhone())
-                .set(field("email", String.class), customer.getEmail())
+                // Phone/email are PII: sealed with AES-256-GCM before they touch the database
+                // (plaintext in DEGRADED mode when no key is configured).
+                .set(field("phone", String.class), piiCryptoService.encrypt(customer.getPhone()))
+                .set(field("email", String.class), piiCryptoService.encrypt(customer.getEmail()))
                 .set(field("is_active", Boolean.class), customer.isActive())
                 .set(field("created_at", OffsetDateTime.class), customer.getCreatedAt())
                 .set(field("updated_at", OffsetDateTime.class), customer.getUpdatedAt())
@@ -148,8 +155,8 @@ public class JooqCustomerRepository implements CustomerRepository {
                 .set(field("legal_name", String.class), customer.getLegalName())
                 .set(field("display_name", String.class), customer.getDisplayName())
                 .set(field("tax_number", String.class), customer.getTaxNumber())
-                .set(field("phone", String.class), customer.getPhone())
-                .set(field("email", String.class), customer.getEmail())
+                .set(field("phone", String.class), piiCryptoService.encrypt(customer.getPhone()))
+                .set(field("email", String.class), piiCryptoService.encrypt(customer.getEmail()))
                 .set(field("updated_at", OffsetDateTime.class), customer.getUpdatedAt())
                 .set(field("updated_by", Long.class), customer.getUpdatedBy())
                 .where(field("id", Long.class).eq(customer.getId()))
@@ -379,8 +386,12 @@ public class JooqCustomerRepository implements CustomerRepository {
                 .orderBy(field("id", Long.class).asc()).fetch(this::mapAddress);
         return new Customer(id, record.get(field("organization_id", Long.class)), record.get(field("code", String.class)),
                 record.get(field("legal_name", String.class)), record.get(field("display_name", String.class)),
-                record.get(field("tax_number", String.class)), record.get(field("phone", String.class)),
-                record.get(field("email", String.class)), record.get(field("customer_group_id", Long.class)),
+                record.get(field("tax_number", String.class)),
+                // Rows written before encryption carry raw plaintext; decrypt() passes
+                // anything that is not a valid AES-GCM envelope through unchanged.
+                piiCryptoService.decrypt(record.get(field("phone", String.class))),
+                piiCryptoService.decrypt(record.get(field("email", String.class))),
+                record.get(field("customer_group_id", Long.class)),
                 record.get(field("credit_limit", BigDecimal.class)), record.get(field("credit_days", Integer.class)),
                 record.get(field("customer_type", String.class)),
                 Boolean.TRUE.equals(record.get(field("bill_wise_enabled", Boolean.class))),

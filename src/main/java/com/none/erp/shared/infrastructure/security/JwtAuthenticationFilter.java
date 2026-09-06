@@ -88,6 +88,12 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (tokenDenylistService.isUserRevoked(claimAsLong(claims, "userId"))) {
             return true;
         }
+        // Session-level list: a session revoked via the session-management endpoints
+        // denylists the sid its outstanding access tokens were minted with.
+        Long sessionId = claimAsLong(claims, "sid");
+        if (sessionId != null && tokenDenylistService.isSessionRevoked(sessionId)) {
+            return true;
+        }
         return tokenDenylistService.isRevoked(claims.getId());
     }
 
@@ -99,6 +105,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         List<String> roleCodes = claimAsStrings(claims.get("roles"));
         Long storeId = claimAsLong(claims, "storeId");
         CurrentUserContext.set(userId, organizationId, roleCodes, storeId);
+        CurrentUserContext.setCurrentSessionId(claimAsLong(claims, "sid"));
 
         if (username == null || SecurityContextHolder.getContext().getAuthentication() != null) {
             return;

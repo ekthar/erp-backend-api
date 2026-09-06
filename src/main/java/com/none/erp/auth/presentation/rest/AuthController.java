@@ -3,6 +3,7 @@ package com.none.erp.auth.presentation.rest;
 import com.none.erp.auth.application.dto.AuthTokenResponse;
 import com.none.erp.auth.application.dto.LoginRequest;
 import com.none.erp.auth.application.dto.CurrentUserAuthorizationResponse;
+import com.none.erp.auth.application.dto.RefreshRequest;
 import com.none.erp.auth.application.service.AuthenticationApplicationService;
 import com.none.erp.auth.application.service.CurrentUserPermissionService;
 import com.none.erp.shared.infrastructure.util.NetworkUtils;
@@ -54,12 +55,16 @@ public class AuthController {
     }
 
     @PostMapping("/refresh")
-    public ResponseEntity<AuthTokenResponse> refresh(@RequestBody Map<String, String> request,
+    public ResponseEntity<AuthTokenResponse> refresh(@RequestBody RefreshRequest request,
                                                      HttpServletRequest servletRequest) {
-        String refreshToken = request.get("refreshToken");
         String deviceInfo = servletRequest.getHeader("User-Agent");
         String clientIp = networkUtils.extractClientIp(servletRequest);
-        return ResponseEntity.ok(authService.refreshAccessToken(refreshToken, deviceInfo, clientIp));
+        // deviceName is optional and null-safe: clients that omit it keep the previous label.
+        String deviceName = request.deviceName() == null || request.deviceName().isBlank()
+                ? null
+                : request.deviceName();
+        return ResponseEntity.ok(authService.refreshAccessToken(request.refreshToken(), deviceInfo, clientIp,
+                deviceName));
     }
 
     @PostMapping("/logout")
