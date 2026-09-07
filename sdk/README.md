@@ -1,6 +1,6 @@
-# @ruledbook/erp-api-client
+# @none/erp-api-client
 
-Typed TypeScript SDK for the RULEDBOOK ERP Engine API. **Generated from the
+Typed TypeScript SDK for the N-ONE ERP Engine API. **Generated from the
 backend's OpenAPI contract — do not edit `src/schema.gen.ts` by hand.**
 
 ## How it works
@@ -23,13 +23,13 @@ longer matches.
 npm install git+ssh://git@your-git-host/erp-backend-api.git#path=sdk
 
 # Option B: publish to a private registry, then
-npm install @ruledbook/erp-api-client
+npm install @none/erp-api-client
 ```
 
 ## Usage (React)
 
 ```tsx
-import { createErpApiClient } from "@ruledbook/erp-api-client";
+import { createErpApiClient } from "@none/erp-api-client";
 
 // once, at app startup
 export const api = createErpApiClient({
@@ -55,7 +55,7 @@ JSON endpoints use `api.GET/POST/...`. For endpoints returning files, use the
 raw escape hatch:
 
 ```ts
-import { rawRequest } from "@ruledbook/erp-api-client";
+import { rawRequest } from "@none/erp-api-client";
 
 const res = await rawRequest(baseUrl, token, "/api/v1/purchasing/export.xlsx");
 const blob = await res.blob(); // then trigger a download

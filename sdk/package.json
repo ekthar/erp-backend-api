@@ -1,7 +1,7 @@
 {
-  "name": "@ruledbook/erp-api-client",
+  "name": "@none/erp-api-client",
   "version": "0.1.0",
-  "description": "Typed TypeScript SDK for the RULEDBOOK ERP Engine API, generated from the backend OpenAPI contract.",
+  "description": "Typed TypeScript SDK for the N-ONE ERP Engine API, generated from the backend OpenAPI contract.",
   "type": "module",
   "main": "./src/index.ts",
   "types": "./src/index.ts",

@@ -2,7 +2,7 @@ import createClient, { type Middleware } from "openapi-fetch";
 import type { paths } from "./schema.gen";
 
 /**
- * Typed client for the RULEDBOOK ERP Engine API.
+ * Typed client for the N-ONE ERP Engine API.
  *
  * `paths` is generated from the backend's committed `openapi.json`
  * (see scripts/export-openapi.sh in the backend repo), so every endpoint,
@@ -13,7 +13,7 @@ import type { paths } from "./schema.gen";
 export type ErpPaths = paths;
 
 export interface ErpClientOptions {
-  /** API base URL, e.g. https://api.ruledbook.com */
+  /** API base URL, e.g. https://api.none-erp.example.com */
   baseUrl: string;
   /**
    * JWT access token provider. Pass a string, or a function that resolves the
