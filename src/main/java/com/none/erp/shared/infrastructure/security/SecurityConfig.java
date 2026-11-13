@@ -57,6 +57,7 @@ public class SecurityConfig {
                                 "/api/v1/auth/2fa/verify",
                                 "/api/v1/auth/forgot-password",
                                 "/api/v1/auth/reset-password",
+                                "/api/v1/onboarding/register",
                                 "/api/v1/payment-gateways/razorpay/webhook",
                                 "/api/v1/health",
                                 "/actuator/health",

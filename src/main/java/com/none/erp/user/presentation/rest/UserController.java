@@ -24,7 +24,7 @@ public class UserController {
     @PostMapping
     @PreAuthorize("hasAuthority('users:create')")
     public ResponseEntity<UserResponse> create(
-            @RequestHeader("X-Target-Organization-Id") Long targetOrganizationId,
+            @RequestHeader(value = "X-Target-Organization-Id", required = false) Long targetOrganizationId,
             @Valid @RequestBody CreateUserRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(userService.createUser(request, targetOrganizationId));
@@ -56,7 +56,7 @@ public class UserController {
     @PatchMapping("/{id}/change-password")
     @PreAuthorize("hasAuthority('users:update')")
     public ResponseEntity<Void> changePassword(
-            @RequestHeader("X-Target-Organization-Id") Long targetOrganizationId,
+            @RequestHeader(value = "X-Target-Organization-Id", required = false) Long targetOrganizationId,
             @PathVariable Long id,
             @Valid @RequestBody ChangePasswordRequest request) {
         userService.changePassword(id, request, targetOrganizationId);

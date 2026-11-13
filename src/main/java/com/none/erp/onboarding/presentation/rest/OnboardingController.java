@@ -14,10 +14,10 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Organization creation with first-run provisioning. Same endpoint path and permission
- * as before onboarding existed (organizations:create, a super-admin operation — there is
- * intentionally no public signup); the difference is the created tenant now comes out
- * usable: chart of accounts, system roles, first store, and an admin user.
+ * Super-admin organization creation with first-run provisioning. Same endpoint path and
+ * permission as before onboarding existed (organizations:create). Public self-registration
+ * lives separately at {@code POST /api/v1/onboarding/register}; this endpoint keeps
+ * requiring an explicit organization code and the onboarding permission.
  */
 @RestController
 @RequestMapping("/api/v1/organizations")

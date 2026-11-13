@@ -31,6 +31,7 @@ public class OnboardingProvisioningService {
             Long storeId,
             String storeCode,
             Long adminUserId,
+            String adminUsername,
             String generatedPassword
     ) {
     }
@@ -67,6 +68,27 @@ public class OnboardingProvisioningService {
                                       String adminPassword,
                                       String storeCode,
                                       String storeName) {
+        return provisionWithAdminProfile(
+                organizationId, organizationCode, organizationName, baseCurrency,
+                adminUsername, adminEmail, DEFAULT_ADMIN_DISPLAY_NAME, adminPassword,
+                storeCode, storeName);
+    }
+
+    /**
+     * Same provisioning sequence as {@link #provision}, with an explicit first-admin
+     * display name. Public registration collects the person's real name; the internal
+     * super-admin flow keeps the generic "Organization Admin" label.
+     */
+    public OnboardingResult provisionWithAdminProfile(Long organizationId,
+                                                      String organizationCode,
+                                                      String organizationName,
+                                                      String baseCurrency,
+                                                      String adminUsername,
+                                                      String adminEmail,
+                                                      String adminFullName,
+                                                      String adminPassword,
+                                                      String storeCode,
+                                                      String storeName) {
         // 1. Standard chart of accounts (idempotent per organization).
         Map<String, Long> accounts =
                 chartOfAccountsProvisioningContract.provisionBaseline(organizationId, baseCurrency);
@@ -92,8 +114,9 @@ public class OnboardingProvisioningService {
             effectivePassword = generatePassword();
             generatedPassword = effectivePassword;
         }
+        String effectiveFullName = hasText(adminFullName) ? adminFullName : DEFAULT_ADMIN_DISPLAY_NAME;
         Long adminUserId = userProvisioningContract.provisionAdminUser(
-                organizationId, effectiveUsername, adminEmail, DEFAULT_ADMIN_DISPLAY_NAME,
+                organizationId, effectiveUsername, adminEmail, effectiveFullName,
                 effectivePassword, storeId);
 
         // 5. Make the admin user an Organization Admin (kept in the auth contract — the
@@ -107,6 +130,7 @@ public class OnboardingProvisioningService {
                 storeId,
                 effectiveStoreCode.toUpperCase(Locale.ROOT),
                 adminUserId,
+                effectiveUsername,
                 generatedPassword
         );
     }

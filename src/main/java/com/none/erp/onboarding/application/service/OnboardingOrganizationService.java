@@ -51,18 +51,25 @@ public class OnboardingOrganizationService {
                 request.storeCode(),
                 request.storeName());
 
+        // The super-admin flow collects the full organization details up front, so this
+        // tenant is not in progressive onboarding and should not show the setup banner.
+        java.time.OffsetDateTime onboardingCompletedAt =
+                organizationContract.completeProfile(organization.id(), organization.legalName());
+
         return new OnboardingDto.CreateOrganizationResponse(
                 new OnboardingDto.OrganizationResponse(
                         organization.id(), organization.code(), organization.name(),
                         organization.legalName(), organization.baseCurrency(),
                         organization.timezone(), organization.active(),
-                        organization.createdAt(), organization.updatedAt()),
+                        organization.createdAt(), organization.updatedAt(),
+                        onboardingCompletedAt),
                 new OnboardingDto.OnboardingInfo(
                         onboarding.accountsSeeded(),
                         onboarding.rolesCreated(),
                         onboarding.storeId(),
                         onboarding.storeCode(),
                         onboarding.adminUserId(),
+                        onboarding.adminUsername(),
                         onboarding.generatedPassword()));
     }
 }

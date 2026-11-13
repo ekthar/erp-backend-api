@@ -15,6 +15,7 @@ import org.springframework.stereotype.Repository;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 import static org.jooq.impl.DSL.field;
@@ -55,7 +56,7 @@ public class JooqUsersRepository implements UserRepository {
     @Override
     public Optional<User> findByEmailAndOrganizationId(String email, Long organizationId) {
         return dsl.selectFrom(table("users"))
-                .where(field("email", String.class).eq(email))
+                .where(DSL.lower(field("email", String.class)).eq(email.toLowerCase(Locale.ROOT)))
                 .and(field("organization_id", Long.class).eq(organizationId))
                 .fetchOptional()
                 .map(this::mapRecordToUser);
@@ -115,7 +116,7 @@ public class JooqUsersRepository implements UserRepository {
     public boolean existsByEmailAndOrganizationId(String email, Long organizationId) {
         return dsl.fetchExists(
                 dsl.selectFrom(table("users"))
-                        .where(field("email", String.class).eq(email))
+                        .where(DSL.lower(field("email", String.class)).eq(email.toLowerCase(Locale.ROOT)))
                         .and(field("organization_id", Long.class).eq(organizationId))
         );
     }

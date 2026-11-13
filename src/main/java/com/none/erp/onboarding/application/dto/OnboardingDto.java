@@ -1,5 +1,6 @@
 package com.none.erp.onboarding.application.dto;
 
+import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -38,7 +39,8 @@ public class OnboardingDto {
             String timezone,
             Boolean isActive,
             OffsetDateTime createdAt,
-            OffsetDateTime updatedAt
+            OffsetDateTime updatedAt,
+            OffsetDateTime onboardingCompletedAt
     ) {}
 
     /** Provisioned onboarding artifacts for a newly created organization. */
@@ -48,6 +50,7 @@ public class OnboardingDto {
             Long storeId,
             String storeCode,
             Long adminUserId,
+            String adminUsername,
             // Present ONLY when the caller did not supply a password — one-time display.
             String generatedPassword
     ) {}
@@ -55,5 +58,58 @@ public class OnboardingDto {
     public record CreateOrganizationResponse(
             OrganizationResponse organization,
             OnboardingInfo onboarding
+    ) {}
+
+    /**
+     * Progressive signup payload: just enough to create a usable workspace and the first
+     * administrator. Legal name, phone, address, and GST details are deliberately NOT
+     * collected here; they belong to the authenticated activation step so a new customer
+     * can start in seconds and finish the business profile when ready.
+     */
+    public record RegisterRequest(
+            @NotBlank @Size(max = 150) String companyName,
+            @NotBlank @Size(max = 120) String adminFullName,
+            @NotBlank @Email @Size(max = 255) String email,
+            @NotBlank @Size(min = 8, max = 100, message = "Password must be at least 8 characters") String password
+    ) {}
+
+    /** Provisioned identifiers returned to the public registration client. */
+    public record RegisterResponse(
+            Long organizationId,
+            String organizationCode,
+            String organizationName,
+            Long adminUserId,
+            String adminUsername,
+            String email,
+            Long storeId,
+            String storeCode
+    ) {}
+
+    /**
+     * Authenticated post-signup activation payload. Address fields are optional but must
+     * be supplied together. GSTIN is optional; when present it registers the first store
+     * and derives the state code from its first two characters.
+     */
+    public record CompleteProfileRequest(
+            @Size(max = 200) String legalName,
+            @Size(max = 30) String phoneNumber,
+            @Size(max = 15) String gstin,
+            @Size(max = 255) String street,
+            @Size(max = 100) String city,
+            @Size(max = 100) String state,
+            @Size(max = 100) String country,
+            @Size(max = 20) String postalCode
+    ) {}
+
+    /** Activation result; the onboarding timestamp is what unlocks the normal workspace. */
+    public record CompleteProfileResponse(
+            Long organizationId,
+            String organizationCode,
+            String organizationName,
+            String legalName,
+            Long storeId,
+            Long addressId,
+            Long gstRegistrationId,
+            OffsetDateTime onboardingCompletedAt
     ) {}
 }

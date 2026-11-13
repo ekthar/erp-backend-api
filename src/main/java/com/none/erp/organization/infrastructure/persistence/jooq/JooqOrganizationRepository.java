@@ -106,6 +106,7 @@ public class JooqOrganizationRepository implements OrganizationRepository {
                     .set(field("is_active"), organization.isActive())
                     .set(field("created_at"), organization.getCreatedAt())
                     .set(field("updated_at"), organization.getUpdatedAt())
+                    .set(field("onboarding_completed_at"), organization.getOnboardingCompletedAt())
                     .set(field("created_by"), actorId)
                     .set(field("updated_by"), actorId)
                     .returning(field("id", Long.class))
@@ -122,7 +123,8 @@ public class JooqOrganizationRepository implements OrganizationRepository {
                     organization.getTimezone(),
                     organization.isActive(),
                     organization.getCreatedAt(),
-                    organization.getUpdatedAt()
+                    organization.getUpdatedAt(),
+                    organization.getOnboardingCompletedAt()
             );
         } else {
             dsl.update(table("organizations"))
@@ -132,6 +134,7 @@ public class JooqOrganizationRepository implements OrganizationRepository {
                     .set(field("timezone"), organization.getTimezone())
                     .set(field("is_active"), organization.isActive())
                     .set(field("updated_at"), organization.getUpdatedAt())
+                    .set(field("onboarding_completed_at"), organization.getOnboardingCompletedAt())
                     .where(field("id", Long.class).eq(organization.getId()))
                     .execute();
             return organization;
@@ -148,7 +151,8 @@ public class JooqOrganizationRepository implements OrganizationRepository {
                 r.get("timezone", String.class),
                 r.get("is_active", Boolean.class),
                 r.get("created_at", OffsetDateTime.class),
-                r.get("updated_at", OffsetDateTime.class)
+                r.get("updated_at", OffsetDateTime.class),
+                r.get("onboarding_completed_at", OffsetDateTime.class)
         );
     }
 

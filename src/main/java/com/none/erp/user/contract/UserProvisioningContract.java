@@ -1,5 +1,7 @@
 package com.none.erp.user.contract;
 
+import java.util.Optional;
+
 /**
  * Cross-module port for admin-user provisioning, owned by the user module. The
  * organization onboarding flow depends on this contract instead of reaching into user
@@ -7,6 +9,19 @@ package com.none.erp.user.contract;
  * pattern as the other *Contract ports).
  */
 public interface UserProvisioningContract {
+
+    /** Whether any user (in any organization) already uses this email, case-insensitively. */
+    boolean existsByEmail(String email);
+
+    /** Whether any user already uses this username (users.username is globally unique). */
+    boolean existsByUsername(String username);
+
+    /**
+     * Id of the seeded platform super-admin, used as the audit actor when an
+     * unauthenticated request provisions a new tenant. Empty when the deployment has not
+     * seeded the platform account.
+     */
+    Optional<Long> findPlatformActorId();
 
     /**
      * Creates an active user in the target organization with a bcrypt-encoded password

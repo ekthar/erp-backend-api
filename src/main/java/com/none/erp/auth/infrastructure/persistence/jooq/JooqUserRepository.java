@@ -3,10 +3,12 @@ package com.none.erp.auth.infrastructure.persistence.jooq;
 import com.none.erp.auth.domain.model.User;
 import com.none.erp.auth.domain.repository.UserRepository;
 import org.jooq.DSLContext;
+import org.jooq.impl.DSL;
 import org.springframework.stereotype.Repository;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 import static org.jooq.impl.DSL.field;
@@ -62,7 +64,7 @@ public class JooqUserRepository implements UserRepository {
     @Override
     public Optional<User> findByEmail(String email) {
         return dsl.selectFrom(table("users"))
-                .where(field("email", String.class).eq(email))
+                .where(DSL.lower(field("email", String.class)).eq(email.toLowerCase(Locale.ROOT)))
                 .fetchOptional()
                 .map(r -> new User(
                         r.get("id", Long.class),

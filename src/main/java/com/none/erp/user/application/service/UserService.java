@@ -19,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Locale;
 
 @Service
 public class UserService {
@@ -48,8 +49,9 @@ public class UserService {
             throw new IllegalArgumentException("Username already exists in this organization: " + request.username());
         }
 
-        if (userRepository.existsByEmailAndOrganizationId(request.email(), organizationId)) {
-            throw new IllegalArgumentException("Email already exists in this organization: " + request.email());
+        String email = request.email().trim().toLowerCase(Locale.ROOT);
+        if (userRepository.existsByEmailAndOrganizationId(email, organizationId)) {
+            throw new IllegalArgumentException("Email already exists in this organization: " + email);
         }
 
         OffsetDateTime now = OffsetDateTime.now();
@@ -57,7 +59,7 @@ public class UserService {
                 null,
                 organizationId,
                 request.username(),
-                request.email(),
+                email,
                 request.phoneNumber(),
                 passwordEncoder.encode(request.password()),
                 request.displayName(),
@@ -111,7 +113,7 @@ public class UserService {
                 existing.getId(),
                 existing.getOrganizationId(),
                 existing.getUsername(),
-                request.email(),
+                request.email().trim().toLowerCase(Locale.ROOT),
                 request.phoneNumber(),
                 existing.getPasswordHash(),
                 request.displayName(),

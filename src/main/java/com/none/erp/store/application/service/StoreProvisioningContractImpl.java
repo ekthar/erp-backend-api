@@ -52,4 +52,39 @@ public class StoreProvisioningContractImpl implements StoreProvisioningContract 
                     return storeRepository.save(store).getId();
                 });
     }
+
+    @Override
+    @Transactional
+    public void updateStoreProfile(Long organizationId, Long storeId, StoreProfile profile) {
+        Store existing = storeRepository.findByIdAndOrganizationId(storeId, organizationId)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Store " + storeId + " does not belong to organization " + organizationId));
+        Long actorId = CurrentUserContext.getCurrentUserId().orElse(null);
+        Store updated = new Store(
+                existing.getId(),
+                existing.getOrganizationId(),
+                existing.getCode(),
+                existing.getName(),
+                profile.gstin() != null ? profile.gstin() : existing.getGstin(),
+                profile.phone() != null ? profile.phone() : existing.getPhone(),
+                profile.email() != null ? profile.email() : existing.getEmail(),
+                profile.addressId() != null ? profile.addressId() : existing.getAddressId(),
+                existing.getBusinessUnitId(),
+                existing.isActive(),
+                existing.getCreatedAt(),
+                OffsetDateTime.now(),
+                existing.getCreatedBy(),
+                actorId
+        );
+        storeRepository.save(updated);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public java.util.Optional<Long> findFirstStoreId(Long organizationId) {
+        return storeRepository.findAllByOrganizationId(organizationId, null, 1, 0)
+                .content().stream()
+                .findFirst()
+                .map(Store::getId);
+    }
 }

@@ -33,7 +33,7 @@ public class OrganizationService {
         return new OrganizationResponse(
                 created.id(), created.code(), created.name(), created.legalName(),
                 created.baseCurrency(), created.timezone(), created.active(),
-                created.createdAt(), created.updatedAt());
+                created.createdAt(), created.updatedAt(), created.onboardingCompletedAt());
     }
 
     /**
@@ -59,19 +59,25 @@ public class OrganizationService {
                 command.timezone() != null ? command.timezone() : "Asia/Kolkata",
                 true,
                 now,
-                now
+                now,
+                null
         );
 
         Organization saved = organizationRepository.save(organization);
         return new CreatedOrganization(
                 saved.getId(), saved.getCode(), saved.getName(), saved.getLegalName(),
                 saved.getBaseCurrency(), saved.getTimezone(), saved.isActive(),
-                saved.getCreatedAt(), saved.getUpdatedAt());
+                saved.getCreatedAt(), saved.getUpdatedAt(), saved.getOnboardingCompletedAt());
     }
 
     @Transactional(readOnly = true)
     public Optional<String> findCodeById(Long organizationId) {
         return organizationRepository.findById(organizationId).map(Organization::getCode);
+    }
+
+    @Transactional(readOnly = true)
+    public boolean existsByCode(String code) {
+        return organizationRepository.existsByCode(code);
     }
 
     @Transactional(readOnly = true)
@@ -110,11 +116,52 @@ public class OrganizationService {
                 request.timezone() != null ? request.timezone() : existing.getTimezone(),
                 activeStatus,
                 existing.getCreatedAt(),
-                OffsetDateTime.now()
+                OffsetDateTime.now(),
+                existing.getOnboardingCompletedAt()
         );
 
         Organization saved = organizationRepository.save(updated);
         return mapToResponse(saved);
+    }
+
+    /**
+     * Completes progressive onboarding from the authenticated organization context:
+     * persists the legal name collected during activation and stamps the completion
+     * time. Idempotent — completing twice keeps the first completion timestamp.
+     */
+    @Transactional
+    public OrganizationResponse completeProfile(Long id, String legalName) {
+        Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
+        Organization existing = organizationRepository.findByIdAndOrganizationId(id, organizationId)
+                .orElseThrow(() -> new IllegalArgumentException("Organization not found"));
+
+        OffsetDateTime now = OffsetDateTime.now();
+        OffsetDateTime completedAt = existing.getOnboardingCompletedAt() != null
+                ? existing.getOnboardingCompletedAt()
+                : now;
+        String resolvedLegalName = legalName != null && !legalName.isBlank()
+                ? legalName.trim()
+                : existing.getLegalName();
+
+        Organization updated = new Organization(
+                existing.getId(),
+                existing.getCode(),
+                existing.getName(),
+                resolvedLegalName,
+                existing.getBaseCurrency(),
+                existing.getTimezone(),
+                existing.isActive(),
+                existing.getCreatedAt(),
+                now,
+                completedAt
+        );
+
+        return mapToResponse(organizationRepository.save(updated));
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<OrganizationResponse> findById(Long id) {
+        return organizationRepository.findById(id).map(this::mapToResponse);
     }
 
     private OrganizationResponse mapToResponse(Organization org) {
@@ -127,14 +174,16 @@ public class OrganizationService {
                 org.getTimezone(),
                 org.isActive(),
                 org.getCreatedAt(),
-                org.getUpdatedAt()
+                org.getUpdatedAt(),
+                org.getOnboardingCompletedAt()
         );
     }
 
     /** Raw projection of a saved organization row, shared with the onboarding contract. */
     public record CreatedOrganization(
             Long id, String code, String name, String legalName, String baseCurrency,
-            String timezone, Boolean active, OffsetDateTime createdAt, OffsetDateTime updatedAt) {
+            String timezone, Boolean active, OffsetDateTime createdAt, OffsetDateTime updatedAt,
+            OffsetDateTime onboardingCompletedAt) {
     }
 
     public record CreateOrganizationCommand(

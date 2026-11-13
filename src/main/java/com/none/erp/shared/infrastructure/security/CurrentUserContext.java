@@ -56,6 +56,37 @@ public final class CurrentUserContext {
         return Optional.ofNullable(CURRENT_SESSION_ID.get());
     }
 
+    /**
+     * Immutable copy of the current thread's security context. Used by flows that must
+     * temporarily act as another user (for example public tenant provisioning) and then
+     * restore the caller's context, including role codes.
+     */
+    public record Snapshot(Long userId, Long organizationId, List<String> roleCodes,
+                           Long activeStoreId, Long sessionId) {
+    }
+
+    public static Snapshot snapshot() {
+        List<String> roles = CURRENT_ROLE_CODES.get();
+        return new Snapshot(
+                CURRENT_USER_ID.get(),
+                CURRENT_ORGANIZATION_ID.get(),
+                roles == null ? List.of() : List.copyOf(roles),
+                CURRENT_ACTIVE_STORE_ID.get(),
+                CURRENT_SESSION_ID.get()
+        );
+    }
+
+    public static void restore(Snapshot snapshot) {
+        clear();
+        if (snapshot == null) {
+            return;
+        }
+        set(snapshot.userId(), snapshot.organizationId(), snapshot.roleCodes(), snapshot.activeStoreId());
+        if (snapshot.sessionId() != null) {
+            setCurrentSessionId(snapshot.sessionId());
+        }
+    }
+
     public static boolean isSuperAdmin() {
         List<String> roles = CURRENT_ROLE_CODES.get();
         return roles != null && roles.contains(SecurityConstants.ROLE_SUPER_ADMIN);

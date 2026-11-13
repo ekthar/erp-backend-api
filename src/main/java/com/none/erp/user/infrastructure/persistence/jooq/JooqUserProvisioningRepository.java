@@ -2,9 +2,11 @@ package com.none.erp.user.infrastructure.persistence.jooq;
 
 import org.jooq.DSLContext;
 import org.jooq.Record;
+import org.jooq.impl.DSL;
 import org.springframework.stereotype.Repository;
 
 import java.time.OffsetDateTime;
+import java.util.Locale;
 import java.util.Optional;
 
 import static org.jooq.impl.DSL.field;
@@ -31,6 +33,19 @@ public class JooqUserProvisioningRepository {
         return dsl.fetchExists(dsl.selectOne()
                 .from(table("users"))
                 .where(field("username", String.class).eq(username)));
+    }
+
+    public boolean existsEmail(String email) {
+        return dsl.fetchExists(dsl.selectOne()
+                .from(table("users"))
+                .where(DSL.lower(field("email", String.class)).eq(email.toLowerCase(Locale.ROOT))));
+    }
+
+    public Optional<Long> findPlatformActorId() {
+        return Optional.ofNullable(dsl.select(field("id", Long.class))
+                .from(table("users"))
+                .where(field("username", String.class).eq("superadmin"))
+                .fetchOne(field("id", Long.class)));
     }
 
     public long insertUser(Long organizationId, String username, String email, String passwordHash,

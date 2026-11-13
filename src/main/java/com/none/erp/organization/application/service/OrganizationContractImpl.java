@@ -1,8 +1,10 @@
 package com.none.erp.organization.application.service;
 
+import com.none.erp.organization.application.dto.OrganizationDto.OrganizationResponse;
 import com.none.erp.organization.contract.OrganizationContract;
 import org.springframework.stereotype.Service;
 
+import java.time.OffsetDateTime;
 import java.util.Optional;
 
 /**
@@ -26,6 +28,11 @@ public class OrganizationContractImpl implements OrganizationContract {
     }
 
     @Override
+    public boolean existsByCode(String code) {
+        return organizationService.existsByCode(code);
+    }
+
+    @Override
     public Created create(CreateCommand command) {
         OrganizationService.CreatedOrganization created =
                 organizationService.createOrganizationRow(new OrganizationService.CreateOrganizationCommand(
@@ -33,6 +40,29 @@ public class OrganizationContractImpl implements OrganizationContract {
                         command.baseCurrency(), command.timezone()));
         return new Created(created.id(), created.code(), created.name(), created.legalName(),
                 created.baseCurrency(), created.timezone(), created.active(),
-                created.createdAt(), created.updatedAt());
+                created.createdAt(), created.updatedAt(), created.onboardingCompletedAt());
+    }
+
+    @Override
+    public Optional<Profile> findProfile(Long organizationId) {
+        return organizationService.findById(organizationId)
+                .map(OrganizationContractImpl::toProfile);
+    }
+
+    @Override
+    public OffsetDateTime completeProfile(Long organizationId, String legalName) {
+        OrganizationResponse response = organizationService.completeProfile(organizationId, legalName);
+        return response.onboardingCompletedAt();
+    }
+
+    private static Profile toProfile(OrganizationResponse organization) {
+        return new Profile(
+                organization.id(),
+                organization.code(),
+                organization.name(),
+                organization.legalName(),
+                organization.baseCurrency(),
+                organization.timezone(),
+                organization.onboardingCompletedAt());
     }
 }
