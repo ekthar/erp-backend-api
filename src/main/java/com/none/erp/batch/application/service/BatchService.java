@@ -141,13 +141,21 @@ public class BatchService {
         PageRequestValidator.validate(page, size);
         Long organizationId = effectiveOrganizationId();
 
-        if (!batchRepository.productExists(productId, organizationId)) {
+        if (productId != null && !batchRepository.productExists(productId, organizationId)) {
             throw new BatchExceptions.ProductNotFound(productId);
         }
 
-        long totalElements = batchRepository.countByProductId(productId, organizationId);
-        List<BatchDto.BatchResponse> content = batchRepository
-                .findByProductId(productId, organizationId, size, page * size)
+        List<Batch> batches;
+        long totalElements;
+        if (productId == null) {
+            batches = batchRepository.findAllByOrganization(organizationId, size, page * size);
+            totalElements = batchRepository.countByOrganization(organizationId);
+        } else {
+            batches = batchRepository.findByProductId(productId, organizationId, size, page * size);
+            totalElements = batchRepository.countByProductId(productId, organizationId);
+        }
+
+        List<BatchDto.BatchResponse> content = batches
                 .stream()
                 .map(this::mapToResponse)
                 .toList();

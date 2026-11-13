@@ -6,6 +6,7 @@ import com.none.erp.batch.application.dto.BatchDto;
 import com.none.erp.batch.domain.model.Batch;
 import com.none.erp.batch.domain.exception.BatchExceptions;
 import com.none.erp.batch.domain.repository.BatchRepository;
+import com.none.erp.shared.application.dto.PageResponse;
 import com.none.erp.shared.infrastructure.audit.AuditLogWriter;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import org.junit.jupiter.api.AfterEach;
@@ -19,6 +20,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -212,6 +214,44 @@ class BatchServiceTest {
         )).isInstanceOf(IllegalArgumentException.class);
 
         verify(batchRepository, never()).update(any(Batch.class), any(Long.class), any(Long.class));
+    }
+
+    @Test
+    void listBatchesFiltersByProductWhenProductIdProvided() {
+        CurrentUserContext.set(7L, 42L);
+        when(batchRepository.productExists(100L, 42L)).thenReturn(true);
+        when(batchRepository.findByProductId(100L, 42L, 20, 0))
+                .thenReturn(List.of(batch(200L, 100L, 0L)));
+        when(batchRepository.countByProductId(100L, 42L)).thenReturn(1L);
+
+        PageResponse<BatchDto.BatchResponse> response = batchService.list(100L, 0, 20);
+
+        assertThat(response.content()).hasSize(1);
+        assertThat(response.content().getFirst().productId()).isEqualTo(100L);
+        assertThat(response.totalElements()).isEqualTo(1L);
+    }
+
+    @Test
+    void listBatchesReturnsOrganizationBatchesWhenProductIdOmitted() {
+        CurrentUserContext.set(7L, 42L);
+        when(batchRepository.findAllByOrganization(42L, 20, 0))
+                .thenReturn(List.of(batch(200L, 100L, 0L), batch(201L, 101L, 0L)));
+        when(batchRepository.countByOrganization(42L)).thenReturn(2L);
+
+        PageResponse<BatchDto.BatchResponse> response = batchService.list(null, 0, 20);
+
+        assertThat(response.content()).hasSize(2);
+        assertThat(response.totalElements()).isEqualTo(2L);
+        verify(batchRepository, never()).productExists(any(Long.class), any(Long.class));
+    }
+
+    @Test
+    void listBatchesRejectsUnknownProductFilter() {
+        CurrentUserContext.set(7L, 42L);
+        when(batchRepository.productExists(999L, 42L)).thenReturn(false);
+
+        assertThatThrownBy(() -> batchService.list(999L, 0, 20))
+                .isInstanceOf(BatchExceptions.ProductNotFound.class);
     }
 
     private Batch batch(Long id, Long productId, Long version) {

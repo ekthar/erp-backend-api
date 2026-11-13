@@ -56,7 +56,7 @@ public class BatchController {
     @GetMapping
     @PreAuthorize("hasAuthority('batches:access')")
     public ResponseEntity<PageResponse<BatchDto.BatchResponse>> getAll(
-            @RequestParam Long productId,
+            @RequestParam(required = false) Long productId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size
     ) {

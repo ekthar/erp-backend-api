@@ -75,6 +75,31 @@ public class JooqBatchRepository implements BatchRepository {
     }
 
     @Override
+    public List<Batch> findAllByOrganization(
+            Long organizationId,
+            int limit,
+            int offset
+    ) {
+        return dsl.selectFrom(table("product_batches"))
+                .where(organizationProductCondition(field("product_id", Long.class), organizationId))
+                .orderBy(field("id", Long.class).desc())
+                .limit(limit)
+                .offset(offset)
+                .fetch()
+                .map(this::mapRecordToBatch);
+    }
+
+    @Override
+    public long countByOrganization(Long organizationId) {
+        Long count = dsl.selectCount()
+                .from(table("product_batches"))
+                .where(organizationProductCondition(field("product_id", Long.class), organizationId))
+                .fetchOne(0, Long.class);
+
+        return count == null ? 0L : count;
+    }
+
+    @Override
     public boolean existsByProductAndBatchNo(
             Long productId,
             Long organizationId,
