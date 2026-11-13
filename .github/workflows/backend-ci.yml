@@ -57,6 +57,9 @@ jobs:
         run: ./mvnw -B -q -DskipTests package
       - name: Publish test reports
         if: always()
+        # Report-only artifact: never fail the build when the account-wide
+        # artifact storage quota is full. Tests/packaging above are the gate.
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: surefire-reports
@@ -66,6 +69,8 @@ jobs:
       - name: Upload JaCoCo coverage report
         # Report-only: coverage is published for inspection, no thresholds gate the build.
         if: always()
+        # Same quota protection as the surefire report upload above.
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: jacoco-report
