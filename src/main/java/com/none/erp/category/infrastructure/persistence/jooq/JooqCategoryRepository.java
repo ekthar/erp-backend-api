@@ -3,6 +3,7 @@ package com.none.erp.category.infrastructure.persistence.jooq;
 import com.none.erp.category.domain.exception.CategoryExceptions;
 import com.none.erp.category.domain.model.Category;
 import com.none.erp.category.domain.repository.CategoryRepository;
+import com.none.erp.shared.infrastructure.persistence.JooqConditions;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record;
@@ -24,7 +25,7 @@ public class JooqCategoryRepository implements CategoryRepository {
 
     public Optional<Category> findByIdAndOrganizationId(Long id, Long organizationId) {
         return dsl.selectFrom(table("product_categories"))
-                .where(field("id", Long.class).eq(id)).and(field("organization_id", Long.class).eq(organizationId))
+                .where(field("id", Long.class).eq(id)).and(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId))
                 .fetchOptional().map(this::map);
     }
     public List<Category> findAllByOrganizationId(Long organizationId, int limit, int offset, String search) {
@@ -64,7 +65,7 @@ public class JooqCategoryRepository implements CategoryRepository {
     }
     public boolean existsByIdAndOrganizationId(Long id, Long organizationId) {
         return dsl.fetchExists(dsl.selectFrom(table("product_categories"))
-                .where(field("id", Long.class).eq(id)).and(field("organization_id", Long.class).eq(organizationId)));
+                .where(field("id", Long.class).eq(id)).and(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId)));
     }
     public Category create(Category category) {
         try {
@@ -73,10 +74,12 @@ public class JooqCategoryRepository implements CategoryRepository {
                     .set(field("code"), category.getCode()).set(field("name"), category.getName())
                     .set(field("is_active"), category.isActive()).set(field("version"), category.getVersion())
                     .set(field("created_at"), category.getCreatedAt()).set(field("updated_at"), category.getUpdatedAt())
+                    .set(field("created_by"), category.getCreatedBy()).set(field("updated_by"), category.getUpdatedBy())
                     .returning(field("id", Long.class)).fetchOne();
             if (inserted == null) throw new IllegalStateException("Category insert returned no row");
             return new Category(inserted.get("id", Long.class), category.getOrganizationId(), category.getParentId(), category.getCode(),
-                    category.getName(), category.isActive(), category.getVersion(), category.getCreatedAt(), category.getUpdatedAt());
+                    category.getName(), category.isActive(), category.getVersion(), category.getCreatedAt(), category.getUpdatedAt(),
+                    category.getCreatedBy(), category.getUpdatedBy());
         } catch (DataAccessException ex) {
             if (isUniqueViolation(ex)) throw new CategoryExceptions.AlreadyExists(category.getCode());
             throw ex;
@@ -85,16 +88,17 @@ public class JooqCategoryRepository implements CategoryRepository {
     public Optional<Category> update(Category category, Long expectedVersion) {
         int updated = dsl.update(table("product_categories")).set(field("parent_id"), category.getParentId())
                 .set(field("name"), category.getName()).set(field("is_active"), category.isActive()).set(field("version"), field("version", Long.class).add(1L))
-                .set(field("updated_at"), category.getUpdatedAt()).where(field("id", Long.class).eq(category.getId()))
+                .set(field("updated_at"), category.getUpdatedAt()).set(field("updated_by"), category.getUpdatedBy()).where(field("id", Long.class).eq(category.getId()))
                 .and(field("organization_id", Long.class).eq(category.getOrganizationId())).and(field("version", Long.class).eq(expectedVersion)).execute();
         return updated == 1 ? findByIdAndOrganizationId(category.getId(), category.getOrganizationId()) : Optional.empty();
     }
     private Condition filter(Long organizationId, String search) {
-        Condition condition = field("organization_id", Long.class).eq(organizationId);
+        Condition condition = JooqConditions.organizationScope(field("organization_id", Long.class), organizationId);
         if (search != null && !search.isBlank()) {
             String pattern = "%" + search.trim().toLowerCase() + "%";
-            condition = condition.and(lower(field("code", String.class)).like(pattern.toLowerCase()))
+            Condition searchMatch = lower(field("code", String.class)).like(pattern.toLowerCase())
                     .or(lower(field("name", String.class)).like(pattern.toLowerCase()));
+            condition = condition.and(searchMatch);
         }
         return condition;
     }
@@ -110,6 +114,7 @@ public class JooqCategoryRepository implements CategoryRepository {
     private Category map(Record record) {
         return new Category(record.get("id", Long.class), record.get("organization_id", Long.class), record.get("parent_id", Long.class),
                 record.get("code", String.class), record.get("name", String.class), record.get("is_active", Boolean.class),
-                record.get("version", Long.class), record.get("created_at", OffsetDateTime.class), record.get("updated_at", OffsetDateTime.class));
+                record.get("version", Long.class), record.get("created_at", OffsetDateTime.class), record.get("updated_at", OffsetDateTime.class),
+                record.get("created_by", Long.class), record.get("updated_by", Long.class));
     }
 }

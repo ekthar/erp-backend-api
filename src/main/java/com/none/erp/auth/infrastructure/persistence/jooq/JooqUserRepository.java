@@ -3,10 +3,12 @@ package com.none.erp.auth.infrastructure.persistence.jooq;
 import com.none.erp.auth.domain.model.User;
 import com.none.erp.auth.domain.repository.UserRepository;
 import org.jooq.DSLContext;
+import org.jooq.impl.DSL;
 import org.springframework.stereotype.Repository;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 import static org.jooq.impl.DSL.field;
@@ -62,7 +64,26 @@ public class JooqUserRepository implements UserRepository {
     @Override
     public Optional<User> findByEmail(String email) {
         return dsl.selectFrom(table("users"))
-                .where(field("email", String.class).eq(email))
+                .where(DSL.lower(field("email", String.class)).eq(email.toLowerCase(Locale.ROOT)))
+                .fetchOptional()
+                .map(r -> new User(
+                        r.get("id", Long.class),
+                        r.get("organization_id", Long.class),
+                        r.get("username", String.class),
+                        r.get("password_hash", String.class),
+                        r.get("display_name", String.class),
+                        r.get("is_active", Boolean.class),
+                        r.get("created_at", OffsetDateTime.class),
+                        r.get("updated_at", OffsetDateTime.class),
+                        r.get("email", String.class),
+                        r.get("phone_number", String.class)
+                ));
+    }
+
+    @Override
+    public Optional<User> findByPhoneNumber(String phoneNumber) {
+        return dsl.selectFrom(table("users"))
+                .where(field("phone_number", String.class).eq(phoneNumber))
                 .fetchOptional()
                 .map(r -> new User(
                         r.get("id", Long.class),
@@ -99,7 +120,8 @@ public class JooqUserRepository implements UserRepository {
                     .set(field("created_at"), user.getCreatedAt())
                     .set(field("updated_at"), user.getUpdatedAt())
                     .returning(field("id", Long.class))
-                    .fetchOne()
+                    .fetchOptional()
+                    .orElseThrow(() -> new IllegalStateException("User insert did not return the generated id"))
                     .get("id", Long.class);
 
             return new User(

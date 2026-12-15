@@ -5,4 +5,4 @@ import java.time.OffsetDateTime;
 
 public record LoyaltyTransaction(Long id, Long accountId, Long saleId, String transactionType,
                                  BigDecimal points, BigDecimal amount, String referenceNo,
-                                 OffsetDateTime createdAt) {}
+                                 OffsetDateTime createdAt, String idempotencyKey) {}

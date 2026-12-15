@@ -4,12 +4,12 @@ import com.none.erp.sale.domain.model.SaleTax;
 import com.none.erp.sale.domain.repository.SaleTaxRepository;
 import org.jooq.DSLContext;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.util.List;
 
 import static org.jooq.impl.DSL.field;
+import static org.jooq.impl.DSL.selectOne;
 import static org.jooq.impl.DSL.table;
 
 @Repository
@@ -21,7 +21,6 @@ public class JooqSaleTaxRepository implements SaleTaxRepository {
     }
 
     @Override
-    @Transactional
     public void createAll(Long saleId, List<SaleTax> taxes) {
         for (SaleTax tax : taxes) {
             dsl.insertInto(table("sale_taxes"))
@@ -33,5 +32,23 @@ public class JooqSaleTaxRepository implements SaleTaxRepository {
                     .set(field("tax_amount", BigDecimal.class), tax.taxAmount())
                     .execute();
         }
+    }
+
+    @Override
+    public void deleteBySaleId(Long saleId) {
+        dsl.deleteFrom(table("sale_taxes"))
+                .where(field("sale_id", Long.class).eq(saleId))
+                .execute();
+    }
+
+    @Override
+    public void replaceAll(Long saleId, Long organizationId, List<SaleTax> taxes) {
+        dsl.deleteFrom(table("sale_taxes"))
+                .where(field("sale_id", Long.class).eq(saleId))
+                .andExists(selectOne().from(table("sales"))
+                        .where(field("sales.id", Long.class).eq(saleId))
+                        .and(field("sales.organization_id", Long.class).eq(organizationId)))
+                .execute();
+        createAll(saleId, taxes);
     }
 }

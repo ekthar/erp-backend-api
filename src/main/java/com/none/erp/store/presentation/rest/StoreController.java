@@ -41,9 +41,19 @@ public class StoreController {
     @PreAuthorize("hasAuthority('stores:read')")
     public ResponseEntity<PageResponse<StoreResponse>> getAll(
             @RequestParam(required = false) String search,
+            @RequestParam(required = false) Long businessUnitId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        return ResponseEntity.ok(storeService.getAllStores(search, page, size));
+        return ResponseEntity.ok(storeService.getAllStores(search, businessUnitId, page, size));
+    }
+
+    /** Additive assignment: body businessUnitId nullable (null unassigns). */
+    @PutMapping("/{id}/business-unit")
+    @PreAuthorize("hasAuthority('stores:update')")
+    public ResponseEntity<StoreResponse> assignBusinessUnit(
+            @PathVariable Long id,
+            @Valid @RequestBody AssignBusinessUnitRequest request) {
+        return ResponseEntity.ok(storeService.assignBusinessUnit(id, request.businessUnitId()));
     }
 
     @PutMapping("/{id}")

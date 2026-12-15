@@ -124,7 +124,6 @@ class RazorpayRefundServiceTest {
         when(refund.getOrganizationId()).thenReturn(42L);
         when(refund.getAmount()).thenReturn(new BigDecimal("20.00"));
         when(refund.getRefundNo()).thenReturn("RF-5");
-        when(refund.getReason()).thenReturn("customer request");
         when(payments.findByIdAndOrganizationId(11L, 42L)).thenReturn(Optional.of(payment));
         when(payment.getPaymentMethodId()).thenReturn(3L);
         when(payment.getReferenceNo()).thenReturn("pay_1");
@@ -135,13 +134,57 @@ class RazorpayRefundServiceTest {
                         new BigDecimal("20.00"), "INR", "VERIFIED", "pay_1", OffsetDateTime.now(), OffsetDateTime.now(), OffsetDateTime.now())));
         when(refunds.claimApprovedForProcessing(5L, 42L)).thenReturn(true);
         when(gatewayProvider.getIfAvailable()).thenReturn(gateway);
-        when(gateway.createRefund(any(), any(), any())).thenThrow(new IllegalStateException("gateway down"));
+        // Definitive provider rejection (4xx-style validation failure before any money moved)
+        when(gateway.createRefund(any(), any(), any()))
+                .thenThrow(new IllegalArgumentException("refund amount exceeds the maximum refundable amount"));
 
         assertThatThrownBy(() -> serviceWith(new RazorpayRefundFinalizer(refunds, transactions))
                 .processApprovedRefund(5L))
-                .isInstanceOf(IllegalStateException.class);
+                .isInstanceOf(IllegalArgumentException.class);
 
-        verify(refunds).update(eq(5L), argThat(value -> "FAILED".equalsIgnoreCase(value.getStatus())));
+        verify(refunds).update(eq(5L), argThat(value ->
+                "FAILED".equalsIgnoreCase(value.getStatus())
+                        && value.getReason() != null
+                        && value.getReason().contains("Refund rejected by Razorpay")));
+        verifyNoInteractions(transactions);
+    }
+
+    @Test
+    void marksRefundProcessingWhenGatewayOutcomeIsUncertain() {
+        CurrentUserContext.set(7L, 42L);
+        Refund refund = mock(Refund.class);
+        Payment payment = mock(Payment.class);
+        PaymentMethod method = mock(PaymentMethod.class);
+        when(refunds.findByIdAndOrganizationId(5L, 42L)).thenReturn(Optional.of(refund));
+        when(refund.getStatus()).thenReturn("APPROVED");
+        when(refund.getPaymentId()).thenReturn(11L);
+        when(refund.getSaleId()).thenReturn(90L);
+        when(refund.getId()).thenReturn(5L);
+        when(refund.getOrganizationId()).thenReturn(42L);
+        when(refund.getAmount()).thenReturn(new BigDecimal("20.00"));
+        when(refund.getRefundNo()).thenReturn("RF-5");
+        when(payments.findByIdAndOrganizationId(11L, 42L)).thenReturn(Optional.of(payment));
+        when(payment.getPaymentMethodId()).thenReturn(3L);
+        when(payment.getReferenceNo()).thenReturn("pay_1");
+        when(methods.findById(3L, 42L)).thenReturn(Optional.of(method));
+        when(method.getMethodType()).thenReturn("RAZORPAY");
+        when(orders.findLatestBySaleId(42L, "RAZORPAY", 90L)).thenReturn(Optional.of(
+                new PaymentGatewayOrderRepository.GatewayOrder(1L, 42L, 90L, "RAZORPAY", "order_1", "k-1",
+                        new BigDecimal("20.00"), "INR", "VERIFIED", "pay_1", OffsetDateTime.now(), OffsetDateTime.now(), OffsetDateTime.now())));
+        when(refunds.claimApprovedForProcessing(5L, 42L)).thenReturn(true);
+        when(gatewayProvider.getIfAvailable()).thenReturn(gateway);
+        // Uncertain outcome (timeout / network failure): the refund may exist at the provider.
+        when(gateway.createRefund(any(), any(), any())).thenThrow(new IllegalStateException("Read timed out"));
+
+        assertThatThrownBy(() -> serviceWith(new RazorpayRefundFinalizer(refunds, transactions))
+                .processApprovedRefund(5L))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Read timed out");
+
+        verify(refunds).update(eq(5L), argThat(value ->
+                "PROCESSING".equalsIgnoreCase(value.getStatus())
+                        && value.getReason() != null
+                        && value.getReason().contains("outcome uncertain")));
         verifyNoInteractions(transactions);
     }
 

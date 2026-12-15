@@ -13,6 +13,7 @@ public final class Batch {
     private final LocalDate expiryDate;
     private final BigDecimal costPrice;
     private final BigDecimal mrp;
+    private final Long supplierId;
     private final Long version;
     private final OffsetDateTime createdAt;
 
@@ -27,6 +28,21 @@ public final class Batch {
             Long version,
             OffsetDateTime createdAt
     ) {
+        this(id, productId, batchNo, manufactureDate, expiryDate, costPrice, mrp, null, version, createdAt);
+    }
+
+    public Batch(
+            Long id,
+            Long productId,
+            String batchNo,
+            LocalDate manufactureDate,
+            LocalDate expiryDate,
+            BigDecimal costPrice,
+            BigDecimal mrp,
+            Long supplierId,
+            Long version,
+            OffsetDateTime createdAt
+    ) {
         this.id = id;
         this.productId = productId;
         this.batchNo = batchNo;
@@ -34,6 +50,7 @@ public final class Batch {
         this.expiryDate = expiryDate;
         this.costPrice = costPrice;
         this.mrp = mrp;
+        this.supplierId = supplierId;
         this.version = version;
         this.createdAt = createdAt;
     }
@@ -64,6 +81,10 @@ public final class Batch {
 
     public BigDecimal getMrp() {
         return mrp;
+    }
+
+    public Long getSupplierId() {
+        return supplierId;
     }
 
     public Long getVersion() {

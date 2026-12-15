@@ -1,5 +1,6 @@
 package com.none.erp.register.infrastructure.persistence.jooq;
 
+import com.none.erp.shared.domain.security.DataScopeType;
 import com.none.erp.register.domain.model.Register;
 import com.none.erp.register.domain.repository.RegisterRepository;
 import com.none.erp.shared.application.dto.ResponseDto;
@@ -48,7 +49,7 @@ public class JooqRegisterRepository implements RegisterRepository {
     }
 
     @Override
-    public ResponseDto.PageResult<Register> findAllByStoreId(Long organizationId, Long storeId, String search, int limit, int offset, DataScopeEvaluator.ScopeType evaluatedScope) {
+    public ResponseDto.PageResult<Register> findAllByStoreId(Long organizationId, Long storeId, String search, int limit, int offset, DataScopeType evaluatedScope) {
         Condition condition = dataScopeEvaluator.buildCondition(
                 DSL.field("organization_id", Long.class),
                 DSL.field("store_id", Long.class),
@@ -101,7 +102,7 @@ public class JooqRegisterRepository implements RegisterRepository {
     public Register save(Register register) {
         if (register.getId() == null) {
             // Explicitly capture the record returned by INSERT
-            Record resultRecord =null;
+            Record resultRecord;
             try {
                 resultRecord = dsl.insertInto(table("registers"))
                         .set(field("organization_id"), register.getOrganizationId())

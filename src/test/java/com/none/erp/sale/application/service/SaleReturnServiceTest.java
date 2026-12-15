@@ -9,7 +9,7 @@ import com.none.erp.sale.domain.model.Sale;
 import com.none.erp.sale.domain.model.SaleLine;
 import com.none.erp.sale.domain.model.SaleReturn;
 import com.none.erp.sale.domain.model.SaleReturnLine;
-import com.none.erp.sale.domain.repository.SaleOutboxRepository;
+import com.none.erp.outbox.application.OutboxEventAppender;
 import com.none.erp.sale.domain.repository.SaleRepository;
 import com.none.erp.sale.domain.repository.SaleReturnRepository;
 import com.none.erp.shared.infrastructure.audit.AuditLogWriter;
@@ -45,7 +45,7 @@ class SaleReturnServiceTest {
     @Mock private ObjectProvider<SalePaymentPort> paymentPortProvider;
     @Mock private SalePaymentPort paymentPort;
     @Mock private InventoryMovementService inventoryMovementService;
-    @Mock private SaleOutboxRepository outboxRepository;
+    @Mock private OutboxEventAppender outboxEventAppender;
     @Mock private AuditLogWriter auditLogWriter;
 
     @AfterEach
@@ -117,7 +117,7 @@ class SaleReturnServiceTest {
         when(returnRepository.findByIdempotencyKey("return-1", 42L)).thenReturn(Optional.of(existing));
 
         SaleReturnService service = new SaleReturnService(saleRepository, returnRepository, sessionRepository,
-                paymentPortProvider, inventoryMovementService, outboxRepository, auditLogWriter, mapper());
+                paymentPortProvider, inventoryMovementService, outboxEventAppender, auditLogWriter, mapper());
 
         SaleDto.ReturnResponse response = service.create(90L, new SaleDto.CreateReturnRequest(
                 "return-1", "Duplicate request", 1L,
@@ -148,7 +148,7 @@ class SaleReturnServiceTest {
         when(returnRepository.returnedQuantity(41L, 42L)).thenReturn(new BigDecimal("1.5"));
 
         SaleReturnService service = new SaleReturnService(saleRepository, returnRepository, sessionRepository,
-                paymentPortProvider, inventoryMovementService, outboxRepository, auditLogWriter, mapper());
+                paymentPortProvider, inventoryMovementService, outboxEventAppender, auditLogWriter, mapper());
 
         assertThatThrownBy(() -> service.create(90L, new SaleDto.CreateReturnRequest(
                 "return-2", "Too much", 1L,

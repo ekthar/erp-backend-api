@@ -1,5 +1,6 @@
 package com.none.erp.pricing.application.dto;
 
+import com.none.erp.shared.infrastructure.validation.Exists;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
@@ -25,6 +26,7 @@ public final class PromotionDto {
             boolean exclusive,
             @NotBlank @Size(max = 20) String stackingMode,
             Long usageLimit,
+            @Exists(table = "stores") Long storeId,
             @Valid List<RuleRequest> rules,
             @Valid List<RewardRequest> rewards) {
     }
@@ -39,6 +41,7 @@ public final class PromotionDto {
             Long usageLimit,
             boolean active,
             @NotNull Long expectedVersion,
+            @Exists(table = "stores") Long storeId,
             @Valid List<RuleRequest> rules,
             @Valid List<RewardRequest> rewards) {
     }
@@ -75,6 +78,7 @@ public final class PromotionDto {
     public record PromotionResponse(
             Long id,
             Long organizationId,
+            Long storeId,
             String code,
             String name,
             String promotionType,

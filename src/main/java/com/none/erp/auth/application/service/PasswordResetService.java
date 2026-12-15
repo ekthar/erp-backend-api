@@ -20,6 +20,7 @@ import java.security.SecureRandom;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Base64;
+import java.util.Map;
 
 
 @Service
@@ -76,9 +77,8 @@ public class PasswordResetService {
                     emailNotificationService.enqueuePasswordReset(
                             user.getOrganizationId(), user.getId(), user.getEmail(), user.getUsername(), rawToken);
                     smsNotificationService.enqueueSecurityNotification(
-                            user.getOrganizationId(), user.getId(), user.getUsername(), user.getPhoneNumber(),
-                            NotificationType.PASSWORD_RESET_REQUESTED,
-                            "ERP password reset requested. If this was not you, contact your administrator.");
+                            user.getOrganizationId(), user.getId(), user.getPhoneNumber(),
+                            NotificationType.PASSWORD_RESET_REQUESTED, Map.of());
                 });
         return GENERIC_FORGOT_PASSWORD_MESSAGE;
     }

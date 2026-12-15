@@ -3,12 +3,12 @@ package com.none.erp.sale.infrastructure.persistence.jooq;
 import com.none.erp.sale.domain.model.Sale;
 import com.none.erp.sale.domain.model.SaleLine;
 import com.none.erp.sale.domain.repository.SaleRepository;
+import com.none.erp.shared.infrastructure.persistence.JooqConditions;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.jooq.Table;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -31,7 +31,6 @@ public class JooqSaleRepository implements SaleRepository {
     }
 
     @Override
-    @Transactional
     public Sale create(Sale sale) {
         OffsetDateTime now = OffsetDateTime.now();
         Record header = dsl.insertInto(SALES)
@@ -98,12 +97,11 @@ public class JooqSaleRepository implements SaleRepository {
     public Optional<Sale> findById(Long id, Long organizationId) {
         return dsl.selectFrom(SALES)
                 .where(field("id", Long.class).eq(id))
-                .and(field("organization_id", Long.class).eq(organizationId))
+                .and(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId))
                 .fetchOptional(this::mapSale);
     }
 
     @Override
-    @Transactional
     public void lockForUpdate(Long id, Long organizationId) {
         dsl.select(field("id", Long.class)).from(SALES)
                 .where(field("id", Long.class).eq(id))
@@ -113,7 +111,6 @@ public class JooqSaleRepository implements SaleRepository {
     }
 
     @Override
-    @Transactional
     public void lockIdempotencyKey(Long organizationId, String idempotencyKey) {
         dsl.fetch("SELECT pg_advisory_xact_lock(hashtext(?))",
                 organizationId + ":sale:" + idempotencyKey);
@@ -128,11 +125,29 @@ public class JooqSaleRepository implements SaleRepository {
     }
 
     @Override
-    @Transactional
     public Optional<Sale> updateStatus(Long id, Long organizationId, String status,
                                        Long expectedVersion, OffsetDateTime updatedAt) {
         int updated = dsl.update(SALES)
                 .set(field("status", String.class), status)
+                .set(field("updated_at", OffsetDateTime.class), updatedAt)
+                .set(field("version", Long.class), field("version", Long.class).add(1L))
+                .where(field("id", Long.class).eq(id))
+                .and(field("organization_id", Long.class).eq(organizationId))
+                .and(field("version", Long.class).eq(expectedVersion))
+                .execute();
+        return updated == 0 ? Optional.empty() : findById(id, organizationId);
+    }
+
+    @Override
+    public Optional<Sale> updateTotals(Long id, Long organizationId, BigDecimal subtotal,
+                                       BigDecimal discountAmount, BigDecimal taxAmount,
+                                       BigDecimal grandTotal, Long expectedVersion,
+                                       OffsetDateTime updatedAt) {
+        int updated = dsl.update(SALES)
+                .set(field("subtotal", BigDecimal.class), subtotal)
+                .set(field("discount_amount", BigDecimal.class), discountAmount)
+                .set(field("tax_amount", BigDecimal.class), taxAmount)
+                .set(field("grand_total", BigDecimal.class), grandTotal)
                 .set(field("updated_at", OffsetDateTime.class), updatedAt)
                 .set(field("version", Long.class), field("version", Long.class).add(1L))
                 .where(field("id", Long.class).eq(id))
@@ -155,6 +170,19 @@ public class JooqSaleRepository implements SaleRepository {
     }
 
     @Override
+    public List<Sale> findAllAfter(Long organizationId, String status, Long storeId, Long registerId,
+                                   Long employeeId, LocalDate businessDate, String search,
+                                   Long afterId, int limit) {
+        Condition cursor = field("id", Long.class).lt(afterId);
+        return dsl.selectFrom(SALES)
+                .where(buildCondition(organizationId, status, storeId, registerId, employeeId, businessDate, search)
+                        .and(cursor))
+                .orderBy(field("id", Long.class).desc())
+                .limit(limit)
+                .fetch(this::mapSale);
+    }
+
+    @Override
     public long count(Long organizationId, String status, Long storeId, Long registerId,
                       Long employeeId, LocalDate businessDate, String search) {
         Long count = dsl.selectCount()
@@ -166,7 +194,7 @@ public class JooqSaleRepository implements SaleRepository {
 
     private Condition buildCondition(Long organizationId, String status, Long storeId, Long registerId,
                                      Long employeeId, LocalDate businessDate, String search) {
-        Condition condition = noCondition().and(field("organization_id", Long.class).eq(organizationId));
+        Condition condition = noCondition().and(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId));
         if (status != null && !status.isBlank()) {
             condition = condition.and(field("status", String.class).eq(status));
         }
@@ -215,7 +243,9 @@ public class JooqSaleRepository implements SaleRepository {
                 record.get(field("status", String.class)),
                 record.get(field("customer_id", Long.class)),
                 record.get(field("employee_id", Long.class)),
-                record.get(field("business_date", LocalDate.class)),
+                // Name+type overload: RETURNING records carry java.sql.Date, and the
+                // Field-typed getter would throw ClassCastException instead of converting.
+                record.get("business_date", LocalDate.class),
                 record.get(field("sold_at", OffsetDateTime.class)),
                 record.get(field("subtotal", BigDecimal.class)),
                 record.get(field("discount_amount", BigDecimal.class)),

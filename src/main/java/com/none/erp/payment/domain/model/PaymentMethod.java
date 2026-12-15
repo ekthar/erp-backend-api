@@ -14,6 +14,8 @@ public class PaymentMethod {
     private final Boolean isActive;
     private final OffsetDateTime createdAt;
     private final OffsetDateTime updatedAt;
+    private final Long createdBy;
+    private final Long updatedBy;
 
     public PaymentMethod(
             Long id,
@@ -25,7 +27,9 @@ public class PaymentMethod {
             Boolean requiresReference,
             Boolean isActive,
             OffsetDateTime createdAt,
-            OffsetDateTime updatedAt) {
+            OffsetDateTime updatedAt,
+            Long createdBy,
+            Long updatedBy) {
         this.id = id;
         this.organizationId = organizationId;
         this.code = code;
@@ -36,6 +40,8 @@ public class PaymentMethod {
         this.isActive = isActive;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
+        this.createdBy = createdBy;
+        this.updatedBy = updatedBy;
     }
 
     public Long getId() {
@@ -76,5 +82,13 @@ public class PaymentMethod {
 
     public OffsetDateTime getUpdatedAt() {
         return updatedAt;
+    }
+
+    public Long getCreatedBy() {
+        return createdBy;
+    }
+
+    public Long getUpdatedBy() {
+        return updatedBy;
     }
 }

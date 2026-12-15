@@ -2,11 +2,14 @@ package com.none.erp.tax.infrastructure.persistence.jooq;
 
 import com.none.erp.tax.domain.model.TaxRate;
 import com.none.erp.tax.domain.repository.TaxRateRepository;
+import com.none.erp.shared.infrastructure.persistence.JooqConditions;
+import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -28,10 +31,12 @@ public class JooqTaxRateRepository implements TaxRateRepository {
         Record record = dsl.insertInto(table("tax_rates"))
                 .set(field("tax_category_id", Long.class), categoryId)
                 .set(field("component", String.class), component)
-                .set(field("rate", BigDecimal.class), rate.setScale(4))
+                .set(field("rate", BigDecimal.class), rate.setScale(4, RoundingMode.HALF_UP))
                 .set(field("valid_from", LocalDate.class), validFrom)
                 .set(field("valid_to", LocalDate.class), validTo)
                 .set(field("version", Long.class), 0L)
+                .set(field("created_by", Long.class), CurrentUserContext.getCurrentUserId().orElse(null))
+                .set(field("updated_by", Long.class), CurrentUserContext.getCurrentUserId().orElse(null))
                 .returning(field("id", Long.class))
                 .fetchOne();
         if (record == null) {
@@ -55,7 +60,7 @@ public class JooqTaxRateRepository implements TaxRateRepository {
                 .join(table("tax_categories"))
                 .on(field("tax_rates.tax_category_id", Long.class)
                         .eq(field("tax_categories.id", Long.class)))
-                .where(field("tax_categories.organization_id", Long.class).eq(organizationId))
+                .where(JooqConditions.organizationScope(field("tax_categories.organization_id", Long.class), organizationId))
                 .and(field("tax_categories.id", Long.class).eq(categoryId))
                 .orderBy(field("tax_rates.id", Long.class).desc())
                 .fetch(this::mapJoined);
@@ -68,7 +73,7 @@ public class JooqTaxRateRepository implements TaxRateRepository {
                 .join(table("tax_categories"))
                 .on(field("tax_rates.tax_category_id", Long.class)
                         .eq(field("tax_categories.id", Long.class)))
-                .where(field("tax_categories.organization_id", Long.class).eq(organizationId))
+                .where(JooqConditions.organizationScope(field("tax_categories.organization_id", Long.class), organizationId))
                 .orderBy(field("tax_rates.id", Long.class).desc())
                 .fetch(this::mapJoined);
     }
@@ -91,19 +96,25 @@ public class JooqTaxRateRepository implements TaxRateRepository {
                 record.get(field("tax_category_id", Long.class)),
                 record.get(field("component", String.class)),
                 record.get(field("rate", BigDecimal.class)),
-                record.get(field("valid_from", LocalDate.class)),
-                record.get(field("valid_to", LocalDate.class)),
-                record.get(field("version", Long.class)));
+                record.get("valid_from", LocalDate.class),
+                record.get("valid_to", LocalDate.class),
+                record.get(field("version", Long.class)),
+                record.get(field("created_by", Long.class)),
+                record.get(field("updated_by", Long.class)));
     }
 
     private TaxRate mapJoined(Record record) {
+        // NOTE: select-star join rows carry unqualified names; tax_rates is the FROM table so
+        // plain lookups resolve to its columns. Qualified lookups throw (HTTP 500).
         return new TaxRate(
-                record.get(field("tax_rates.id", Long.class)),
-                record.get(field("tax_rates.tax_category_id", Long.class)),
-                record.get(field("tax_rates.component", String.class)),
-                record.get(field("tax_rates.rate", BigDecimal.class)),
-                record.get(field("tax_rates.valid_from", LocalDate.class)),
-                record.get(field("tax_rates.valid_to", LocalDate.class)),
-                record.get(field("tax_rates.version", Long.class)));
+                record.get(field("id", Long.class)),
+                record.get(field("tax_category_id", Long.class)),
+                record.get(field("component", String.class)),
+                record.get(field("rate", BigDecimal.class)),
+                record.get("valid_from", LocalDate.class),
+                record.get("valid_to", LocalDate.class),
+                record.get(field("version", Long.class)),
+                record.get(field("created_by", Long.class)),
+                record.get(field("updated_by", Long.class)));
     }
 }

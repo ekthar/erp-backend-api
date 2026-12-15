@@ -16,6 +16,7 @@ import java.io.IOException;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
+import com.none.erp.shared.domain.type.ActionType;
 
 @Service
 public class ProductImageService {
@@ -82,7 +83,7 @@ public class ProductImageService {
                     currentUserId(),
                     "PRODUCT_IMAGE",
                     saved.getId(),
-                    "CREATE",
+                    ActionType.CREATE.name(),
                     null,
                     image.getObjectKey()
             );
@@ -143,7 +144,7 @@ public class ProductImageService {
                             currentUserId(),
                             "PRODUCT_IMAGE",
                             saved.getId(),
-                            "UPDATE",
+                            ActionType.UPDATE.name(),
                             existing.getObjectKey(),
                             saved.getObjectKey()
                     );
@@ -172,7 +173,7 @@ public class ProductImageService {
                 currentUserId(),
                 "PRODUCT_IMAGE",
                 existing.getId(),
-                "DELETE",
+                ActionType.DELETE.name(),
                 existing.getObjectKey(),
                 null
         );

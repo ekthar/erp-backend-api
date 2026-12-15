@@ -17,11 +17,12 @@ import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import com.none.erp.shared.infrastructure.validator.PageRequestValidator;
+import com.none.erp.shared.domain.type.ActionType;
 
 @Service
 public class BrandService {
 
-    private static final int MAX_PAGE_SIZE = 100;
 
     private final BrandRepository brandRepository;
     private final AuditLogWriter auditLogWriter;
@@ -44,13 +45,13 @@ public class BrandService {
         }
 
         OffsetDateTime now = OffsetDateTime.now();
-        Brand saved = brandRepository.create(new Brand(null, organizationId, name, true, 0L, now, now));
+        Brand saved = brandRepository.create(new Brand(null, organizationId, name, true, 0L, now, now, currentUserId(), currentUserId()));
         auditLogWriter.write(
                 organizationId,
                 currentUserId(),
                 "BRAND",
                 saved.getId(),
-                "CREATE",
+                ActionType.CREATE.name(),
                 null,
                 toAuditJson(saved)
         );
@@ -59,7 +60,7 @@ public class BrandService {
 
     @Transactional(readOnly = true)
     public BrandDto.BrandResponse get(Long id) {
-        Long organizationId = requiredOrganizationId();
+        Long organizationId = effectiveOrganizationId();
         return brandRepository.findByIdAndOrganizationId(id, organizationId)
                 .map(this::mapToResponse)
                 .orElseThrow(() -> new BrandExceptions.NotFound(id));
@@ -67,8 +68,8 @@ public class BrandService {
 
     @Transactional(readOnly = true)
     public PageResponse<BrandDto.BrandResponse> list(int page, int size, String search) {
-        validatePage(page, size);
-        Long organizationId = requiredOrganizationId();
+        PageRequestValidator.validate(page, size);
+        Long organizationId = effectiveOrganizationId();
         long totalElements = brandRepository.countByOrganizationId(organizationId, search);
         List<BrandDto.BrandResponse> content = brandRepository
                 .findAllByOrganizationId(organizationId, size, page * size, search)
@@ -97,7 +98,9 @@ public class BrandService {
                 request.isActive(),
                 existing.getVersion(),
                 existing.getCreatedAt(),
-                OffsetDateTime.now()
+                OffsetDateTime.now(),
+                existing.getCreatedBy(),
+                currentUserId()
         );
 
         Brand saved = brandRepository.update(changed, request.expectedVersion())
@@ -108,7 +111,7 @@ public class BrandService {
                 currentUserId(),
                 "BRAND",
                 saved.getId(),
-                "UPDATE",
+                ActionType.UPDATE.name(),
                 toAuditJson(existing),
                 toAuditJson(saved)
         );
@@ -120,6 +123,10 @@ public class BrandService {
                 .orElseThrow(MissingOrganizationContextException::new);
     }
 
+    private Long effectiveOrganizationId() {
+        return CurrentUserContext.getEffectiveOrganizationId();
+    }
+
     private Long currentUserId() {
         return CurrentUserContext.getCurrentUserId().orElse(null);
     }
@@ -128,14 +135,6 @@ public class BrandService {
         return value.trim();
     }
 
-    private void validatePage(int page, int size) {
-        if (page < 0) {
-            throw new IllegalArgumentException("Page must be greater than or equal to zero");
-        }
-        if (size <= 0 || size > MAX_PAGE_SIZE) {
-            throw new IllegalArgumentException("Page size must be between 1 and " + MAX_PAGE_SIZE);
-        }
-    }
 
     private BrandDto.BrandResponse mapToResponse(Brand brand) {
         return new BrandDto.BrandResponse(

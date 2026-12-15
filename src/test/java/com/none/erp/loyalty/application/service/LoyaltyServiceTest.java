@@ -1,5 +1,6 @@
 package com.none.erp.loyalty.application.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.none.erp.loyalty.application.dto.LoyaltyDto;
 import com.none.erp.loyalty.domain.model.LoyaltyAccount;
 import com.none.erp.loyalty.domain.repository.LoyaltyRepository;
@@ -27,7 +28,8 @@ class LoyaltyServiceTest {
     @Mock AuditLogWriter auditLogWriter;
     private LoyaltyService service;
 
-    @BeforeEach void setUp() { CurrentUserContext.set(7L, 42L); service = new LoyaltyService(repository, auditLogWriter); }
+    @BeforeEach void setUp() { CurrentUserContext.set(7L, 42L); service = new LoyaltyService(repository, auditLogWriter, new ObjectMapper()
+                .registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule())); }
     @AfterEach void tearDown() { CurrentUserContext.clear(); }
 
     @Test
@@ -49,7 +51,7 @@ class LoyaltyServiceTest {
         when(repository.findAccount(42L, 10L)).thenReturn(Optional.of(existing));
         when(repository.updateBalance(eq(42L), eq(30L), eq(new BigDecimal("-2.0000")), eq(new BigDecimal("-5.00")), eq(4L))).thenReturn(Optional.of(updated));
 
-        assertThat(service.adjust(10L, new LoyaltyDto.AdjustPointsRequest(new BigDecimal("-2"), new BigDecimal("-5"), "REDEEM", "R-1", null)).pointsBalance()).isEqualByComparingTo("8.0000");
+        assertThat(service.adjust(10L, new LoyaltyDto.AdjustPointsRequest(new BigDecimal("-2"), new BigDecimal("-5"), "REDEEM", "R-1", null, null)).pointsBalance()).isEqualByComparingTo("8.0000");
         verify(repository).lockAccount(42L, 30L);
         verify(repository).createTransaction(any());
     }
@@ -59,7 +61,7 @@ class LoyaltyServiceTest {
         LoyaltyAccount existing = account(30L, 10L, 4L);
         when(repository.customerExists(42L, 10L)).thenReturn(true);
         when(repository.findAccount(42L, 10L)).thenReturn(Optional.of(existing));
-        assertThatThrownBy(() -> service.adjust(10L, new LoyaltyDto.AdjustPointsRequest(new BigDecimal("1.00001"), BigDecimal.ZERO, "EARN", null, null)))
+        assertThatThrownBy(() -> service.adjust(10L, new LoyaltyDto.AdjustPointsRequest(new BigDecimal("1.00001"), BigDecimal.ZERO, "EARN", null, null, null)))
                 .isInstanceOf(RuntimeException.class).hasMessageContaining("decimal");
         verify(repository, never()).updateBalance(anyLong(), anyLong(), any(), any(), anyLong());
     }

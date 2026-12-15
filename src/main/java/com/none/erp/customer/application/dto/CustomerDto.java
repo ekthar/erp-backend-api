@@ -1,5 +1,6 @@
 package com.none.erp.customer.application.dto;
 
+import com.none.erp.shared.infrastructure.validation.Exists;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Email;
@@ -21,9 +22,13 @@ public final class CustomerDto {
             @Size(max = 30) String taxNumber,
             @Size(max = 30) String phone,
             @Email @Size(max = 150) String email,
-            Long customerGroupId,
+            @Exists(table = "customer_groups") Long customerGroupId,
             @NotNull @DecimalMin("0.00") BigDecimal creditLimit,
-            @NotNull @DecimalMin("0") Integer creditDays
+            @NotNull @DecimalMin("0") Integer creditDays,
+            @Size(max = 8) String customerType,
+            Boolean billWiseEnabled,
+            @Size(max = 40) String routeCode,
+            Boolean ecommerceFlag
     ) {}
 
     public record UpdateCustomerRequest(
@@ -32,9 +37,13 @@ public final class CustomerDto {
             @Size(max = 30) String taxNumber,
             @Size(max = 30) String phone,
             @Email @Size(max = 150) String email,
-            Long customerGroupId,
+            @Exists(table = "customer_groups") Long customerGroupId,
             @NotNull @DecimalMin("0.00") BigDecimal creditLimit,
             @NotNull @DecimalMin("0") Integer creditDays,
+            @Size(max = 8) String customerType,
+            Boolean billWiseEnabled,
+            @Size(max = 40) String routeCode,
+            Boolean ecommerceFlag,
             @NotNull Boolean active,
             @NotNull Long expectedVersion
     ) {}
@@ -63,6 +72,7 @@ public final class CustomerDto {
             @Size(max = 10) String stateCode,
             @NotBlank @Size(max = 20) String postalCode,
             @NotBlank @Size(min = 2, max = 2) String countryCode,
+            @Size(max = 100) String country,
             @NotNull Boolean isDefault
     ) {}
 
@@ -75,6 +85,7 @@ public final class CustomerDto {
             @Size(max = 10) String stateCode,
             @NotBlank @Size(max = 20) String postalCode,
             @NotBlank @Size(min = 2, max = 2) String countryCode,
+            @Size(max = 100) String country,
             @NotNull Boolean isDefault,
             @NotNull Long expectedVersion
     ) {}
@@ -82,6 +93,8 @@ public final class CustomerDto {
     public record CustomerResponse(Long id, Long organizationId, String code, String legalName,
                                    String displayName, String taxNumber, String phone, String email,
                                    Long customerGroupId, BigDecimal creditLimit, Integer creditDays,
+                                   String customerType, Boolean billWiseEnabled, String routeCode,
+                                   Boolean ecommerceFlag,
                                    Boolean active, Long version, OffsetDateTime createdAt,
                                    OffsetDateTime updatedAt, List<AddressResponse> addresses) {}
 
@@ -91,6 +104,7 @@ public final class CustomerDto {
 
     public record AddressResponse(Long id, Long customerId, String addressType, String line1,
                                   String line2, String city, String state, String stateCode,
-                                  String postalCode, String countryCode, Boolean isDefault,
+                                  String postalCode, String countryCode, String country,
+                                  Boolean isDefault,
                                   Long version, OffsetDateTime createdAt, OffsetDateTime updatedAt) {}
 }

@@ -1,54 +1,57 @@
 package com.none.erp.tax.application.service;
 
+import com.none.erp.sale.domain.model.SaleStatus;
 import com.none.erp.shared.infrastructure.audit.AuditLogWriter;
 import com.none.erp.shared.infrastructure.exception.MissingOrganizationContextException;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import com.none.erp.tax.application.dto.TaxDto;
 import com.none.erp.tax.domain.exception.TaxExceptions;
 import com.none.erp.tax.domain.model.EInvoiceSubmission;
+import com.none.erp.tax.domain.model.EInvoiceSubmissionStatus;
 import com.none.erp.tax.domain.model.TaxDocument;
+import com.none.erp.tax.domain.model.TaxDocumentStatus;
 import com.none.erp.tax.domain.repository.EInvoiceSubmissionRepository;
 import com.none.erp.tax.domain.repository.TaxDocumentRepository;
 import com.none.erp.tax.domain.repository.TaxRegistrationRepository;
-import org.jooq.DSLContext;
-import org.jooq.Record;
+import com.none.erp.tax.domain.repository.TaxSaleSourceRepository;
+import com.none.erp.tax.domain.repository.TaxSaleSourceRepository.SaleSource;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDate;
+import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.Locale;
 import java.util.Optional;
 
-import static org.jooq.impl.DSL.field;
-import static org.jooq.impl.DSL.table;
+import com.none.erp.shared.domain.type.ActionType;
 
 @Service
 public class TaxDocumentService {
 
-    private final DSLContext dsl;
     private final TaxService taxService;
     private final TaxDocumentRepository documentRepository;
     private final TaxRegistrationRepository registrationRepository;
     private final EInvoiceSubmissionRepository submissionRepository;
+    private final TaxSaleSourceRepository saleSourceRepository;
     private final ObjectProvider<EInvoiceProvider> provider;
     private final EInvoicePayloadFactory payloadFactory;
     private final AuditLogWriter audit;
 
-    public TaxDocumentService(DSLContext dsl,
-                              TaxService taxService,
+    public TaxDocumentService(TaxService taxService,
                               TaxDocumentRepository documentRepository,
                               TaxRegistrationRepository registrationRepository,
                               EInvoiceSubmissionRepository submissionRepository,
+                              TaxSaleSourceRepository saleSourceRepository,
                               ObjectProvider<EInvoiceProvider> provider,
                               EInvoicePayloadFactory payloadFactory,
                               AuditLogWriter audit) {
-        this.dsl = dsl;
         this.taxService = taxService;
         this.documentRepository = documentRepository;
         this.registrationRepository = registrationRepository;
         this.submissionRepository = submissionRepository;
+        this.saleSourceRepository = saleSourceRepository;
         this.provider = provider;
         this.payloadFactory = payloadFactory;
         this.audit = audit;
@@ -58,23 +61,13 @@ public class TaxDocumentService {
     public TaxDto.DocumentResponse create(TaxDto.DocumentCreateRequest request) {
         Long org = org();
 
-        Record sale = dsl.select(
-                        field("store_id", Long.class),
-                        field("customer_id", Long.class),
-                        field("business_date", LocalDate.class),
-                        field("status", String.class))
-                .from(table("sales"))
-                .where(field("organization_id", Long.class).eq(org))
-                .and(field("id", Long.class).eq(request.saleId()))
-                .fetchOne();
-        if (sale == null) {
-            throw new TaxExceptions.ValidationFailed("Sale not found: " + request.saleId());
-        }
-        if (!"COMPLETED".equals(sale.get(field("status", String.class)))) {
+        SaleSource sale = saleSourceRepository.findSaleSource(org, request.saleId())
+                .orElseThrow(() -> new TaxExceptions.ValidationFailed("Sale not found: " + request.saleId()));
+        if (SaleStatus.fromCode(sale.status()) != SaleStatus.COMPLETED) {
             throw new TaxExceptions.InvalidDocumentState("A tax document can only be created for a completed sale");
         }
 
-        Long storeId = sale.get(field("store_id", Long.class));
+        Long storeId = sale.storeId();
         String stateCode = registrationRepository.findActiveStateCode(org, storeId, request.registrationId())
                 .orElseThrow(() -> new TaxExceptions.RegistrationNotFound(
                         "GST registration is not active for this organization and store"));
@@ -94,19 +87,30 @@ public class TaxDocumentService {
                         .toList()));
 
         String invoiceNumber = documentRepository.nextInvoiceNumber(
-                org, storeId, request.registrationId(),
-                sale.get(field("business_date", LocalDate.class)));
+                org, storeId, request.registrationId(), sale.businessDate());
 
-        TaxDocument document = documentRepository.create(
-                org, storeId, sale.get(field("customer_id", Long.class)), request.saleId(),
-                request.registrationId(), request.customerGstin(),
-                "TAX_INVOICE", invoiceNumber,
-                request.placeOfSupplyState().trim().toUpperCase(Locale.ROOT),
-                calculation.taxableAmount(), calculation.totalTax());
+        // The existsBySaleId check above narrows the common case, but only the
+        // uk_tax_documents_sale_active unique index can settle the check-then-act race
+        // between two concurrent creates for the same sale; surface it as the module's
+        // conflict exception.
+        TaxDocument document;
+        try {
+            document = documentRepository.create(
+                    org, storeId, sale.customerId(), request.saleId(),
+                    request.registrationId(), request.customerGstin(),
+                    "TAX_INVOICE", invoiceNumber,
+                    request.placeOfSupplyState().trim().toUpperCase(Locale.ROOT),
+                    calculation.taxableAmount(), calculation.totalTax());
+        } catch (DataAccessException exception) {
+            if (isUniqueViolation(exception)) {
+                throw new TaxExceptions.DocumentAlreadyExists(request.saleId());
+            }
+            throw exception;
+        }
 
         documentRepository.createLines(document.id(), calculation.lines());
         documentRepository.writeEvent(document.id(), "CREATED", null, null, "Tax document generated");
-        audit.write(org, user(), "TAX_DOCUMENT", document.id(), "CREATE", null, invoiceNumber);
+        audit.write(org, user(), "TAX_DOCUMENT", document.id(), ActionType.CREATE.name(), null, invoiceNumber);
 
         return mapDocument(document);
     }
@@ -116,7 +120,7 @@ public class TaxDocumentService {
         Long org = org();
         TaxDocument doc = documentRepository.findById(org, id)
                 .orElseThrow(() -> new TaxExceptions.DocumentNotFound(id));
-        if (!"GENERATED".equals(doc.status())) {
+        if (!TaxDocumentStatus.GENERATED.code().equals(doc.status())) {
             throw new TaxExceptions.InvalidDocumentState("Only generated tax documents can be revised");
         }
 
@@ -147,7 +151,7 @@ public class TaxDocumentService {
     @Transactional
     public TaxDto.DocumentResponse post(Long id, Long expectedVersion) {
         Long org = org();
-        if (!documentRepository.updateStatus(org, id, "POSTED", expectedVersion)) {
+        if (!documentRepository.updateStatus(org, id, TaxDocumentStatus.POSTED.code(), expectedVersion)) {
             throw new TaxExceptions.VersionConflict("Tax document");
         }
         documentRepository.writeEvent(id, "POST", null, null, "POST");
@@ -157,7 +161,7 @@ public class TaxDocumentService {
     @Transactional
     public TaxDto.DocumentResponse cancel(Long id, TaxDto.CancelRequest request) {
         Long org = org();
-        if (!documentRepository.updateStatus(org, id, "CANCELLED", request.expectedVersion())) {
+        if (!documentRepository.updateStatus(org, id, TaxDocumentStatus.CANCELLED.code(), request.expectedVersion())) {
             throw new TaxExceptions.VersionConflict("Tax document");
         }
         documentRepository.writeEvent(id, "CANCEL:" + request.reason(), null, null, "CANCEL:" + request.reason());
@@ -169,7 +173,7 @@ public class TaxDocumentService {
         Long org = org();
         TaxDocument doc = documentRepository.findById(org, request.taxDocumentId())
                 .orElseThrow(() -> new TaxExceptions.DocumentNotFound(request.taxDocumentId()));
-        if (!"POSTED".equals(doc.status())) {
+        if (!TaxDocumentStatus.POSTED.code().equals(doc.status())) {
             throw new TaxExceptions.InvalidDocumentState("Only posted tax documents can be submitted for e-invoicing");
         }
 
@@ -179,10 +183,11 @@ public class TaxDocumentService {
             if (!request.idempotencyKey().equals(submission.idempotencyKey())) {
                 throw new TaxExceptions.SubmissionExists(request.idempotencyKey());
             }
-            if ("SUBMITTED".equals(submission.status()) || "CANCELLED".equals(submission.status())) {
+            if (EInvoiceSubmissionStatus.SUBMITTED.code().equals(submission.status())
+                    || EInvoiceSubmissionStatus.CANCELLED.code().equals(submission.status())) {
                 return mapSubmission(submission);
             }
-            if ("FAILED".equals(submission.status())) {
+            if (EInvoiceSubmissionStatus.FAILED.code().equals(submission.status())) {
                 throw new TaxExceptions.InvalidDocumentState("A permanently failed e-invoice submission cannot be retried");
             }
         } else {
@@ -203,7 +208,7 @@ public class TaxDocumentService {
         int attempts = claimed.attemptCount() == null ? 1 : claimed.attemptCount() + 1;
         EInvoiceProvider p = provider.getIfAvailable();
         if (p == null) {
-            submissionRepository.updateResult(claimed.id(), "RETRYABLE_FAILURE", null, null, null, null, null,
+            submissionRepository.updateResult(claimed.id(), EInvoiceSubmissionStatus.RETRYABLE_FAILURE.code(), null, null, null, null, null,
                     "No e-invoice provider is configured", attempts);
             throw new TaxExceptions.ProviderNotConfigured();
         }
@@ -214,11 +219,11 @@ public class TaxDocumentService {
             submissionRepository.updateResult(claimed.id(), result.status(), result.irn(), result.ackNumber(), result.ackAt(),
                     result.signedQr(), result.responseJson(), result.errorMessage(), attempts);
         } catch (TaxExceptions.ValidationFailed exception) {
-            submissionRepository.updateResult(claimed.id(), "FAILED", null, null, null, null, null,
+            submissionRepository.updateResult(claimed.id(), EInvoiceSubmissionStatus.FAILED.code(), null, null, null, null, null,
                     exception.getMessage(), attempts);
             throw exception;
         } catch (RuntimeException exception) {
-            submissionRepository.updateResult(claimed.id(), "RETRYABLE_FAILURE", null, null, null, null, null,
+            submissionRepository.updateResult(claimed.id(), EInvoiceSubmissionStatus.RETRYABLE_FAILURE.code(), null, null, null, null, null,
                     "E-invoice provider operation failed and may be retried", attempts);
             throw exception;
         }
@@ -238,7 +243,7 @@ public class TaxDocumentService {
         Long org = org();
         EInvoiceSubmission sub = submissionRepository.findByTaxDocumentId(org, taxDocumentId)
                 .orElseThrow(() -> new TaxExceptions.DocumentNotFound(taxDocumentId));
-        if ("SUBMITTED".equals(sub.status())) {
+        if (EInvoiceSubmissionStatus.SUBMITTED.code().equals(sub.status())) {
             if (sub.irn() == null || sub.irn().isBlank()) {
                 throw new TaxExceptions.InvalidDocumentState("A submitted e-invoice is missing its IRN");
             }
@@ -264,10 +269,11 @@ public class TaxDocumentService {
             documentRepository.writeEvent(taxDocumentId, "E_INVOICE_CANCEL_REQUESTED", sub.irn(), result.errorMessage(), request.remarks());
             return submissionRepository.findByTaxDocumentId(org, taxDocumentId).map(this::mapSubmission).orElseThrow();
         }
-        if (!"PENDING".equals(sub.status()) && !"RETRYABLE_FAILURE".equals(sub.status())) {
+        if (!EInvoiceSubmissionStatus.PENDING.code().equals(sub.status())
+                && !EInvoiceSubmissionStatus.RETRYABLE_FAILURE.code().equals(sub.status())) {
             throw new TaxExceptions.InvalidDocumentState("E-invoice submission cannot be cancelled in its current state");
         }
-        submissionRepository.updateResult(sub.id(), "CANCELLED", sub.irn(), sub.ackNumber(), sub.ackAt(), sub.signedQr(),
+        submissionRepository.updateResult(sub.id(), EInvoiceSubmissionStatus.CANCELLED.code(), sub.irn(), sub.ackNumber(), sub.ackAt(), sub.signedQr(),
                 sub.responseJson(), null, sub.attemptCount() == null ? 0 : sub.attemptCount());
         documentRepository.writeEvent(taxDocumentId, "E_INVOICE_CANCEL_REQUESTED", null, null, request.remarks());
         return submissionRepository.findByTaxDocumentId(org, taxDocumentId).map(this::mapSubmission).orElseThrow();
@@ -275,12 +281,12 @@ public class TaxDocumentService {
 
     @Transactional(readOnly = true)
     public Optional<TaxDto.DocumentResponse> find(Long id) {
-        return documentRepository.findById(org(), id).map(this::mapDocument);
+        return documentRepository.findById(effectiveOrg(), id).map(this::mapDocument);
     }
 
     @Transactional(readOnly = true)
     public Optional<TaxDto.SubmissionResponse> submission(Long taxDocumentId) {
-        return submissionRepository.findByTaxDocumentId(org(), taxDocumentId).map(this::mapSubmission);
+        return submissionRepository.findByTaxDocumentId(effectiveOrg(), taxDocumentId).map(this::mapSubmission);
     }
 
     private TaxDto.DocumentResponse mapDocument(TaxDocument d) {
@@ -299,6 +305,21 @@ public class TaxDocumentService {
     private Long org() {
         return CurrentUserContext.getCurrentOrganizationId()
                 .orElseThrow(MissingOrganizationContextException::new);
+    }
+
+    private boolean isUniqueViolation(DataAccessException exception) {
+        SQLException sql = findSqlException(exception);
+        return sql != null && "23505".equals(sql.getSQLState());
+    }
+
+    private SQLException findSqlException(Throwable throwable) {
+        Throwable current = throwable;
+        while (current != null && !(current instanceof SQLException)) current = current.getCause();
+        return current instanceof SQLException sql ? sql : null;
+    }
+
+    private Long effectiveOrg() {
+        return CurrentUserContext.getEffectiveOrganizationId();
     }
 
     private Long user() {

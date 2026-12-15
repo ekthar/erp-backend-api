@@ -20,6 +20,14 @@ public interface BatchRepository {
 
     long countByProductId(Long productId, Long organizationId);
 
+    List<Batch> findAllByOrganization(
+            Long organizationId,
+            int limit,
+            int offset
+    );
+
+    long countByOrganization(Long organizationId);
+
     boolean existsByProductAndBatchNo(
             Long productId,
             Long organizationId,

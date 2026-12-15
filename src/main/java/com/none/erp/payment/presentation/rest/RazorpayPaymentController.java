@@ -5,24 +5,32 @@ import com.none.erp.payment.application.service.RazorpayPaymentService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/v1/payment-gateways/razorpay")
 @Tag(name = "Razorpay Payments", description = "Razorpay order creation, payment verification, and webhooks")
 public class RazorpayPaymentController {
+
     private final RazorpayPaymentService service;
 
-    public RazorpayPaymentController(RazorpayPaymentService service) { this.service = service; }
+    public RazorpayPaymentController(RazorpayPaymentService service) {
+        this.service = service;
+    }
 
     @PostMapping("/orders")
     @PreAuthorize("hasAuthority('payments:create')")
     @Operation(summary = "Create an authoritative Razorpay order for a sale")
     public ResponseEntity<RazorpayPaymentDto.OrderResponse> createOrder(
             @Valid @RequestBody RazorpayPaymentDto.CreateOrderRequest request) {
-        return ResponseEntity.ok(service.createOrder(request));
+        return ResponseEntity.status(HttpStatus.CREATED).body(service.createOrder(request));
     }
 
     @PostMapping("/verify")

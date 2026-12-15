@@ -1,5 +1,6 @@
 package com.none.erp.coupon.application.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.none.erp.coupon.application.dto.CouponDto;
 import com.none.erp.coupon.domain.model.Coupon;
 import com.none.erp.coupon.domain.model.CouponRedemption;
@@ -49,7 +50,10 @@ class CouponServiceTest {
     @BeforeEach
     void setUp() {
         CurrentUserContext.set(7L, 42L);
-        service = new CouponService(repository, saleRepository, auditLogWriter, promotionRepository);
+        service = new CouponService(repository, saleRepository, auditLogWriter, promotionRepository,
+                new ObjectMapper()
+                        .registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule())
+                        .disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS));
     }
 
     @AfterEach
@@ -91,6 +95,7 @@ class CouponServiceTest {
         Coupon coupon = coupon(10L, "SAVE10", 88L, from, to);
         when(repository.findByCode(42L, "SAVE10")).thenReturn(Optional.of(coupon));
         when(repository.findRedemption(42L, 10L, 55L)).thenReturn(Optional.empty());
+        when(repository.findSaleCouponDiscount(42L, 55L, 10L)).thenReturn(Optional.of(new BigDecimal("10.00")));
         when(saleRepository.findById(55L, 42L)).thenReturn(Optional.of(completedSale()));
         when(promotionRepository.reserveRedemption(42L, 88L)).thenReturn(true);
         when(repository.createRedemption(any(Long.class), any(CouponRedemption.class)))
@@ -111,6 +116,7 @@ class CouponServiceTest {
         when(repository.findByCode(42L, "SAVE10"))
                 .thenReturn(Optional.of(coupon(10L, "SAVE10", 88L, from, to)));
         when(repository.findRedemption(42L, 10L, 55L)).thenReturn(Optional.empty());
+        when(repository.findSaleCouponDiscount(42L, 55L, 10L)).thenReturn(Optional.of(new BigDecimal("10.00")));
         when(saleRepository.findById(55L, 42L)).thenReturn(Optional.of(completedSale()));
         when(promotionRepository.reserveRedemption(42L, 88L)).thenReturn(false);
 
@@ -119,6 +125,42 @@ class CouponServiceTest {
                 new CouponDto.RedeemCouponRequest(55L, new BigDecimal("10.00"))))
                 .isInstanceOf(RuntimeException.class)
                 .hasMessageContaining("usage limit");
+        verify(repository, never()).createRedemption(any(), any());
+    }
+
+    @Test
+    void rejectsRedemptionAboveTheDiscountRecordedOnTheSale() {
+        OffsetDateTime from = OffsetDateTime.now().minusMinutes(1);
+        OffsetDateTime to = OffsetDateTime.now().plusMinutes(10);
+        when(repository.findByCode(42L, "SAVE10"))
+                .thenReturn(Optional.of(coupon(10L, "SAVE10", null, from, to)));
+        when(repository.findRedemption(42L, 10L, 55L)).thenReturn(Optional.empty());
+        when(repository.findSaleCouponDiscount(42L, 55L, 10L)).thenReturn(Optional.of(new BigDecimal("5.00")));
+        when(saleRepository.findById(55L, 42L)).thenReturn(Optional.of(completedSale()));
+
+        assertThatThrownBy(() -> service.redeem(
+                "save10",
+                new CouponDto.RedeemCouponRequest(55L, new BigDecimal("10.00"))))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("exceeds the coupon discount recorded on sale");
+        verify(repository, never()).createRedemption(any(), any());
+    }
+
+    @Test
+    void rejectsRedemptionWhenNoCouponDiscountIsRecordedOnTheSale() {
+        OffsetDateTime from = OffsetDateTime.now().minusMinutes(1);
+        OffsetDateTime to = OffsetDateTime.now().plusMinutes(10);
+        when(repository.findByCode(42L, "SAVE10"))
+                .thenReturn(Optional.of(coupon(10L, "SAVE10", null, from, to)));
+        when(repository.findRedemption(42L, 10L, 55L)).thenReturn(Optional.empty());
+        when(repository.findSaleCouponDiscount(42L, 55L, 10L)).thenReturn(Optional.empty());
+        when(saleRepository.findById(55L, 42L)).thenReturn(Optional.of(saleWithoutDiscount()));
+
+        assertThatThrownBy(() -> service.redeem(
+                "save10",
+                new CouponDto.RedeemCouponRequest(55L, new BigDecimal("1.00"))))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("exceeds the coupon discount recorded on sale");
         verify(repository, never()).createRedemption(any(), any());
     }
 
@@ -133,6 +175,14 @@ class CouponServiceTest {
     }
 
     private Sale completedSale() {
+        return saleWithDiscount(BigDecimal.ZERO);
+    }
+
+    private Sale saleWithoutDiscount() {
+        return saleWithDiscount(null);
+    }
+
+    private Sale saleWithDiscount(BigDecimal discountAmount) {
         OffsetDateTime now = OffsetDateTime.now();
         return new Sale(
                 55L,
@@ -148,7 +198,7 @@ class CouponServiceTest {
                 LocalDate.now(),
                 now,
                 new BigDecimal("10.00"),
-                BigDecimal.ZERO,
+                discountAmount,
                 BigDecimal.ZERO,
                 BigDecimal.ZERO,
                 new BigDecimal("10.00"),

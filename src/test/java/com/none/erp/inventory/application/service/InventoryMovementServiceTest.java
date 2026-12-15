@@ -96,8 +96,61 @@ class InventoryMovementServiceTest {
     @Test
     void rejectsUnsupportedMovementTypeBeforeTouchingInventoryReferences() {
         assertThatThrownBy(() -> movementService.post(request("invalid-1", "RECEIVING", 1)))
-                .isInstanceOf(InventoryExceptions.InvalidQuantity.class)
+                .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Unsupported movement type");
+
+        verify(movementRepository, never()).warehouseExists(any(), any());
+    }
+
+    @Test
+    void rejectsWorkflowManagedMovementTypesOnThePublicPostingPath() {
+        assertThatThrownBy(() -> movementService.post(request("adj-1", "ADJUSTMENT", 1)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("managed by a dedicated workflow");
+
+        verify(movementRepository, never()).warehouseExists(any(), any());
+    }
+
+    @Test
+    void acceptsWorkflowManagedMovementTypesOnTheInternalWorkflowPath() {
+        InventoryScope scope = scope(false);
+        InventoryBalance createdBalance = balance(50L, BigDecimal.valueOf(5), 0L);
+        InventoryMovement savedMovement = movement(100L, BigDecimal.valueOf(5), null, "ADJUSTMENT");
+
+        stubValidScope(scope);
+        when(movementRepository.findByIdempotencyKey("adj-1", 42L))
+                .thenReturn(Optional.empty());
+        when(balanceRepository.findByKey(scope)).thenReturn(Optional.empty());
+        when(balanceRepository.create(any(InventoryBalance.class)))
+                .thenReturn(Optional.of(createdBalance));
+        when(movementRepository.create(any(InventoryMovement.class)))
+                .thenReturn(savedMovement);
+
+        InventoryDto.PostMovementResponse response = movementService.postForWorkflow(
+                request("adj-1", "ADJUSTMENT", 5), 42L);
+
+        assertThat(response.movement().movementType()).isEqualTo("ADJUSTMENT");
+        assertThat(response.movement().id()).isEqualTo(100L);
+        verify(movementRepository).lockIdempotencyKey(42L, "adj-1");
+        verify(balanceRepository).lockScope(scope);
+    }
+
+    @Test
+    void rejectsFutureOccurredAtOnThePublicPostingPath() {
+        assertThatThrownBy(() -> movementService.post(
+                request("future-1", "IN", 5, OffsetDateTime.now().plusHours(1))))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("cannot be in the future");
+
+        verify(movementRepository, never()).warehouseExists(any(), any());
+    }
+
+    @Test
+    void rejectsBackdatedOccurredAtBeyondTheConfiguredWindow() {
+        assertThatThrownBy(() -> movementService.post(
+                request("old-1", "IN", 5, OffsetDateTime.now().minusDays(8))))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("more than 7 days in the past");
 
         verify(movementRepository, never()).warehouseExists(any(), any());
     }
@@ -152,7 +205,7 @@ class InventoryMovementServiceTest {
                 100L,
                 new InventoryDto.ReversalRequest(
                         "reverse-1",
-                        OffsetDateTime.parse("2026-08-20T11:00:00Z")
+                        null
                 )
         );
 
@@ -200,10 +253,13 @@ class InventoryMovementServiceTest {
 
     @Test
     void rejectsASecondReversalWithAnotherIdempotencyKey() {
+        InventoryScope scope = scope(false);
         InventoryMovement original = movement(100L, BigDecimal.valueOf(-2));
         InventoryMovement existingReversal = movement(101L, BigDecimal.valueOf(2), 100L, "REVERSAL");
 
         when(movementRepository.findById(100L, 42L)).thenReturn(Optional.of(original));
+        when(movementRepository.findScope(10L, 20L, null, 30L, 42L))
+                .thenReturn(Optional.of(scope));
         when(movementRepository.findByIdempotencyKey("reverse-2", 42L))
                 .thenReturn(Optional.empty());
         when(movementRepository.findReversalOf(100L, 42L))
@@ -252,6 +308,10 @@ class InventoryMovementServiceTest {
     }
 
     private InventoryDto.CreateMovementRequest request(String key, String type, int quantity) {
+        return request(key, type, quantity, null);
+    }
+
+    private InventoryDto.CreateMovementRequest request(String key, String type, int quantity, OffsetDateTime occurredAt) {
         return new InventoryDto.CreateMovementRequest(
                 10L,
                 20L,
@@ -262,7 +322,7 @@ class InventoryMovementServiceTest {
                 BigDecimal.TEN,
                 "SALE",
                 900L,
-                OffsetDateTime.parse("2026-08-20T10:00:00Z"),
+                occurredAt,
                 key
         );
     }

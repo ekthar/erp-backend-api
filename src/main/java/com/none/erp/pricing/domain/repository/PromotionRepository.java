@@ -20,6 +20,12 @@ public interface PromotionRepository {
 
     List<Promotion> findActive(Long organizationId, OffsetDateTime at);
 
+    /**
+     * Active promotions applicable to a store: org-wide promotions (store_id null) plus
+     * promotions scoped to the given store.
+     */
+    List<Promotion> findActive(Long organizationId, Long storeId, OffsetDateTime at);
+
     Optional<Promotion> update(Promotion promotion, Long expectedVersion);
 
     /**

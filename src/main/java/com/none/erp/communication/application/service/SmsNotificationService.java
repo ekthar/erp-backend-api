@@ -6,15 +6,18 @@ import com.none.erp.communication.domain.port.CommunicationOutboxRepository;
 import com.none.erp.communication.domain.port.TransactionalSmsPort;
 import com.none.erp.communication.infrastructure.config.SmsProperties;
 import com.none.erp.communication.infrastructure.phone.IndianPhoneNumberNormalizer;
+import com.none.erp.shared.application.service.SystemConfigService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -24,13 +27,33 @@ public class SmsNotificationService {
     private final CommunicationOutboxRepository outboxRepository;
     private final ObjectProvider<TransactionalSmsPort> smsPortProvider;
     private final SmsProperties properties;
+    private final NotificationTemplateService templates;
+    private SystemConfigService systemConfigService;
 
     public SmsNotificationService(CommunicationOutboxRepository outboxRepository,
                                   ObjectProvider<TransactionalSmsPort> smsPortProvider,
-                                  SmsProperties properties) {
+                                  SmsProperties properties,
+                                  NotificationTemplateService templates) {
         this.outboxRepository = outboxRepository;
         this.smsPortProvider = smsPortProvider;
         this.properties = properties;
+        this.templates = templates;
+    }
+
+    /**
+     * Database override for the SMS rate limit (item 58). Optional so direct constructions in
+     * tests keep working with the file-based default.
+     */
+    @Autowired(required = false)
+    public void setSystemConfigService(SystemConfigService systemConfigService) {
+        this.systemConfigService = systemConfigService;
+    }
+
+    private int maxRequestsPerHour() {
+        return systemConfigService == null
+                ? properties.getMaxRequestsPerHour()
+                : systemConfigService.getInt(
+                        "communications.sms.max-requests-per-hour", properties.getMaxRequestsPerHour());
     }
 
     /**
@@ -41,12 +64,11 @@ public class SmsNotificationService {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean enqueueSecurityNotification(Long organizationId,
                                                Long userId,
-                                               String username,
                                                String phoneNumber,
                                                NotificationType notificationType,
-                                               String textBody) {
+                                               Map<String, String> model) {
         try {
-            return queueSecurityNotification(organizationId, userId, phoneNumber, notificationType, textBody);
+            return queueSecurityNotification(organizationId, userId, phoneNumber, notificationType, model);
         } catch (RuntimeException exception) {
             log.warn("Could not queue SMS security notification for user {}; authentication continues unaffected",
                     userId, exception);
@@ -58,7 +80,7 @@ public class SmsNotificationService {
                                               Long userId,
                                               String phoneNumber,
                                               NotificationType notificationType,
-                                              String textBody) {
+                                              Map<String, String> model) {
         if (!properties.isEnabled()
                 || !"IN".equalsIgnoreCase(properties.getCountry())
                 || properties.getProvider() == null
@@ -72,9 +94,10 @@ public class SmsNotificationService {
         }
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         if (outboxRepository.countCreatedSince(Channel.SMS, normalizedPhone, now.minusHours(1))
-                >= Math.max(1, properties.getMaxRequestsPerHour())) {
+                >= Math.max(1, maxRequestsPerHour())) {
             return false;
         }
+        String textBody = templates.renderSms(notificationType, model);
         outboxRepository.enqueue(
                 organizationId,
                 Channel.SMS,
@@ -91,6 +114,7 @@ public class SmsNotificationService {
 
     private boolean isSecurityNotification(NotificationType notificationType) {
         return notificationType == NotificationType.PASSWORD_RESET_REQUESTED
-                || notificationType == NotificationType.LOGIN_SECURITY_ALERT;
+                || notificationType == NotificationType.LOGIN_SECURITY_ALERT
+                || notificationType == NotificationType.TWO_FACTOR_OTP;
     }
 }

@@ -14,6 +14,8 @@ import com.none.erp.shared.application.dto.PageResponse;
 import com.none.erp.shared.infrastructure.audit.AuditLogWriter;
 import com.none.erp.shared.infrastructure.exception.MissingOrganizationContextException;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
+import com.none.erp.shared.infrastructure.constant.SecurityConstants;
+
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -50,6 +52,12 @@ class ProductServiceTest {
     @Spy
     private ObjectMapper objectMapper = new ObjectMapper();
 
+    @Mock
+    private com.none.erp.outbox.application.OutboxEventAppender outboxEventAppender;
+
+    @Mock
+    private com.none.erp.shared.infrastructure.cache.ProductLookupCache productLookupCache;
+
     @InjectMocks
     private ProductService productService;
 
@@ -77,7 +85,9 @@ class ProductServiceTest {
                     product.isActive(),
                     product.getVersion(),
                     product.getCreatedAt(),
-                    product.getUpdatedAt()
+                    product.getUpdatedAt(),
+                    product.getCreatedBy(),
+                    product.getUpdatedBy()
             );
         });
 
@@ -203,6 +213,23 @@ class ProductServiceTest {
     }
 
     @Test
+    void superadminCanUpdateProductFromAnotherOrganization() {
+        CurrentUserContext.set(1L, 42L, List.of(SecurityConstants.ROLE_SUPER_ADMIN), null);
+        Product existing = product(100L, 99L, 3L);
+        Product saved = product(100L, 99L, 4L);
+        when(productRepository.findByIdAndOrganizationId(100L, null)).thenReturn(Optional.of(existing));
+        when(productRepository.update(any(Product.class), eq(3L))).thenReturn(Optional.of(saved));
+
+        ProductResponse response = productService.updateProduct(100L,
+                new UpdateProductRequest("Updated", null, "STOCK", null, null, null, true, 3L));
+
+        assertThat(response.organizationId()).isEqualTo(99L);
+        verify(productRepository).findByIdAndOrganizationId(100L, null);
+        verify(productRepository).update(any(Product.class), eq(3L));
+        verify(auditLogWriter).write(eq(99L), eq(1L), eq("PRODUCT"), eq(100L), eq("UPDATE"), any(), any());
+    }
+
+    @Test
     void createProductNormalizesAndValidatesProductType() {
         CurrentUserContext.set(7L, 42L);
         when(productRepository.existsBySku("SKU-002")).thenReturn(false);
@@ -221,7 +248,9 @@ class ProductServiceTest {
                     product.isActive(),
                     product.getVersion(),
                     product.getCreatedAt(),
-                    product.getUpdatedAt()
+                    product.getUpdatedAt(),
+                    product.getCreatedBy(),
+                    product.getUpdatedBy()
             );
         });
 
@@ -256,7 +285,9 @@ class ProductServiceTest {
                     product.isActive(),
                     product.getVersion(),
                     product.getCreatedAt(),
-                    product.getUpdatedAt()
+                    product.getUpdatedAt(),
+                    product.getCreatedBy(),
+                    product.getUpdatedBy()
             );
         });
 
@@ -297,7 +328,9 @@ class ProductServiceTest {
                 active,
                 version,
                 now,
-                now
+                now,
+                1L,
+                null
         );
     }
 }

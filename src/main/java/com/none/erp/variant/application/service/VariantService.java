@@ -18,11 +18,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import com.none.erp.shared.infrastructure.validator.PageRequestValidator;
+import com.none.erp.shared.domain.type.ActionType;
 
 @Service
 public class VariantService {
 
-    private static final int MAX_PAGE_SIZE = 100;
 
     private final VariantRepository variantRepository;
     private final AuditLogWriter auditLogWriter;
@@ -54,6 +55,7 @@ public class VariantService {
         OffsetDateTime now = OffsetDateTime.now();
         Variant variant = new Variant(
                 null,
+                organizationId,
                 request.productId(),
                 variantCode,
                 normalizeRequired(request.name()),
@@ -61,7 +63,9 @@ public class VariantService {
                 true,
                 0L,
                 now,
-                now
+                now,
+                currentUserId(),
+                currentUserId()
         );
 
         Variant saved = variantRepository.create(variant, serializeAttributes(request.attributes()));
@@ -70,7 +74,7 @@ public class VariantService {
                 currentUserId(),
                 "PRODUCT_VARIANT",
                 saved.getId(),
-                "CREATE",
+                ActionType.CREATE.name(),
                 null,
                 toAuditJson(saved)
         );
@@ -80,7 +84,7 @@ public class VariantService {
 
     @Transactional(readOnly = true)
     public VariantDto.VariantResponse get(Long id) {
-        Long organizationId = requiredOrganizationId();
+        Long organizationId = effectiveOrganizationId();
         return variantRepository.findById(id, organizationId)
                 .map(this::mapToResponse)
                 .orElseThrow(() -> new VariantExceptions.NotFound(id));
@@ -88,8 +92,8 @@ public class VariantService {
 
     @Transactional(readOnly = true)
     public PageResponse<VariantDto.VariantResponse> list(Long productId, int page, int size) {
-        validatePage(page, size);
-        Long organizationId = requiredOrganizationId();
+        PageRequestValidator.validate(page, size);
+        Long organizationId = effectiveOrganizationId();
 
         if (!variantRepository.productExists(productId, organizationId)) {
             throw new VariantExceptions.ProductNotFound(productId);
@@ -110,7 +114,7 @@ public class VariantService {
             Long id,
             VariantDto.UpdateVariantRequest request
     ) {
-        Long organizationId = requiredOrganizationId();
+        Long organizationId = effectiveOrganizationId();
         Variant existing = variantRepository.findById(id, organizationId)
                 .orElseThrow(() -> new VariantExceptions.NotFound(id));
 
@@ -120,6 +124,7 @@ public class VariantService {
 
         Variant changed = new Variant(
                 existing.getId(),
+                existing.getOrganizationId(),
                 existing.getProductId(),
                 existing.getVariantCode(),
                 normalizeRequired(request.name()),
@@ -127,7 +132,9 @@ public class VariantService {
                 request.isActive(),
                 existing.getVersion(),
                 existing.getCreatedAt(),
-                OffsetDateTime.now()
+                OffsetDateTime.now(),
+                existing.getCreatedBy(),
+                currentUserId()
         );
 
         Variant saved = variantRepository.update(
@@ -139,11 +146,11 @@ public class VariantService {
                 .orElseThrow(() -> new VariantExceptions.VersionConflict(id));
 
         auditLogWriter.write(
-                organizationId,
+                auditOrganizationId(existing, organizationId),
                 currentUserId(),
                 "PRODUCT_VARIANT",
                 saved.getId(),
-                "UPDATE",
+                ActionType.UPDATE.name(),
                 toAuditJson(existing),
                 toAuditJson(saved)
         );
@@ -154,6 +161,14 @@ public class VariantService {
     private Long requiredOrganizationId() {
         return CurrentUserContext.getCurrentOrganizationId()
                 .orElseThrow(MissingOrganizationContextException::new);
+    }
+
+    private Long effectiveOrganizationId() {
+        return CurrentUserContext.getEffectiveOrganizationId();
+    }
+
+        private Long auditOrganizationId(Variant existing, Long effectiveOrganizationId) {
+        return effectiveOrganizationId != null ? effectiveOrganizationId : existing.getOrganizationId();
     }
 
     private Long currentUserId() {
@@ -192,6 +207,7 @@ public class VariantService {
     private VariantDto.VariantResponse mapToResponse(Variant variant) {
         return new VariantDto.VariantResponse(
                 variant.getId(),
+                variant.getOrganizationId(),
                 variant.getProductId(),
                 variant.getVariantCode(),
                 variant.getName(),
@@ -203,12 +219,4 @@ public class VariantService {
         );
     }
 
-    private void validatePage(int page, int size) {
-        if (page < 0) {
-            throw new IllegalArgumentException("Page must be greater than or equal to zero");
-        }
-        if (size <= 0 || size > MAX_PAGE_SIZE) {
-            throw new IllegalArgumentException("Page size must be between 1 and " + MAX_PAGE_SIZE);
-        }
-    }
 }

@@ -15,8 +15,6 @@ public interface TaxRegistrationRepository {
 
     boolean deactivate(Long organizationId, Long id, Long expectedVersion);
 
-    boolean storeBelongsToOrganization(Long organizationId, Long storeId);
-
     Optional<String> findActiveStateCode(Long organizationId, Long storeId, Long registrationId);
 
     Optional<String> findActiveStateCodeByStore(Long organizationId, Long storeId);

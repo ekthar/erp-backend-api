@@ -80,4 +80,15 @@ public final class InventoryExceptions {
             super(message);
         }
     }
+
+    /**
+     * A reservation release was rejected because no matching reservation exists or
+     * it was already consumed. Extends {@link IllegalStateException} so the shared
+     * advice maps it to 409 CONFLICT in every module context.
+     */
+    public static class InsufficientReservation extends IllegalStateException {
+        public InsufficientReservation() {
+            super("Unable to release inventory reservation: no matching reservation is available");
+        }
+    }
 }

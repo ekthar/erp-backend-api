@@ -18,11 +18,12 @@ import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import com.none.erp.shared.infrastructure.validator.PageRequestValidator;
+import com.none.erp.shared.domain.type.ActionType;
 
 @Service
 public class BatchService {
 
-    private static final int MAX_PAGE_SIZE = 100;
 
     private final BatchRepository batchRepository;
     private final AuditLogWriter auditLogWriter;
@@ -66,6 +67,7 @@ public class BatchService {
                 request.expiryDate(),
                 request.costPrice(),
                 request.mrp(),
+                request.supplierId(),
                 0L,
                 now
         );
@@ -76,7 +78,7 @@ public class BatchService {
                 currentUserId(),
                 "PRODUCT_BATCH",
                 saved.getId(),
-                "CREATE",
+                ActionType.CREATE.name(),
                 null,
                 toAuditJson(saved)
         );
@@ -86,7 +88,7 @@ public class BatchService {
 
     @Transactional(readOnly = true)
     public BatchDto.BatchResponse get(Long id) {
-        Long organizationId = requiredOrganizationId();
+        Long organizationId = effectiveOrganizationId();
         return batchRepository.findById(id, organizationId)
                 .map(this::mapToResponse)
                 .orElseThrow(() -> new BatchExceptions.NotFound(id));
@@ -109,6 +111,7 @@ public class BatchService {
                 request.expiryDate(),
                 request.costPrice(),
                 request.mrp(),
+                request.supplierId() != null ? request.supplierId() : existing.getSupplierId(),
                 existing.getVersion(),
                 existing.getCreatedAt()
         );
@@ -121,7 +124,7 @@ public class BatchService {
                 currentUserId(),
                 "PRODUCT_BATCH",
                 saved.getId(),
-                "UPDATE",
+                ActionType.UPDATE.name(),
                 toAuditJson(existing),
                 toAuditJson(saved)
         );
@@ -135,16 +138,24 @@ public class BatchService {
             int page,
             int size
     ) {
-        validatePage(page, size);
-        Long organizationId = requiredOrganizationId();
+        PageRequestValidator.validate(page, size);
+        Long organizationId = effectiveOrganizationId();
 
-        if (!batchRepository.productExists(productId, organizationId)) {
+        if (productId != null && !batchRepository.productExists(productId, organizationId)) {
             throw new BatchExceptions.ProductNotFound(productId);
         }
 
-        long totalElements = batchRepository.countByProductId(productId, organizationId);
-        List<BatchDto.BatchResponse> content = batchRepository
-                .findByProductId(productId, organizationId, size, page * size)
+        List<Batch> batches;
+        long totalElements;
+        if (productId == null) {
+            batches = batchRepository.findAllByOrganization(organizationId, size, page * size);
+            totalElements = batchRepository.countByOrganization(organizationId);
+        } else {
+            batches = batchRepository.findByProductId(productId, organizationId, size, page * size);
+            totalElements = batchRepository.countByProductId(productId, organizationId);
+        }
+
+        List<BatchDto.BatchResponse> content = batches
                 .stream()
                 .map(this::mapToResponse)
                 .toList();
@@ -155,6 +166,10 @@ public class BatchService {
     private Long requiredOrganizationId() {
         return CurrentUserContext.getCurrentOrganizationId()
                 .orElseThrow(MissingOrganizationContextException::new);
+    }
+
+    private Long effectiveOrganizationId() {
+        return CurrentUserContext.getEffectiveOrganizationId();
     }
 
     private Long currentUserId() {
@@ -174,6 +189,7 @@ public class BatchService {
                 batch.getExpiryDate(),
                 batch.getCostPrice(),
                 batch.getMrp(),
+                batch.getSupplierId(),
                 batch.getVersion(),
                 batch.getCreatedAt()
         );
@@ -194,6 +210,7 @@ public class BatchService {
         snapshot.put("batchNo", batch.getBatchNo());
         snapshot.put("manufactureDate", batch.getManufactureDate());
         snapshot.put("expiryDate", batch.getExpiryDate());
+        snapshot.put("supplierId", batch.getSupplierId());
         snapshot.put("costPrice", batch.getCostPrice());
         snapshot.put("mrp", batch.getMrp());
 
@@ -204,12 +221,4 @@ public class BatchService {
         }
     }
 
-    private void validatePage(int page, int size) {
-        if (page < 0) {
-            throw new IllegalArgumentException("Page must be greater than or equal to zero");
-        }
-        if (size <= 0 || size > MAX_PAGE_SIZE) {
-            throw new IllegalArgumentException("Page size must be between 1 and " + MAX_PAGE_SIZE);
-        }
-    }
 }

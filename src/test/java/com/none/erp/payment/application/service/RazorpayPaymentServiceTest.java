@@ -49,7 +49,7 @@ class RazorpayPaymentServiceTest {
                 .thenReturn(new RazorpayGatewayPort.OrderResult("order_1", new BigDecimal("125.50"), "INR", "created"));
         when(orders.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
-        var response = new RazorpayPaymentService(orders, sales, gatewayProvider, new ObjectMapper())
+        var response = new RazorpayPaymentService(orders, sales, gatewayProvider, new ObjectMapper(), new PaymentWebhookEventService(orders))
                 .createOrder(new RazorpayPaymentDto.CreateOrderRequest(99L, "checkout-1"));
 
         assertThat(response.providerOrderId()).isEqualTo("order_1");
@@ -68,7 +68,7 @@ class RazorpayPaymentServiceTest {
                 .thenReturn(Optional.of(new GatewayOrder(1L, 42L, 88L, "RAZORPAY", "order_1", "checkout-1",
                         new BigDecimal("10.00"), "INR", "CREATED", null, OffsetDateTime.now(), OffsetDateTime.now(), null)));
 
-        assertThatThrownBy(() -> new RazorpayPaymentService(orders, sales, gatewayProvider, new ObjectMapper())
+        assertThatThrownBy(() -> new RazorpayPaymentService(orders, sales, gatewayProvider, new ObjectMapper(), new PaymentWebhookEventService(orders))
                 .createOrder(new RazorpayPaymentDto.CreateOrderRequest(99L, "checkout-1")))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("another sale");
@@ -84,7 +84,7 @@ class RazorpayPaymentServiceTest {
         when(gatewayProvider.getIfAvailable()).thenReturn(gateway);
         when(gateway.verifyPaymentSignature("order_1", "pay_1", "bad")).thenReturn(false);
 
-        assertThatThrownBy(() -> new RazorpayPaymentService(orders, sales, gatewayProvider, new ObjectMapper())
+        assertThatThrownBy(() -> new RazorpayPaymentService(orders, sales, gatewayProvider, new ObjectMapper(), new PaymentWebhookEventService(orders))
                 .verifyPayment(new RazorpayPaymentDto.VerifyPaymentRequest("order_1", "pay_1", "bad")))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Invalid Razorpay payment signature");
@@ -99,7 +99,7 @@ class RazorpayPaymentServiceTest {
                 .thenReturn(false);
         when(orders.findWebhookEventStatus("RAZORPAY", "evt_1")).thenReturn(Optional.of("PROCESSED"));
 
-        var response = new RazorpayPaymentService(orders, sales, gatewayProvider, new ObjectMapper())
+        var response = new RazorpayPaymentService(orders, sales, gatewayProvider, new ObjectMapper(), new PaymentWebhookEventService(orders))
                 .handleWebhook("{\"event\":\"order.paid\"}", "sig", "evt_1");
 
         assertThat(response.status()).isEqualTo("DUPLICATE");
@@ -113,7 +113,7 @@ class RazorpayPaymentServiceTest {
         when(orders.registerWebhookEvent(eq("RAZORPAY"), eq("evt_bad"), eq("UNKNOWN"), anyString(), eq("RECEIVED")))
                 .thenReturn(true);
 
-        assertThatThrownBy(() -> new RazorpayPaymentService(orders, sales, gatewayProvider, new ObjectMapper())
+        assertThatThrownBy(() -> new RazorpayPaymentService(orders, sales, gatewayProvider, new ObjectMapper(), new PaymentWebhookEventService(orders))
                 .handleWebhook("{\"event\":\"order.paid\"", "sig", "evt_bad"))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Invalid Razorpay webhook payload");
@@ -133,7 +133,7 @@ class RazorpayPaymentServiceTest {
                         new BigDecimal("10.00"), "INR", "CREATED", null,
                         OffsetDateTime.now(), OffsetDateTime.now(), null)));
 
-        var response = new RazorpayPaymentService(orders, sales, gatewayProvider, new ObjectMapper()).handleWebhook(
+        var response = new RazorpayPaymentService(orders, sales, gatewayProvider, new ObjectMapper(), new PaymentWebhookEventService(orders)).handleWebhook(
                 "{\"event\":\"payment.captured\",\"payload\":{\"payment\":{\"entity\":{\"id\":\"pay_9\",\"order_id\":\"order_9\"}}}}",
                 "sig", "evt_2");
 

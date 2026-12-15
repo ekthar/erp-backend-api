@@ -3,7 +3,9 @@ package com.none.erp.transfer.infrastructure.persistence.jooq;
 import com.none.erp.transfer.domain.exception.StockTransferExceptions;
 import com.none.erp.transfer.domain.model.StockTransfer;
 import com.none.erp.transfer.domain.model.StockTransferLine;
+import com.none.erp.transfer.domain.model.StockTransferStatus;
 import com.none.erp.transfer.domain.repository.StockTransferRepository;
+import com.none.erp.shared.infrastructure.persistence.JooqConditions;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Field;
@@ -87,6 +89,7 @@ public class JooqStockTransferRepository implements StockTransferRepository {
         try {
             Record inserted = dsl.insertInto(table("stock_transfers"))
                     .set(field("store_id"), transfer.getStoreId())
+                    .set(field("to_store_id"), transfer.getToStoreId())
                     .set(field("from_warehouse_id"), transfer.getFromWarehouseId())
                     .set(field("to_warehouse_id"), transfer.getToWarehouseId())
                     .set(field("transfer_no"), transfer.getTransferNo())
@@ -104,6 +107,7 @@ public class JooqStockTransferRepository implements StockTransferRepository {
             return Optional.of(new StockTransfer(
                     inserted.get("id", Long.class),
                     transfer.getStoreId(),
+                    transfer.getToStoreId(),
                     transfer.getFromWarehouseId(),
                     transfer.getToWarehouseId(),
                     transfer.getTransferNo(),
@@ -134,7 +138,7 @@ public class JooqStockTransferRepository implements StockTransferRepository {
                 .set(field("updated_at"), transfer.getUpdatedAt())
                 .where(field("id", Long.class).eq(transfer.getId()))
                 .and(organizationTransferCondition(field("store_id", Long.class), organizationId))
-                .and(field("status", String.class).eq("DRAFT"))
+                .and(field("status", String.class).eq(StockTransferStatus.DRAFT.code()))
                 .and(field("version", Long.class).eq(expectedVersion))
                 .execute();
 
@@ -151,13 +155,13 @@ public class JooqStockTransferRepository implements StockTransferRepository {
             OffsetDateTime shippedAt
     ) {
         int updated = dsl.update(table("stock_transfers"))
-                .set(field("status"), "SHIPPED")
+                .set(field("status"), StockTransferStatus.SHIPPED.code())
                 .set(field("shipped_at"), shippedAt)
                 .set(field("version", Long.class), field("version", Long.class).add(1L))
                 .set(field("updated_at"), shippedAt)
                 .where(field("id", Long.class).eq(id))
                 .and(organizationTransferCondition(field("store_id", Long.class), organizationId))
-                .and(field("status", String.class).eq("DRAFT"))
+                .and(field("status", String.class).eq(StockTransferStatus.DRAFT.code()))
                 .and(field("version", Long.class).eq(expectedVersion))
                 .execute();
 
@@ -172,13 +176,13 @@ public class JooqStockTransferRepository implements StockTransferRepository {
             OffsetDateTime receivedAt
     ) {
         int updated = dsl.update(table("stock_transfers"))
-                .set(field("status"), "RECEIVED")
+                .set(field("status"), StockTransferStatus.RECEIVED.code())
                 .set(field("received_at"), receivedAt)
                 .set(field("version", Long.class), field("version", Long.class).add(1L))
                 .set(field("updated_at"), receivedAt)
                 .where(field("id", Long.class).eq(id))
                 .and(organizationTransferCondition(field("store_id", Long.class), organizationId))
-                .and(field("status", String.class).eq("SHIPPED"))
+                .and(field("status", String.class).eq(StockTransferStatus.SHIPPED.code()))
                 .and(field("version", Long.class).eq(expectedVersion))
                 .execute();
 
@@ -244,7 +248,7 @@ public class JooqStockTransferRepository implements StockTransferRepository {
         return storeIdField.in(
                 select(field("id", Long.class))
                         .from(table("stores"))
-                        .where(field("organization_id", Long.class).eq(organizationId))
+                        .where(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId))
         );
     }
 
@@ -252,6 +256,7 @@ public class JooqStockTransferRepository implements StockTransferRepository {
         return new StockTransfer(
                 record.get("id", Long.class),
                 record.get("store_id", Long.class),
+                record.get("to_store_id", Long.class),
                 record.get("from_warehouse_id", Long.class),
                 record.get("to_warehouse_id", Long.class),
                 record.get("transfer_no", String.class),

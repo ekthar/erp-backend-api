@@ -3,6 +3,7 @@ package com.none.erp.tax.infrastructure.cleartax;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.none.erp.tax.application.service.EInvoiceProvider;
+import com.none.erp.tax.domain.model.EInvoiceSubmissionStatus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -86,7 +87,7 @@ public final class ClearTaxEInvoiceAdapter implements EInvoiceProvider {
             HttpResponse<String> response = httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
             JsonNode root = objectMapper.readTree(response.body() == null ? "" : response.body());
             if (response.statusCode() >= 200 && response.statusCode() < 300 && "Y".equalsIgnoreCase(root.path("Success").asText())) {
-                return new Submission("CANCELLED", text(root, "Irn") == null ? request.irn() : text(root, "Irn"),
+                return new Submission(EInvoiceSubmissionStatus.CANCELLED.code(), text(root, "Irn") == null ? request.irn() : text(root, "Irn"),
                         null, parseAckAt(text(root, "CancelDate")), null, response.body(), null);
             }
             String message = errors(root);
@@ -122,7 +123,7 @@ public final class ClearTaxEInvoiceAdapter implements EInvoiceProvider {
 
         if ("Y".equalsIgnoreCase(root.path("Success").asText())) {
             return new Submission(
-                    "SUBMITTED",
+                    EInvoiceSubmissionStatus.SUBMITTED.code(),
                     text(root, "Irn"),
                     text(root, "AckNo"),
                     parseAckAt(text(root, "AckDt")),
@@ -166,11 +167,11 @@ public final class ClearTaxEInvoiceAdapter implements EInvoiceProvider {
     }
 
     private Submission retryable(String code, String message) {
-        return new Submission("RETRYABLE_FAILURE", null, null, null, null, null, code + ": " + message);
+        return new Submission(EInvoiceSubmissionStatus.RETRYABLE_FAILURE.code(), null, null, null, null, null, code + ": " + message);
     }
 
     private Submission permanentFailure(String code, String message) {
-        return new Submission("FAILED", null, null, null, null, null, code + ": " + message);
+        return new Submission(EInvoiceSubmissionStatus.FAILED.code(), null, null, null, null, null, code + ": " + message);
     }
 
     private String trimTrailingSlash(String value) {

@@ -1,6 +1,7 @@
 package com.none.erp.sale.application.service;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -27,8 +28,8 @@ public interface SalePaymentPort {
                                 BigDecimal tenderedAmount, BigDecimal appliedAmount,
                                 BigDecimal changeAmount) {
         public PaymentCaptureResult(boolean successful, String message) {
-            this(successful, message, BigDecimal.ZERO.setScale(2), BigDecimal.ZERO.setScale(2),
-                    BigDecimal.ZERO.setScale(2));
+            this(successful, message, BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP), BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),
+                    BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
         }
     }
 

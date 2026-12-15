@@ -1,27 +1,15 @@
 package com.none.erp.shared.infrastructure.security;
 
+import com.none.erp.shared.domain.security.DataScopeType;
 import org.jooq.Condition;
 import org.jooq.Field;
 import org.jooq.impl.DSL;
 import org.springframework.stereotype.Component;
 
-import java.util.Objects;
 import java.util.Optional;
 
 @Component
 public class DataScopeEvaluator {
-
-    /**
-     * Enum matching the data scope identifiers stored in the database schema.
-     */
-    public enum ScopeType {
-        ALL,
-        ORGANIZATION,
-        DEPARTMENT,
-        CREATED_OR_ASSIGNED,
-        CREATED_BY,
-        ASSIGNED_TO
-    }
 
     /**
      * Builds a jOOQ Condition based on the CurrentUserContext and the entity's columns.
@@ -29,7 +17,7 @@ public class DataScopeEvaluator {
      * @param orgIdField      Field representing organization_id (can be null if table is non-tenant)
      * @param createdByField  Field representing created_by user ID (can be null)
      * @param assignedToField Field representing assigned_to user ID (can be null)
-     * @param scope           The evaluated ScopeType for the user's action/permission
+     * @param scope           The evaluated DataScopeType for the user's action/permission
      * @return jOOQ Condition to apply to the query
      */
     public Condition buildCondition(
@@ -37,9 +25,9 @@ public class DataScopeEvaluator {
             Field<Long> storeIdField,
             Field<Long> createdByField,
             Field<Long> assignedToField,
-            ScopeType scope
+            DataScopeType scope
     ) {
-        if (CurrentUserContext.isSuperAdmin() || scope == ScopeType.ALL) {
+        if (CurrentUserContext.isSuperAdmin() || scope == DataScopeType.ALL) {
             return DSL.trueCondition();
         }
 
@@ -61,7 +49,7 @@ public class DataScopeEvaluator {
             condition = condition.and(orgIdField.eq(orgId));
         }
 
-        ScopeType targetScope = (scope != null) ? scope : ScopeType.ORGANIZATION;
+        DataScopeType targetScope = (scope != null) ? scope : DataScopeType.ORGANIZATION;
 
         switch (targetScope) {
             case ORGANIZATION:

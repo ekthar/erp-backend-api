@@ -1,5 +1,7 @@
 package com.none.erp.communication.job;
 
+import com.none.erp.communication.application.service.CommunicationAuditRecorder;
+import com.none.erp.communication.application.service.CommunicationOutboxClaimService;
 import com.none.erp.communication.domain.model.CommunicationModels.Channel;
 import com.none.erp.communication.domain.model.CommunicationModels.DeliveryResult;
 import com.none.erp.communication.domain.model.CommunicationModels.DeliveryStatus;
@@ -25,11 +27,12 @@ class SmsDeliveryJobTest {
         ObjectProvider<TransactionalSmsPort> provider = mock(ObjectProvider.class);
         when(provider.getIfAvailable()).thenReturn(null);
         SmsProperties properties = configuredProperties();
-        SmsDeliveryJob job = new SmsDeliveryJob(repository, provider, properties);
+        CommunicationAuditRecorder auditRecorder = mock(CommunicationAuditRecorder.class);
+        SmsDeliveryJob job = new SmsDeliveryJob(repository, new CommunicationOutboxClaimService(repository), provider, properties, auditRecorder);
 
         job.deliverDueMessages();
 
-        verifyNoInteractions(repository);
+        verifyNoInteractions(repository, auditRecorder);
     }
 
     @Test
@@ -38,14 +41,17 @@ class SmsDeliveryJobTest {
         ObjectProvider<TransactionalSmsPort> provider = mock(ObjectProvider.class);
         TransactionalSmsPort smsPort = mock(TransactionalSmsPort.class);
         when(provider.getIfAvailable()).thenReturn(smsPort);
-        when(repository.claimDue(eq(Channel.SMS), eq(50), any(), any())).thenReturn(List.of(message(9L)));
+        CommunicationAuditRecorder auditRecorder = mock(CommunicationAuditRecorder.class);
+        var sent = message(9L);
+        when(repository.claimDue(eq(Channel.SMS), eq(50), any(), any())).thenReturn(List.of(sent));
         when(smsPort.send(any())).thenReturn(DeliveryResult.accepted("provider-9"));
-        SmsDeliveryJob job = new SmsDeliveryJob(repository, provider, configuredProperties());
+        SmsDeliveryJob job = new SmsDeliveryJob(repository, new CommunicationOutboxClaimService(repository), provider, configuredProperties(), auditRecorder);
 
         job.deliverDueMessages();
 
         verify(repository).markSent(eq(9L), eq("provider-9"), any());
         verify(repository, never()).markFailure(any(), anyBoolean(), any(), any(), any(), anyInt(), any());
+        verify(auditRecorder).recordSent(eq(sent), eq("provider-9"), any());
     }
 
     @Test
@@ -54,15 +60,41 @@ class SmsDeliveryJobTest {
         ObjectProvider<TransactionalSmsPort> provider = mock(ObjectProvider.class);
         TransactionalSmsPort smsPort = mock(TransactionalSmsPort.class);
         when(provider.getIfAvailable()).thenReturn(smsPort);
+        CommunicationAuditRecorder auditRecorder = mock(CommunicationAuditRecorder.class);
         when(repository.claimDue(eq(Channel.SMS), eq(50), any(), any())).thenReturn(List.of(message(10L)));
         when(smsPort.send(any())).thenReturn(DeliveryResult.retryableFailure("RATE_LIMIT", "retry"));
         SmsProperties properties = configuredProperties();
-        SmsDeliveryJob job = new SmsDeliveryJob(repository, provider, properties);
+        SmsDeliveryJob job = new SmsDeliveryJob(repository, new CommunicationOutboxClaimService(repository), provider, properties, auditRecorder);
+        when(repository.markFailure(eq(10L), eq(true), eq("RATE_LIMIT"), eq("retry"),
+                any(), eq(properties.getMaxAttempts()), any()))
+                .thenReturn(DeliveryStatus.RETRYABLE_FAILURE);
 
         job.deliverDueMessages();
 
         verify(repository).markFailure(eq(10L), eq(true), eq("RATE_LIMIT"), eq("retry"),
                 any(), eq(properties.getMaxAttempts()), any());
+        verify(auditRecorder, never()).recordPermanentFailure(any(), any(), any(), any());
+    }
+
+    @Test
+    void auditsPermanentProviderFailure() {
+        CommunicationOutboxRepository repository = mock(CommunicationOutboxRepository.class);
+        ObjectProvider<TransactionalSmsPort> provider = mock(ObjectProvider.class);
+        TransactionalSmsPort smsPort = mock(TransactionalSmsPort.class);
+        when(provider.getIfAvailable()).thenReturn(smsPort);
+        CommunicationAuditRecorder auditRecorder = mock(CommunicationAuditRecorder.class);
+        var failed = message(11L);
+        when(repository.claimDue(eq(Channel.SMS), eq(50), any(), any())).thenReturn(List.of(failed));
+        when(smsPort.send(any())).thenReturn(DeliveryResult.permanentFailure("BLOCKED_SENDER", "blocked"));
+        SmsProperties properties = configuredProperties();
+        SmsDeliveryJob job = new SmsDeliveryJob(repository, new CommunicationOutboxClaimService(repository), provider, properties, auditRecorder);
+        when(repository.markFailure(eq(11L), eq(false), eq("BLOCKED_SENDER"), eq("blocked"),
+                isNull(), eq(properties.getMaxAttempts()), any()))
+                .thenReturn(DeliveryStatus.PERMANENT_FAILURE);
+
+        job.deliverDueMessages();
+
+        verify(auditRecorder).recordPermanentFailure(eq(failed), eq("BLOCKED_SENDER"), eq("blocked"), any());
     }
 
     private SmsProperties configuredProperties() {

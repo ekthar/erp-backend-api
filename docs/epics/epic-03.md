@@ -101,7 +101,7 @@ Most collection routes accept pagination and optional search/filter parameters. 
 
 ### Batch module
 
-`BatchService` validates the product reference, required batch number, dates, cost, and MRP. Manufacture and expiry dates are checked by `validateDates`; invalid chronology is rejected. `JooqBatchRepository` persists and queries organization-scoped batch records. Batch version and date constraints are also reinforced in the database through the Epic 3 migrations.
+`BatchService` validates the product reference, required batch number, dates, cost, and MRP. Manufacture and expiry dates are checked by `validateDates`; invalid chronology is rejected. `JooqBatchRepository` persists and queries organization-scoped batch records. `GET /api/v1/batches` accepts an optional `productId` filter and paginates the matching organization-scoped batches; when `productId` is supplied it must belong to the organization. Batch version and date constraints are also reinforced in the database through the Epic 3 migrations.
 
 ### Image module
 

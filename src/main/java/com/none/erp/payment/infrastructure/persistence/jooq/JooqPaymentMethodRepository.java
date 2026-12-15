@@ -2,13 +2,13 @@ package com.none.erp.payment.infrastructure.persistence.jooq;
 
 import com.none.erp.payment.domain.model.PaymentMethod;
 import com.none.erp.payment.domain.repository.PaymentMethodRepository;
+import com.none.erp.shared.infrastructure.persistence.JooqConditions;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.jooq.Table;
 import org.jooq.impl.DSL;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -28,7 +28,6 @@ public class JooqPaymentMethodRepository implements PaymentMethodRepository {
     }
 
     @Override
-    @Transactional
     public PaymentMethod save(PaymentMethod paymentMethod) {
         OffsetDateTime now = OffsetDateTime.now();
         Record record = dsl.insertInto(PAYMENT_METHODS)
@@ -41,8 +40,13 @@ public class JooqPaymentMethodRepository implements PaymentMethodRepository {
                 .set(field("is_active"), paymentMethod.getIsActive())
                 .set(field("created_at"), now)
                 .set(field("updated_at"), now)
+                .set(field("created_by"), paymentMethod.getCreatedBy())
+                .set(field("updated_by"), paymentMethod.getUpdatedBy())
                 .returning(field("id"), field("created_at"), field("updated_at"))
                 .fetchOne();
+        if (record == null) {
+            throw new IllegalStateException("Payment method insert did not return the generated id");
+        }
 
         return new PaymentMethod(
                 record.get(field("id"), Long.class),
@@ -54,7 +58,9 @@ public class JooqPaymentMethodRepository implements PaymentMethodRepository {
                 paymentMethod.getRequiresReference(),
                 paymentMethod.getIsActive(),
                 record.get(field("created_at"), OffsetDateTime.class),
-                record.get(field("updated_at"), OffsetDateTime.class)
+                record.get(field("updated_at"), OffsetDateTime.class),
+                paymentMethod.getCreatedBy(),
+                paymentMethod.getUpdatedBy()
         );
     }
 
@@ -91,7 +97,6 @@ public class JooqPaymentMethodRepository implements PaymentMethodRepository {
     }
 
     @Override
-    @Transactional
     public void update(Long id, PaymentMethod paymentMethod) {
         dsl.update(PAYMENT_METHODS)
                 .set(field("organization_id"), paymentMethod.getOrganizationId())
@@ -102,12 +107,12 @@ public class JooqPaymentMethodRepository implements PaymentMethodRepository {
                 .set(field("requires_reference"), paymentMethod.getRequiresReference())
                 .set(field("is_active"), paymentMethod.getIsActive())
                 .set(field("updated_at"), OffsetDateTime.now())
+                .set(field("updated_by"), paymentMethod.getUpdatedBy())
                 .where(field("id").eq(id))
                 .execute();
     }
 
     @Override
-    @Transactional
     public void deleteById(Long id) {
         dsl.deleteFrom(PAYMENT_METHODS)
                 .where(field("id").eq(id))
@@ -125,7 +130,7 @@ public class JooqPaymentMethodRepository implements PaymentMethodRepository {
     public long count(Long organizationId) {
         Long count = dsl.selectCount()
                 .from(PAYMENT_METHODS)
-                .where(field("organization_id").eq(organizationId))
+                .where(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId))
                 .fetchOne(0, Long.class);
         return count != null ? count : 0L;
     }
@@ -141,7 +146,9 @@ public class JooqPaymentMethodRepository implements PaymentMethodRepository {
                 record.get(field("requires_reference"), Boolean.class),
                 record.get(field("is_active"), Boolean.class),
                 record.get(field("created_at"), OffsetDateTime.class),
-                record.get(field("updated_at"), OffsetDateTime.class)
+                record.get(field("updated_at"), OffsetDateTime.class),
+                record.get(field("created_by"), Long.class),
+                record.get(field("updated_by"), Long.class)
         );
     }
 }

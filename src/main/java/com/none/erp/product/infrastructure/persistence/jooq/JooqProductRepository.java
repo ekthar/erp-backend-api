@@ -3,6 +3,7 @@ package com.none.erp.product.infrastructure.persistence.jooq;
 import com.none.erp.product.domain.exception.ProductAlreadyExistsException;
 import com.none.erp.product.domain.model.Product;
 import com.none.erp.product.domain.repository.ProductRepository;
+import com.none.erp.shared.infrastructure.persistence.JooqConditions;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record;
@@ -37,7 +38,7 @@ public class JooqProductRepository implements ProductRepository {
     public Optional<Product> findByIdAndOrganizationId(Long id, Long organizationId) {
         return dsl.selectFrom(table("products"))
                 .where(field("id", Long.class).eq(id))
-                .and(field("organization_id", Long.class).eq(organizationId))
+                .and(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId))
                 .fetchOptional()
                 .map(this::mapRecordToProduct);
     }
@@ -134,8 +135,13 @@ public class JooqProductRepository implements ProductRepository {
                     .set(field("track_expiry"), product.isTrackExpiry())
                     .set(field("is_active"), product.isActive())
                     .set(field("version"), product.getVersion())
+                    .set(field("weigh_in_product"), Boolean.TRUE.equals(product.isWeighInProduct()))
+                    .set(field("weigh_in_product_id"), product.getWeighInProductId())
+                    .set(field("tax_category_id"), product.getTaxCategoryId())
                     .set(field("created_at"), product.getCreatedAt())
                     .set(field("updated_at"), product.getUpdatedAt())
+                    .set(field("created_by"), product.getCreatedBy())
+                    .set(field("updated_by"), product.getUpdatedBy())
                     .returning(field("id", Long.class))
                     .fetchOne();
         } catch (DataAccessException ex) {
@@ -163,7 +169,12 @@ public class JooqProductRepository implements ProductRepository {
                 product.isActive(),
                 product.getVersion(),
                 product.getCreatedAt(),
-                product.getUpdatedAt()
+                product.getUpdatedAt(),
+                product.getCreatedBy(),
+                product.getUpdatedBy(),
+                product.isWeighInProduct(),
+                product.getWeighInProductId(),
+                product.getTaxCategoryId()
         );
     }
 
@@ -180,10 +191,14 @@ public class JooqProductRepository implements ProductRepository {
                 .set(field("track_serial"), product.isTrackSerial())
                 .set(field("track_expiry"), product.isTrackExpiry())
                 .set(field("is_active"), product.isActive())
+                .set(field("weigh_in_product"), Boolean.TRUE.equals(product.isWeighInProduct()))
+                .set(field("weigh_in_product_id"), product.getWeighInProductId())
+                .set(field("tax_category_id"), product.getTaxCategoryId())
                 .set(field("version"), field("version", Long.class).add(1L))
                 .set(field("updated_at"), product.getUpdatedAt())
+                .set(field("updated_by"), product.getUpdatedBy())
                 .where(field("id", Long.class).eq(product.getId()))
-                .and(field("organization_id", Long.class).eq(product.getOrganizationId()))
+                .and(JooqConditions.organizationScope(field("organization_id", Long.class), product.getOrganizationId()))
                 .and(field("version", Long.class).eq(expectedVersion))
                 .execute();
 
@@ -211,7 +226,7 @@ public class JooqProductRepository implements ProductRepository {
     }
 
     private Condition buildFilter(Long organizationId, String search, Boolean active) {
-        Condition condition = field("organization_id", Long.class).eq(organizationId);
+        Condition condition = JooqConditions.organizationScope(field("organization_id", Long.class), organizationId);
 
         if (search != null && !search.isBlank()) {
             String pattern = "%" + search.trim().toLowerCase() + "%";
@@ -244,7 +259,12 @@ public class JooqProductRepository implements ProductRepository {
                 record.get("is_active", Boolean.class),
                 record.get("version", Long.class),
                 record.get("created_at", OffsetDateTime.class),
-                record.get("updated_at", OffsetDateTime.class)
+                record.get("updated_at", OffsetDateTime.class),
+                record.get("created_by", Long.class),
+                record.get("updated_by", Long.class),
+                Boolean.TRUE.equals(record.get("weigh_in_product", Boolean.class)),
+                record.get("weigh_in_product_id", Long.class),
+                record.get("tax_category_id", Long.class)
         );
     }
 }

@@ -2,14 +2,15 @@ package com.none.erp.sale.infrastructure.persistence.jooq;
 
 import com.none.erp.sale.application.service.SalePaymentPort;
 import com.none.erp.payment.application.service.RazorpayGatewayPort;
+import com.none.erp.payment.domain.enums.PaymentStatus;
 import com.none.erp.payment.domain.repository.PaymentGatewayOrderRepository;
 import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Locale;
@@ -45,7 +46,6 @@ public class JooqSalePaymentPort implements SalePaymentPort {
     }
 
     @Override
-    @Transactional
     public PaymentCaptureResult capture(Long organizationId, Long saleId, String currency,
                                         BigDecimal saleTotal, String idempotencyKey,
                                         BigDecimal tenderedAmount, BigDecimal changeAmount,
@@ -58,11 +58,11 @@ public class JooqSalePaymentPort implements SalePaymentPort {
         }
 
         BigDecimal appliedAmount = allocations.stream().map(PaymentAllocation::amount)
-                .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
-        if (appliedAmount.compareTo(saleTotal.setScale(2)) != 0) {
+                .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, RoundingMode.HALF_UP);
+        if (appliedAmount.compareTo(saleTotal.setScale(2, RoundingMode.HALF_UP)) != 0) {
             return new PaymentCaptureResult(false, "Applied payment allocations do not equal sale total");
         }
-        if (tenderedAmount.setScale(2).compareTo(appliedAmount.add(changeAmount).setScale(2)) != 0) {
+        if (tenderedAmount.setScale(2, RoundingMode.HALF_UP).compareTo(appliedAmount.add(changeAmount).setScale(2, RoundingMode.HALF_UP)) != 0) {
             return new PaymentCaptureResult(false, "Payment settlement totals do not reconcile");
         }
         for (PaymentAllocation allocation : allocations) {
@@ -144,7 +144,6 @@ public class JooqSalePaymentPort implements SalePaymentPort {
     }
 
     @Override
-    @Transactional
     public PaymentRefundResult refund(Long organizationId, Long saleId, String currency,
                                       BigDecimal refundAmount, Long paymentMethodId, String reason,
                                       String refundNo) {
@@ -172,7 +171,7 @@ public class JooqSalePaymentPort implements SalePaymentPort {
                 .set(field("refund_no", String.class), refundNo)
                 .set(field("amount", BigDecimal.class), refundAmount)
                 .set(field("reason", String.class), reason)
-                .set(field("status", String.class), "COMPLETED")
+                .set(field("status", String.class), PaymentStatus.COMPLETED.name())
                 .set(field("refunded_at", OffsetDateTime.class), OffsetDateTime.now())
                 .set(field("created_at", OffsetDateTime.class), OffsetDateTime.now())
                 .returning(field("id", Long.class))

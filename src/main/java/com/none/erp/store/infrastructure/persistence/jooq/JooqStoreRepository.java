@@ -48,11 +48,16 @@ public class JooqStoreRepository implements StoreRepository {
     }
 
     @Override
-    public ResponseDto.PageResult<Store> findAllByOrganizationId(Long organizationId, String search, int limit, int offset) {
+    public ResponseDto.PageResult<Store> findAllByOrganizationId(Long organizationId, String search,
+                                                                 Long businessUnitId, int limit, int offset) {
         Condition condition = DSL.noCondition();
 
         if (organizationId != null) {
             condition = condition.and(field("organization_id").eq(organizationId));
+        }
+
+        if (businessUnitId != null) {
+            condition = condition.and(field("business_unit_id", Long.class).eq(businessUnitId));
         }
 
         if (search != null && !search.trim().isEmpty()) {
@@ -109,11 +114,15 @@ public class JooqStoreRepository implements StoreRepository {
                     .set(field("phone"), store.getPhone())
                     .set(field("email"), store.getEmail())
                     .set(field("address_id"), store.getAddressId())
+                    .set(field("business_unit_id"), store.getBusinessUnitId())
                     .set(field("is_active"), store.isActive())
                     .set(field("created_at"), store.getCreatedAt())
                     .set(field("updated_at"), store.getUpdatedAt())
+                    .set(field("created_by"), store.getCreatedBy())
+                    .set(field("updated_by"), store.getUpdatedBy())
                     .returning(field("id", Long.class))
-                    .fetchOne()
+                    .fetchOptional()
+                    .orElseThrow(() -> new IllegalStateException("Store insert did not return the generated id"))
                     .get("id", Long.class);
 
             return new Store(
@@ -125,9 +134,12 @@ public class JooqStoreRepository implements StoreRepository {
                     store.getPhone(),
                     store.getEmail(),
                     store.getAddressId(),
+                    store.getBusinessUnitId(),
                     store.isActive(),
                     store.getCreatedAt(),
-                    store.getUpdatedAt()
+                    store.getUpdatedAt(),
+                    store.getCreatedBy(),
+                    store.getUpdatedBy()
             );
         } else {
             dsl.update(table("stores"))
@@ -138,6 +150,7 @@ public class JooqStoreRepository implements StoreRepository {
                     .set(field("address_id"), store.getAddressId())
                     .set(field("is_active"), store.isActive())
                     .set(field("updated_at"), store.getUpdatedAt())
+                    .set(field("updated_by"), store.getUpdatedBy())
                     .where(field("id", Long.class).eq(store.getId()))
                     .and(field("organization_id", Long.class).eq(store.getOrganizationId()))
                     .execute();
@@ -155,10 +168,27 @@ public class JooqStoreRepository implements StoreRepository {
                 r.get("phone", String.class),
                 r.get("email", String.class),
                 r.get("address_id", Long.class),
+                r.get("business_unit_id", Long.class),
                 r.get("is_active", Boolean.class),
                 r.get("created_at", OffsetDateTime.class),
-                r.get("updated_at", OffsetDateTime.class)
+                r.get("updated_at", OffsetDateTime.class),
+                r.get("created_by", Long.class),
+                r.get("updated_by", Long.class)
         );
+    }
+
+    @Override
+    public boolean assignBusinessUnit(Long storeId, Long organizationId, Long businessUnitId, Long updatedBy) {
+        // Sets ONLY the assignment (plus audit columns): the general save() path never
+        // touches business_unit_id, so neither path can silently wipe the other's value.
+        int updated = dsl.update(table("stores"))
+                .set(field("business_unit_id"), businessUnitId)
+                .set(field("updated_at"), OffsetDateTime.now())
+                .set(field("updated_by"), updatedBy)
+                .where(field("id", Long.class).eq(storeId))
+                .and(field("organization_id", Long.class).eq(organizationId))
+                .execute();
+        return updated == 1;
     }
 
     public Integer removebyId(Long id){

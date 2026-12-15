@@ -33,6 +33,7 @@ public class OrganizationDto {
             String timezone,
             Boolean isActive,
             OffsetDateTime createdAt,
-            OffsetDateTime updatedAt
+            OffsetDateTime updatedAt,
+            OffsetDateTime onboardingCompletedAt
     ) {}
 }

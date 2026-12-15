@@ -1,0 +1,16 @@
+# Build output (rebuilt inside the image; a stale local target/ would bloat
+# the build context and could shadow the fresh compile).
+target/
+node_modules/
+
+# Version control and CI configuration.
+.git/
+.github/
+.gitignore
+
+# Frontend and non-runtime assets that never belong in the backend image.
+frontend/
+docs/
+perf/
+sdk/
+scripts/

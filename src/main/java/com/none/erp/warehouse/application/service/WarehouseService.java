@@ -18,11 +18,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import com.none.erp.shared.infrastructure.validator.PageRequestValidator;
+import com.none.erp.shared.domain.type.ActionType;
 
 @Service
 public class WarehouseService {
 
-    private static final int MAX_PAGE_SIZE = 100;
     private static final String DEFAULT_WAREHOUSE_TYPE = "STANDARD";
 
     private final WarehouseRepository warehouseRepository;
@@ -64,7 +65,9 @@ public class WarehouseService {
                 true,
                 0L,
                 now,
-                now
+                now,
+                currentUserId(),
+                currentUserId()
         );
 
         Warehouse saved = warehouseRepository.create(warehouse);
@@ -73,7 +76,7 @@ public class WarehouseService {
                 currentUserId(),
                 "WAREHOUSE",
                 saved.getId(),
-                "CREATE",
+                ActionType.CREATE.name(),
                 null,
                 toAuditJson(saved)
         );
@@ -83,7 +86,7 @@ public class WarehouseService {
 
     @Transactional(readOnly = true)
     public WarehouseDto.WarehouseResponse get(Long id) {
-        Long organizationId = requiredOrganizationId();
+        Long organizationId = effectiveOrganizationId();
         return warehouseRepository.findById(id, organizationId)
                 .map(this::mapToResponse)
                 .orElseThrow(() -> new WarehouseExceptions.NotFound(id));
@@ -91,8 +94,8 @@ public class WarehouseService {
 
     @Transactional(readOnly = true)
     public PageResponse<WarehouseDto.WarehouseResponse> list(Long storeId, int page, int size) {
-        validatePage(page, size);
-        Long organizationId = requiredOrganizationId();
+        PageRequestValidator.validate(page, size);
+        Long organizationId = effectiveOrganizationId();
 
         if (storeId != null && !warehouseRepository.storeExists(storeId, organizationId)) {
             throw new WarehouseExceptions.StoreNotFound(storeId);
@@ -132,7 +135,9 @@ public class WarehouseService {
                 request.active(),
                 existing.getVersion(),
                 existing.getCreatedAt(),
-                OffsetDateTime.now()
+                OffsetDateTime.now(),
+                existing.getCreatedBy(),
+                currentUserId()
         );
 
         Warehouse saved = warehouseRepository.update(
@@ -147,7 +152,7 @@ public class WarehouseService {
                 currentUserId(),
                 "WAREHOUSE",
                 saved.getId(),
-                "UPDATE",
+                ActionType.UPDATE.name(),
                 toAuditJson(existing),
                 toAuditJson(saved)
         );
@@ -176,7 +181,9 @@ public class WarehouseService {
                 active,
                 existing.getVersion(),
                 existing.getCreatedAt(),
-                OffsetDateTime.now()
+                OffsetDateTime.now(),
+                existing.getCreatedBy(),
+                currentUserId()
         );
 
         Warehouse saved = warehouseRepository.update(changed, organizationId, request.expectedVersion())
@@ -187,7 +194,7 @@ public class WarehouseService {
                 currentUserId(),
                 "WAREHOUSE",
                 saved.getId(),
-                active ? "ACTIVATE" : "DEACTIVATE",
+                active ? ActionType.ACTIVATE.name() : ActionType.DEACTIVATE.name(),
                 toAuditJson(existing),
                 toAuditJson(saved)
         );
@@ -198,6 +205,10 @@ public class WarehouseService {
     private Long requiredOrganizationId() {
         return CurrentUserContext.getCurrentOrganizationId()
                 .orElseThrow(MissingOrganizationContextException::new);
+    }
+
+    private Long effectiveOrganizationId() {
+        return CurrentUserContext.getEffectiveOrganizationId();
     }
 
     private Long currentUserId() {
@@ -252,12 +263,4 @@ public class WarehouseService {
         );
     }
 
-    private void validatePage(int page, int size) {
-        if (page < 0) {
-            throw new IllegalArgumentException("Page must be greater than or equal to zero");
-        }
-        if (size <= 0 || size > MAX_PAGE_SIZE) {
-            throw new IllegalArgumentException("Page size must be between 1 and " + MAX_PAGE_SIZE);
-        }
-    }
 }

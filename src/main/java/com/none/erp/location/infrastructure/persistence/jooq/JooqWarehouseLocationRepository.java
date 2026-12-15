@@ -4,6 +4,7 @@ import com.none.erp.location.domain.exception.WarehouseLocationExceptions;
 import com.none.erp.location.domain.model.WarehouseLocation;
 import com.none.erp.location.domain.repository.WarehouseLocationRepository;
 import org.jooq.Condition;
+import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.Record;
@@ -111,8 +112,18 @@ public class JooqWarehouseLocationRepository implements WarehouseLocationReposit
     }
 
     @Override
+    public void lockOrganizationForReparenting(Long organizationId) {
+        dsl.fetch(
+                "SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
+                "warehouse-location:" + organizationId
+        );
+    }
+
+    @Override
     public WarehouseLocation create(WarehouseLocation location) {
         try {
+            // V524 enforces created_by NOT NULL on warehouse_locations; the actor comes from
+            // the authenticated request context (same convention as the promotion repository).
             Record inserted = dsl.insertInto(table("warehouse_locations"))
                     .set(field("warehouse_id"), location.getWarehouseId())
                     .set(field("code"), location.getCode())
@@ -122,6 +133,7 @@ public class JooqWarehouseLocationRepository implements WarehouseLocationReposit
                     .set(field("version"), location.getVersion())
                     .set(field("created_at"), location.getCreatedAt())
                     .set(field("updated_at"), location.getUpdatedAt())
+                    .set(field("created_by"), CurrentUserContext.getCurrentUserId().orElse(null))
                     .returning(field("id", Long.class))
                     .fetchOne();
 

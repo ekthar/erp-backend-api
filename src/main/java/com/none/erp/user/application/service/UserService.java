@@ -1,5 +1,6 @@
 package com.none.erp.user.application.service;
 
+import com.none.erp.shared.domain.security.DataScopeType;
 import com.none.erp.register.application.dto.RegisterSessionDto;
 import com.none.erp.register.domain.model.RegisterSession;
 import com.none.erp.shared.application.dto.ResponseDto;
@@ -8,6 +9,7 @@ import com.none.erp.shared.infrastructure.security.SecurityUtils;
 import com.none.erp.user.application.dto.UserDto.*;
 import com.none.erp.user.domain.model.User;
 import com.none.erp.user.domain.repository.UserRepository;
+import com.none.erp.licensing.contract.LicensingContract;
 import com.none.erp.shared.application.dto.PageResponse;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import com.none.erp.communication.application.service.EmailNotificationService;
@@ -17,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Locale;
 
 @Service
 public class UserService {
@@ -25,25 +28,30 @@ public class UserService {
     private final PasswordEncoder passwordEncoder;
     private final SecurityUtils securityUtils;
     private final EmailNotificationService emailNotificationService;
+    private final LicensingContract licensingContract;
 
     public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder, SecurityUtils securityUtils,
-                       EmailNotificationService emailNotificationService) {
+                       EmailNotificationService emailNotificationService, LicensingContract licensingContract) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.securityUtils = securityUtils;
         this.emailNotificationService = emailNotificationService;
+        this.licensingContract = licensingContract;
     }
 
     @Transactional
     public UserResponse createUser(CreateUserRequest request, Long targetOrganizationId) {
         Long organizationId = CurrentUserContext.resolveWriteOrganizationId(targetOrganizationId);
+        licensingContract.assertWithinQuota(organizationId, "MAX_USERS",
+                userRepository.countByOrganizationId(organizationId));
 
         if (userRepository.existsByUsernameAndOrganizationId(request.username(), organizationId)) {
             throw new IllegalArgumentException("Username already exists in this organization: " + request.username());
         }
 
-        if (userRepository.existsByEmailAndOrganizationId(request.email(), organizationId)) {
-            throw new IllegalArgumentException("Email already exists in this organization: " + request.email());
+        String email = request.email().trim().toLowerCase(Locale.ROOT);
+        if (userRepository.existsByEmailAndOrganizationId(email, organizationId)) {
+            throw new IllegalArgumentException("Email already exists in this organization: " + email);
         }
 
         OffsetDateTime now = OffsetDateTime.now();
@@ -51,7 +59,7 @@ public class UserService {
                 null,
                 organizationId,
                 request.username(),
-                request.email(),
+                email,
                 request.phoneNumber(),
                 passwordEncoder.encode(request.password()),
                 request.displayName(),
@@ -82,7 +90,7 @@ public class UserService {
         Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
 
         int offset = page * size;
-        DataScopeEvaluator.ScopeType evaluatedScope = this.securityUtils.resolveDataScopeForPermission("users:read");
+        DataScopeType evaluatedScope = this.securityUtils.resolveDataScopeForPermission("users:read");
 
         ResponseDto.PageResult<User> pageResult = userRepository.findAllByOrganizationId(organizationId, search, size, offset, evaluatedScope);
 
@@ -105,7 +113,7 @@ public class UserService {
                 existing.getId(),
                 existing.getOrganizationId(),
                 existing.getUsername(),
-                request.email(),
+                request.email().trim().toLowerCase(Locale.ROOT),
                 request.phoneNumber(),
                 existing.getPasswordHash(),
                 request.displayName(),

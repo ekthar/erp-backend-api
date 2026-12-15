@@ -25,7 +25,7 @@ public class AddressService {
     public AddressResponse createAddress(Long targetOrganizationId, CreateAddressRequest request) {
         Long organizationId = CurrentUserContext.resolveWriteOrganizationId(targetOrganizationId);
         OffsetDateTime now = OffsetDateTime.now();
-        Boolean isDefault = request.isDefault() != null ? request.isDefault() : false;
+        Boolean isDefault = Boolean.TRUE.equals(request.isDefault());
         Long createdBy = CurrentUserContext.getCurrentUserId().orElseThrow(() -> new IllegalArgumentException("User not found"));
         Address address = new Address(
                 null,
@@ -97,10 +97,7 @@ public class AddressService {
     @Transactional
     public void deleteAddress(Long id) {
         Long organizationId = CurrentUserContext.getEffectiveOrganizationId();
-        addressRepository.findById(id, organizationId)
-                .orElseThrow(() -> new IllegalArgumentException("Address not found with ID: " + id));
-
-        boolean deleted = addressRepository.deleteById(id);
+        boolean deleted = addressRepository.deleteByIdAndOrganizationId(id, organizationId);
         if (!deleted) {
             throw new IllegalArgumentException("Address not found with ID: " + id);
         }

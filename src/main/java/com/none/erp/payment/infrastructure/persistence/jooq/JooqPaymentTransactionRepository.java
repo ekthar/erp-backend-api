@@ -9,7 +9,6 @@ import org.jooq.Record;
 import org.jooq.Table;
 import org.jooq.impl.DSL;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -31,7 +30,6 @@ public class JooqPaymentTransactionRepository implements PaymentTransactionRepos
     }
 
     @Override
-    @Transactional
     public PaymentTransaction save(PaymentTransaction tx) {
         OffsetDateTime now = OffsetDateTime.now();
         Record record = dsl.insertInto(TRANSACTIONS)
@@ -46,6 +44,9 @@ public class JooqPaymentTransactionRepository implements PaymentTransactionRepos
                 .set(field("created_at"), now)
                 .returning(field("id"), field("created_at"))
                 .fetchOne();
+        if (record == null) {
+            throw new IllegalStateException("Payment transaction insert did not return the generated id");
+        }
 
         return new PaymentTransaction(
                 record.get(field("id"), Long.class),

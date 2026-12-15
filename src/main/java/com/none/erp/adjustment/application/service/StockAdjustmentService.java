@@ -4,12 +4,16 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.none.erp.adjustment.application.dto.StockAdjustmentDto;
 import com.none.erp.adjustment.domain.exception.StockAdjustmentExceptions;
+import com.none.erp.adjustment.domain.model.AdjustmentStatus;
 import com.none.erp.adjustment.domain.model.StockAdjustment;
 import com.none.erp.adjustment.domain.model.StockAdjustmentLine;
 import com.none.erp.adjustment.domain.repository.StockAdjustmentRepository;
+import com.none.erp.adjustment.event.InventoryAdjustedEvent;
+import com.none.erp.outbox.application.OutboxEventAppender;
 import com.none.erp.inventory.application.dto.InventoryDto;
 import com.none.erp.inventory.domain.model.InventoryBalance;
 import com.none.erp.inventory.domain.model.InventoryScope;
+import com.none.erp.inventory.domain.model.MovementType;
 import com.none.erp.inventory.domain.repository.InventoryBalanceRepository;
 import com.none.erp.inventory.domain.repository.InventoryMovementRepository;
 import com.none.erp.inventory.application.service.InventoryMovementService;
@@ -29,11 +33,12 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import com.none.erp.shared.infrastructure.validator.PageRequestValidator;
+import com.none.erp.shared.domain.type.ActionType;
 
 @Service
 public class StockAdjustmentService {
 
-    private static final int MAX_PAGE_SIZE = 100;
 
     private final StockAdjustmentRepository adjustmentRepository;
     private final InventoryMovementRepository movementRepository;
@@ -41,6 +46,7 @@ public class StockAdjustmentService {
     private final InventoryMovementService inventoryMovementService;
     private final AuditLogWriter auditLogWriter;
     private final ObjectMapper objectMapper;
+    private final OutboxEventAppender outboxEventAppender;
 
     public StockAdjustmentService(
             StockAdjustmentRepository adjustmentRepository,
@@ -48,7 +54,8 @@ public class StockAdjustmentService {
             InventoryBalanceRepository balanceRepository,
             InventoryMovementService inventoryMovementService,
             AuditLogWriter auditLogWriter,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            OutboxEventAppender outboxEventAppender
     ) {
         this.adjustmentRepository = adjustmentRepository;
         this.movementRepository = movementRepository;
@@ -56,6 +63,7 @@ public class StockAdjustmentService {
         this.inventoryMovementService = inventoryMovementService;
         this.auditLogWriter = auditLogWriter;
         this.objectMapper = objectMapper;
+        this.outboxEventAppender = outboxEventAppender;
     }
 
     @Transactional
@@ -74,7 +82,7 @@ public class StockAdjustmentService {
                 request.warehouseId(),
                 normalizeRequired(request.adjustmentNo()).toUpperCase(Locale.ROOT),
                 normalizeRequired(request.reason()),
-                "DRAFT",
+                AdjustmentStatus.DRAFT.code(),
                 userId,
                 null,
                 0L,
@@ -100,7 +108,7 @@ public class StockAdjustmentService {
                 userId,
                 "STOCK_ADJUSTMENT",
                 complete.getId(),
-                "CREATE",
+                ActionType.CREATE.name(),
                 null,
                 toAuditJson(complete)
         );
@@ -109,7 +117,7 @@ public class StockAdjustmentService {
 
     @Transactional(readOnly = true)
     public StockAdjustmentDto.Response get(Long id) {
-        Long organizationId = requiredOrganizationId();
+        Long organizationId = effectiveOrganizationId();
         return adjustmentRepository.findById(id, organizationId)
                 .map(this::mapToResponse)
                 .orElseThrow(() -> new StockAdjustmentExceptions.NotFound(id));
@@ -117,8 +125,8 @@ public class StockAdjustmentService {
 
     @Transactional(readOnly = true)
     public PageResponse<StockAdjustmentDto.Response> list(int page, int size) {
-        validatePage(page, size);
-        Long organizationId = requiredOrganizationId();
+        PageRequestValidator.validate(page, size);
+        Long organizationId = effectiveOrganizationId();
         long totalElements = adjustmentRepository.count(organizationId);
         List<StockAdjustmentDto.Response> content = adjustmentRepository
                 .findAll(organizationId, size, page * size)
@@ -170,7 +178,7 @@ public class StockAdjustmentService {
                 requiredUserId(),
                 "STOCK_ADJUSTMENT",
                 saved.getId(),
-                "UPDATE",
+                ActionType.UPDATE.name(),
                 toAuditJson(existing),
                 toAuditJson(saved)
         );
@@ -193,6 +201,10 @@ public class StockAdjustmentService {
             throw new StockAdjustmentExceptions.EmptyVariance(id);
         }
 
+        // Replace the draft lines BEFORE flipping the status so the posted movements
+        // reference the surviving (re-inserted) line ids in their idempotency keys.
+        List<StockAdjustmentLine> savedLines = adjustmentRepository.replaceDraftLines(id, organizationId, lines);
+
         adjustmentRepository.approve(
                         id,
                         organizationId,
@@ -202,26 +214,25 @@ public class StockAdjustmentService {
                 )
                 .orElseThrow(() -> new StockAdjustmentExceptions.VersionConflict(id));
 
-        for (StockAdjustmentLine line : lines) {
+        for (StockAdjustmentLine line : savedLines) {
             if (line.getVarianceQuantity().signum() == 0) {
                 continue;
             }
-            inventoryMovementService.post(new InventoryDto.CreateMovementRequest(
+            inventoryMovementService.postForWorkflow(new InventoryDto.CreateMovementRequest(
                     existing.getWarehouseId(),
                     line.getProductId(),
                     line.getProductBatchId(),
                     line.getProductUnitId(),
-                    "ADJUSTMENT",
+                    MovementType.ADJUSTMENT.name(),
                     line.getVarianceQuantity(),
                     line.getUnitCost(),
                     "STOCK_ADJUSTMENT",
                     existing.getId(),
                     OffsetDateTime.now(),
                     "adjustment:" + existing.getId() + ":line:" + line.getId()
-            ));
+            ), organizationId);
         }
 
-        adjustmentRepository.replaceDraftLines(id, organizationId, lines);
         StockAdjustment approved = adjustmentRepository.findById(id, organizationId)
                 .orElseThrow(() -> new StockAdjustmentExceptions.NotFound(id));
 
@@ -230,10 +241,20 @@ public class StockAdjustmentService {
                 userId,
                 "STOCK_ADJUSTMENT",
                 approved.getId(),
-                "APPROVE",
+                ActionType.APPROVE.name(),
                 toAuditJson(existing),
                 toAuditJson(approved)
         );
+
+        List<InventoryAdjustedEvent.Line> eventLines = approved.getLines().stream()
+                .map(line -> new InventoryAdjustedEvent.Line(
+                        line.getProductId(), line.getProductBatchId(), line.getProductUnitId(),
+                        line.getSystemQuantity(), line.getCountedQuantity(), line.getVarianceQuantity(),
+                        line.getUnitCost()))
+                .toList();
+        outboxEventAppender.append(new InventoryAdjustedEvent(
+                organizationId, approved.getId(), approved.getStoreId(), approved.getWarehouseId(),
+                approved.getAdjustmentNo(), approved.getReason(), eventLines, OffsetDateTime.now()));
         return mapToResponse(approved);
     }
 
@@ -351,7 +372,7 @@ public class StockAdjustmentService {
     }
 
     private void ensureDraft(StockAdjustment adjustment) {
-        if (!"DRAFT".equals(adjustment.getStatus())) {
+        if (!AdjustmentStatus.DRAFT.code().equals(adjustment.getStatus())) {
             throw new StockAdjustmentExceptions.InvalidState(
                     adjustment.getId(),
                     adjustment.getStatus()
@@ -362,6 +383,10 @@ public class StockAdjustmentService {
     private Long requiredOrganizationId() {
         return CurrentUserContext.getCurrentOrganizationId()
                 .orElseThrow(MissingOrganizationContextException::new);
+    }
+
+    private Long effectiveOrganizationId() {
+        return CurrentUserContext.getEffectiveOrganizationId();
     }
 
     private Long requiredUserId() {
@@ -420,12 +445,4 @@ public class StockAdjustmentService {
         );
     }
 
-    private void validatePage(int page, int size) {
-        if (page < 0) {
-            throw new IllegalArgumentException("Page must be greater than or equal to zero");
-        }
-        if (size <= 0 || size > MAX_PAGE_SIZE) {
-            throw new IllegalArgumentException("Page size must be between 1 and " + MAX_PAGE_SIZE);
-        }
-    }
 }

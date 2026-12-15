@@ -32,7 +32,11 @@ public interface StockAdjustmentRepository {
 
     List<StockAdjustmentLine> findLines(Long adjustmentId, Long organizationId);
 
-    void replaceDraftLines(Long adjustmentId, Long organizationId, List<StockAdjustmentLine> lines);
+    /**
+     * Deletes and re-inserts the draft lines, returning the surviving rows with
+     * their newly generated ids (insertion order preserved).
+     */
+    List<StockAdjustmentLine> replaceDraftLines(Long adjustmentId, Long organizationId, List<StockAdjustmentLine> lines);
 
     Long findStoreIdForWarehouse(Long warehouseId, Long organizationId);
 }

@@ -1,5 +1,6 @@
 package com.none.erp.batch.application.dto;
 
+import com.none.erp.shared.infrastructure.validation.Exists;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -21,8 +22,19 @@ public final class BatchDto {
             LocalDate manufactureDate,
             LocalDate expiryDate,
             @NotNull @DecimalMin("0.000000") BigDecimal costPrice,
-            @NotNull @DecimalMin("0.000000") BigDecimal mrp
+            @NotNull @DecimalMin("0.000000") BigDecimal mrp,
+            @Exists(table = "suppliers", column = "party_id", organizationScoped = false) Long supplierId
     ) {
+        public CreateBatchRequest(
+                Long productId,
+                String batchNo,
+                LocalDate manufactureDate,
+                LocalDate expiryDate,
+                BigDecimal costPrice,
+                BigDecimal mrp
+        ) {
+            this(productId, batchNo, manufactureDate, expiryDate, costPrice, mrp, null);
+        }
     }
 
     public record UpdateBatchRequest(
@@ -30,8 +42,18 @@ public final class BatchDto {
             LocalDate expiryDate,
             @NotNull @DecimalMin("0.000000") BigDecimal costPrice,
             @NotNull @DecimalMin("0.000000") BigDecimal mrp,
-            @NotNull @PositiveOrZero Long expectedVersion
+            @NotNull @PositiveOrZero Long expectedVersion,
+            @Exists(table = "suppliers", column = "party_id", organizationScoped = false) Long supplierId
     ) {
+        public UpdateBatchRequest(
+                LocalDate manufactureDate,
+                LocalDate expiryDate,
+                BigDecimal costPrice,
+                BigDecimal mrp,
+                Long expectedVersion
+        ) {
+            this(manufactureDate, expiryDate, costPrice, mrp, expectedVersion, null);
+        }
     }
 
     public record BatchResponse(
@@ -42,6 +64,7 @@ public final class BatchDto {
             LocalDate expiryDate,
             BigDecimal costPrice,
             BigDecimal mrp,
+            Long supplierId,
             Long version,
             OffsetDateTime createdAt
     ) {

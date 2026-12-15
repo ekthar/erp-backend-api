@@ -54,8 +54,15 @@ public class PaymentController {
     @Operation(summary = "List all payment transactions with pagination and search filtering")
     public ResponseEntity<PageResponse<PaymentResponse>> getAll(
             @RequestParam(required = false) String search,
+            @RequestParam(required = false) Long afterId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
+        // Keyset (cursor) mode: afterId selects payments with id < afterId ordered by id DESC
+        // (totalElements = -1, totals unknown). Without afterId the page/size offset path is
+        // preserved unchanged.
+        if (afterId != null) {
+            return ResponseEntity.ok(paymentService.getAllPayments(search, afterId, size));
+        }
         return ResponseEntity.ok(paymentService.getAllPayments(search, page, size));
     }
 

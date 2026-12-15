@@ -38,12 +38,18 @@ public class JooqPasswordResetTokenRepository implements PasswordResetTokenRepos
                 .set(field("expiry_date", OffsetDateTime.class), expiryDate)
                 .set(field("used", Boolean.class), false)
                 .set(field("created_at", OffsetDateTime.class), createdAt)
-                .returning()
+                // returning() on a plain table renders no RETURNING clause (empty
+                // table.fields()); return the id and reload the row.
+                .returning(field("id", Long.class))
                 .fetchOne();
         if (record == null) {
             throw new IllegalStateException("Failed to create password reset token");
         }
-        return map(record);
+        return dsl.selectFrom(table("password_reset_tokens"))
+                .where(field("id", Long.class).eq(record.get(field("id", Long.class))))
+                .fetchOptional()
+                .map(this::map)
+                .orElseThrow(() -> new IllegalStateException("Password reset token was not reloaded after insert"));
     }
 
     @Override

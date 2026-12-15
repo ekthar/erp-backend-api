@@ -2,7 +2,9 @@ package com.none.erp.tax.infrastructure.persistence.jooq;
 
 import com.none.erp.tax.application.dto.TaxDto;
 import com.none.erp.tax.domain.model.TaxDocument;
+import com.none.erp.tax.domain.model.TaxDocumentStatus;
 import com.none.erp.tax.domain.repository.TaxDocumentRepository;
+import com.none.erp.shared.infrastructure.persistence.JooqConditions;
 import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.springframework.stereotype.Repository;
@@ -50,7 +52,7 @@ public class JooqTaxDocumentRepository implements TaxDocumentRepository {
                 .set(field("place_of_supply_state", String.class), placeOfSupplyState)
                 .set(field("total_taxable_amount", BigDecimal.class), totalTaxableAmount)
                 .set(field("total_tax_amount", BigDecimal.class), totalTaxAmount)
-                .set(field("status", String.class), "GENERATED")
+                .set(field("status", String.class), TaxDocumentStatus.GENERATED.code())
                 .set(field("version", Long.class), 0L)
                 .returning(field("id", Long.class))
                 .fetchOne();
@@ -102,7 +104,7 @@ public class JooqTaxDocumentRepository implements TaxDocumentRepository {
                         field("status", String.class),
                         field("version", Long.class))
                 .from(table("tax_documents"))
-                .where(field("organization_id", Long.class).eq(organizationId))
+                .where(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId))
                 .and(field("id", Long.class).eq(id))
                 .fetchOptional(r -> new TaxDocument(
                         r.get(field("id", Long.class)),

@@ -3,6 +3,7 @@ package com.none.erp.batch.infrastructure.persistence.jooq;
 import com.none.erp.batch.domain.exception.BatchExceptions;
 import com.none.erp.batch.domain.model.Batch;
 import com.none.erp.batch.domain.repository.BatchRepository;
+import com.none.erp.shared.infrastructure.persistence.JooqConditions;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record;
@@ -32,7 +33,7 @@ public class JooqBatchRepository implements BatchRepository {
         return dsl.fetchExists(
                 dsl.selectFrom(table("products"))
                         .where(field("id", Long.class).eq(productId))
-                        .and(field("organization_id", Long.class).eq(organizationId))
+                        .and(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId))
         );
     }
 
@@ -74,6 +75,31 @@ public class JooqBatchRepository implements BatchRepository {
     }
 
     @Override
+    public List<Batch> findAllByOrganization(
+            Long organizationId,
+            int limit,
+            int offset
+    ) {
+        return dsl.selectFrom(table("product_batches"))
+                .where(organizationProductCondition(field("product_id", Long.class), organizationId))
+                .orderBy(field("id", Long.class).desc())
+                .limit(limit)
+                .offset(offset)
+                .fetch()
+                .map(this::mapRecordToBatch);
+    }
+
+    @Override
+    public long countByOrganization(Long organizationId) {
+        Long count = dsl.selectCount()
+                .from(table("product_batches"))
+                .where(organizationProductCondition(field("product_id", Long.class), organizationId))
+                .fetchOne(0, Long.class);
+
+        return count == null ? 0L : count;
+    }
+
+    @Override
     public boolean existsByProductAndBatchNo(
             Long productId,
             Long organizationId,
@@ -95,6 +121,7 @@ public class JooqBatchRepository implements BatchRepository {
                     .set(field("batch_no"), batch.getBatchNo())
                     .set(field("manufacture_date"), batch.getManufactureDate())
                     .set(field("expiry_date"), batch.getExpiryDate())
+                    .set(field("supplier_id"), batch.getSupplierId())
                     .set(field("cost_price"), batch.getCostPrice())
                     .set(field("mrp"), batch.getMrp())
                     .set(field("created_at"), batch.getCreatedAt())
@@ -113,6 +140,7 @@ public class JooqBatchRepository implements BatchRepository {
                     batch.getExpiryDate(),
                     batch.getCostPrice(),
                     batch.getMrp(),
+                    batch.getSupplierId(),
                     batch.getVersion(),
                     batch.getCreatedAt()
             );
@@ -133,6 +161,7 @@ public class JooqBatchRepository implements BatchRepository {
         int updated = dsl.update(table("product_batches"))
                 .set(field("manufacture_date"), batch.getManufactureDate())
                 .set(field("expiry_date"), batch.getExpiryDate())
+                .set(field("supplier_id"), batch.getSupplierId())
                 .set(field("cost_price"), batch.getCostPrice())
                 .set(field("mrp"), batch.getMrp())
                 .set(field("version"), batch.getVersion() + 1)
@@ -159,7 +188,7 @@ public class JooqBatchRepository implements BatchRepository {
         return productIdField.in(
                 select(field("id", Long.class))
                         .from(table("products"))
-                        .where(field("organization_id", Long.class).eq(organizationId))
+                        .where(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId))
         );
     }
 
@@ -185,6 +214,7 @@ public class JooqBatchRepository implements BatchRepository {
                 record.get("expiry_date", java.time.LocalDate.class),
                 record.get("cost_price", java.math.BigDecimal.class),
                 record.get("mrp", java.math.BigDecimal.class),
+                record.get("supplier_id", Long.class),
                 record.get("version", Long.class),
                 record.get("created_at", OffsetDateTime.class)
         );

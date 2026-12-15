@@ -1,12 +1,11 @@
 package com.none.erp.payment.infrastructure.persistence.jooq;
 
+import com.none.erp.payment.domain.enums.GatewayOrderStatus;
 import com.none.erp.payment.domain.repository.PaymentGatewayOrderRepository;
 import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.jooq.Table;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -67,7 +66,6 @@ public class JooqPaymentGatewayOrderRepository implements PaymentGatewayOrderRep
     }
 
     @Override
-    @Transactional
     public GatewayOrder save(GatewayOrder order) {
         Record record = dsl.insertInto(ORDERS)
                 .set(field("organization_id", Long.class), order.organizationId())
@@ -82,19 +80,21 @@ public class JooqPaymentGatewayOrderRepository implements PaymentGatewayOrderRep
                 .set(field("created_at", OffsetDateTime.class), order.createdAt())
                 .set(field("updated_at", OffsetDateTime.class), order.updatedAt())
                 .set(field("verified_at", OffsetDateTime.class), order.verifiedAt())
-                .returning()
+                // returning() on a plain table renders no RETURNING clause (empty
+                // table.fields()); return the id and reload the row.
+                .returning(field("id", Long.class))
                 .fetchOne();
         if (record == null) throw new IllegalStateException("Payment gateway order was not persisted");
-        return mapOrder(record);
+        return findById(order.organizationId(), record.get(field("id", Long.class)))
+                .orElseThrow(() -> new IllegalStateException("Payment gateway order was not reloaded after insert"));
     }
 
     @Override
-    @Transactional
     public boolean markPaymentVerified(Long organizationId, String provider, String providerOrderId,
                                        String providerPaymentId, OffsetDateTime verifiedAt) {
         return dsl.update(ORDERS)
                 .set(field("provider_payment_id", String.class), providerPaymentId)
-                .set(field("status", String.class), "VERIFIED")
+                .set(field("status", String.class), GatewayOrderStatus.VERIFIED.name())
                 .set(field("verified_at", OffsetDateTime.class), verifiedAt)
                 .set(field("updated_at", OffsetDateTime.class), verifiedAt)
                 .where(field("organization_id", Long.class).eq(organizationId))
@@ -104,7 +104,6 @@ public class JooqPaymentGatewayOrderRepository implements PaymentGatewayOrderRep
     }
 
     @Override
-    @Transactional
     public boolean updateStatus(Long organizationId, String provider, String providerOrderId,
                                 String status, OffsetDateTime updatedAt) {
         return dsl.update(ORDERS)
@@ -117,7 +116,6 @@ public class JooqPaymentGatewayOrderRepository implements PaymentGatewayOrderRep
     }
 
     @Override
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean registerWebhookEvent(String provider, String eventId, String eventType,
                                         String payloadSha256, String status) {
         return dsl.insertInto(EVENTS)
@@ -132,7 +130,6 @@ public class JooqPaymentGatewayOrderRepository implements PaymentGatewayOrderRep
     }
 
     @Override
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean markWebhookProcessed(String provider, String eventId, String status, OffsetDateTime processedAt) {
         return dsl.update(EVENTS)
                 .set(field("status", String.class), status)
@@ -149,6 +146,13 @@ public class JooqPaymentGatewayOrderRepository implements PaymentGatewayOrderRep
                 .where(field("provider", String.class).eq(provider))
                 .and(field("event_id", String.class).eq(eventId))
                 .fetchOptional(0, String.class);
+    }
+
+    private Optional<GatewayOrder> findById(Long organizationId, Long id) {
+        return dsl.select().from(ORDERS)
+                .where(field("id", Long.class).eq(id))
+                .and(field("organization_id", Long.class).eq(organizationId))
+                .fetchOptional(this::mapOrder);
     }
 
     private GatewayOrder mapOrder(Record record) {

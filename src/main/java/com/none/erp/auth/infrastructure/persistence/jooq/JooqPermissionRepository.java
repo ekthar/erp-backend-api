@@ -5,7 +5,6 @@ import com.none.erp.auth.domain.repository.PermissionRepository;
 import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -25,7 +24,6 @@ public class JooqPermissionRepository implements PermissionRepository {
     }
 
     @Override
-    @Transactional
     public Permission save(Permission permission) {
         if (permission.getId() == null) {
             Record record = dsl.insertInto(table("permissions"))
@@ -103,7 +101,6 @@ public class JooqPermissionRepository implements PermissionRepository {
     }
 
     @Override
-    @Transactional
     public void assignPermissionsToRole(Long roleId, Set<Long> permissionIds) {
         revokeAllPermissionsFromRole(roleId);
 
@@ -113,13 +110,12 @@ public class JooqPermissionRepository implements PermissionRepository {
 
         var insertStep = dsl.insertInto(table("role_permissions"), field("role_id"), field("permission_id"));
         for (Long permId : permissionIds) {
-            insertStep.values(roleId, permId);
+            insertStep = insertStep.values(roleId, permId);
         }
         insertStep.onConflictDoNothing().execute();
     }
 
     @Override
-    @Transactional
     public void revokeAllPermissionsFromRole(Long roleId) {
         dsl.deleteFrom(table("role_permissions"))
                 .where(field("role_id").eq(roleId))

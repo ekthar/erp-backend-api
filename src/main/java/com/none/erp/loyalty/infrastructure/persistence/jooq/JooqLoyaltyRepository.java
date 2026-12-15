@@ -3,11 +3,11 @@ package com.none.erp.loyalty.infrastructure.persistence.jooq;
 import com.none.erp.loyalty.domain.model.LoyaltyAccount;
 import com.none.erp.loyalty.domain.model.LoyaltyTransaction;
 import com.none.erp.loyalty.domain.repository.LoyaltyRepository;
+import com.none.erp.shared.infrastructure.persistence.JooqConditions;
 import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.jooq.Table;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -32,7 +32,7 @@ public class JooqLoyaltyRepository implements LoyaltyRepository {
         return dsl.fetchExists(dsl.selectOne().from(PARTIES).join(CUSTOMERS)
                 .on(field("parties.id", Long.class).eq(field("customers.party_id", Long.class)))
                 .where(field("parties.id", Long.class).eq(customerId))
-                .and(field("parties.organization_id", Long.class).eq(organizationId))
+                .and(JooqConditions.organizationScope(field("parties.organization_id", Long.class), organizationId))
                 .and(field("parties.party_type", String.class).eq("CUSTOMER")));
     }
 
@@ -42,7 +42,7 @@ public class JooqLoyaltyRepository implements LoyaltyRepository {
                 .on(field("loyalty_accounts.customer_id", Long.class).eq(field("customers.party_id", Long.class)))
                 .join(PARTIES).on(field("customers.party_id", Long.class).eq(field("parties.id", Long.class)))
                 .where(field("loyalty_accounts.customer_id", Long.class).eq(customerId))
-                .and(field("parties.organization_id", Long.class).eq(organizationId))
+                .and(JooqConditions.organizationScope(field("parties.organization_id", Long.class), organizationId))
                 .fetchOptional(this::mapAccount);
     }
 
@@ -52,12 +52,11 @@ public class JooqLoyaltyRepository implements LoyaltyRepository {
                 .on(field("loyalty_accounts.customer_id", Long.class).eq(field("customers.party_id", Long.class)))
                 .join(PARTIES).on(field("customers.party_id", Long.class).eq(field("parties.id", Long.class)))
                 .where(field("loyalty_accounts.id", Long.class).eq(accountId))
-                .and(field("parties.organization_id", Long.class).eq(organizationId))
+                .and(JooqConditions.organizationScope(field("parties.organization_id", Long.class), organizationId))
                 .fetchOptional(this::mapAccount);
     }
 
     @Override
-    @Transactional
     public LoyaltyAccount createAccount(LoyaltyAccount account) {
         Record record = dsl.insertInto(ACCOUNTS)
                 .set(field("customer_id", Long.class), account.customerId())
@@ -80,7 +79,6 @@ public class JooqLoyaltyRepository implements LoyaltyRepository {
     }
 
     @Override
-    @Transactional
     public Optional<LoyaltyAccount> updateBalance(Long organizationId, Long accountId, BigDecimal pointsDelta,
                                                    BigDecimal amountDelta, Long expectedVersion) {
         int updated = dsl.update(ACCOUNTS)
@@ -109,11 +107,29 @@ public class JooqLoyaltyRepository implements LoyaltyRepository {
                 .set(field("points", BigDecimal.class), transaction.points())
                 .set(field("amount", BigDecimal.class), transaction.amount())
                 .set(field("reference_no", String.class), transaction.referenceNo())
+                .set(field("idempotency_key", String.class), transaction.idempotencyKey())
                 .set(field("created_at", OffsetDateTime.class), transaction.createdAt())
                 .returning(field("id", Long.class)).fetchOne();
         if (record == null) throw new IllegalStateException("Loyalty transaction was not created");
         return new LoyaltyTransaction(record.get(field("id", Long.class)), transaction.accountId(), transaction.saleId(),
-                transaction.transactionType(), transaction.points(), transaction.amount(), transaction.referenceNo(), transaction.createdAt());
+                transaction.transactionType(), transaction.points(), transaction.amount(), transaction.referenceNo(),
+                transaction.createdAt(), transaction.idempotencyKey());
+    }
+
+    @Override
+    public Optional<LoyaltyTransaction> findTransactionByIdempotencyKey(Long organizationId, Long accountId,
+                                                                        String idempotencyKey) {
+        if (idempotencyKey == null || idempotencyKey.isBlank()) {
+            return Optional.empty();
+        }
+        return dsl.select().from(TRANSACTIONS).join(ACCOUNTS)
+                .on(field("loyalty_transactions.loyalty_account_id", Long.class).eq(field("loyalty_accounts.id", Long.class)))
+                .join(CUSTOMERS).on(field("loyalty_accounts.customer_id", Long.class).eq(field("customers.party_id", Long.class)))
+                .join(PARTIES).on(field("customers.party_id", Long.class).eq(field("parties.id", Long.class)))
+                .where(field("loyalty_transactions.loyalty_account_id", Long.class).eq(accountId))
+                .and(field("loyalty_transactions.idempotency_key", String.class).eq(idempotencyKey.trim()))
+                .and(JooqConditions.organizationScope(field("parties.organization_id", Long.class), organizationId))
+                .fetchOptional(this::mapTransaction);
     }
 
     @Override
@@ -123,7 +139,7 @@ public class JooqLoyaltyRepository implements LoyaltyRepository {
                 .join(CUSTOMERS).on(field("loyalty_accounts.customer_id", Long.class).eq(field("customers.party_id", Long.class)))
                 .join(PARTIES).on(field("customers.party_id", Long.class).eq(field("parties.id", Long.class)))
                 .where(field("loyalty_accounts.customer_id", Long.class).eq(customerId))
-                .and(field("parties.organization_id", Long.class).eq(organizationId))
+                .and(JooqConditions.organizationScope(field("parties.organization_id", Long.class), organizationId))
                 .orderBy(field("loyalty_transactions.created_at", OffsetDateTime.class).desc(), field("loyalty_transactions.id", Long.class).desc())
                 .limit(limit).offset(offset).fetch(this::mapTransaction);
     }
@@ -132,5 +148,5 @@ public class JooqLoyaltyRepository implements LoyaltyRepository {
         return dsl.selectFrom(ACCOUNTS).where(field("id", Long.class).eq(id)).and(field("customer_id", Long.class).eq(customerId)).fetchOptional(this::mapAccount);
     }
     private LoyaltyAccount mapAccount(Record r) { return new LoyaltyAccount(r.get(field("id", Long.class)), r.get(field("customer_id", Long.class)), r.get(field("account_no", String.class)), r.get(field("points_balance", BigDecimal.class)), r.get(field("monetary_balance", BigDecimal.class)), r.get(field("status", String.class)), r.get(field("version", Long.class)), r.get(field("created_at", OffsetDateTime.class)), r.get(field("updated_at", OffsetDateTime.class))); }
-    private LoyaltyTransaction mapTransaction(Record r) { return new LoyaltyTransaction(r.get(field("loyalty_transactions.id", Long.class)), r.get(field("loyalty_transactions.loyalty_account_id", Long.class)), r.get(field("loyalty_transactions.sale_id", Long.class)), r.get(field("loyalty_transactions.transaction_type", String.class)), r.get(field("loyalty_transactions.points", BigDecimal.class)), r.get(field("loyalty_transactions.amount", BigDecimal.class)), r.get(field("loyalty_transactions.reference_no", String.class)), r.get(field("loyalty_transactions.created_at", OffsetDateTime.class))); }
+    private LoyaltyTransaction mapTransaction(Record r) { return new LoyaltyTransaction(r.get(field("id", Long.class)), r.get(field("loyalty_account_id", Long.class)), r.get(field("sale_id", Long.class)), r.get(field("transaction_type", String.class)), r.get(field("points", BigDecimal.class)), r.get(field("amount", BigDecimal.class)), r.get(field("reference_no", String.class)), r.get(field("created_at", OffsetDateTime.class)), r.get(field("idempotency_key", String.class))); }
 }

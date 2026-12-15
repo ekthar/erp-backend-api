@@ -1,7 +1,9 @@
 package com.none.erp.user.infrastructure.persistence.jooq;
 
+import com.none.erp.shared.domain.security.DataScopeType;
 import com.none.erp.register.domain.model.RegisterSession;
 import com.none.erp.shared.application.dto.ResponseDto;
+import com.none.erp.shared.infrastructure.persistence.JooqConditions;
 import com.none.erp.shared.infrastructure.security.DataScopeEvaluator;
 import com.none.erp.user.domain.model.User;
 import com.none.erp.user.domain.repository.UserRepository;
@@ -13,6 +15,7 @@ import org.springframework.stereotype.Repository;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 import static org.jooq.impl.DSL.field;
@@ -53,14 +56,14 @@ public class JooqUsersRepository implements UserRepository {
     @Override
     public Optional<User> findByEmailAndOrganizationId(String email, Long organizationId) {
         return dsl.selectFrom(table("users"))
-                .where(field("email", String.class).eq(email))
+                .where(DSL.lower(field("email", String.class)).eq(email.toLowerCase(Locale.ROOT)))
                 .and(field("organization_id", Long.class).eq(organizationId))
                 .fetchOptional()
                 .map(this::mapRecordToUser);
     }
 
     @Override
-    public ResponseDto.PageResult<User> findAllByOrganizationId(Long organizationId, String search, int limit, int offset, DataScopeEvaluator.ScopeType evaluatedScope) {
+    public ResponseDto.PageResult<User> findAllByOrganizationId(Long organizationId, String search, int limit, int offset, DataScopeType evaluatedScope) {
         Condition condition = this.dataScopeEvaluator.buildCondition(
                 DSL.field("organization_id", Long.class),
                 null,
@@ -95,7 +98,7 @@ public class JooqUsersRepository implements UserRepository {
     public long countByOrganizationId(Long organizationId) {
         Long count = dsl.selectCount()
                 .from(table("users"))
-                .where(field("organization_id", Long.class).eq(organizationId))
+                .where(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId))
                 .fetchOne(0, Long.class);
         return count != null ? count : 0L;
     }
@@ -113,7 +116,7 @@ public class JooqUsersRepository implements UserRepository {
     public boolean existsByEmailAndOrganizationId(String email, Long organizationId) {
         return dsl.fetchExists(
                 dsl.selectFrom(table("users"))
-                        .where(field("email", String.class).eq(email))
+                        .where(DSL.lower(field("email", String.class)).eq(email.toLowerCase(Locale.ROOT)))
                         .and(field("organization_id", Long.class).eq(organizationId))
         );
     }

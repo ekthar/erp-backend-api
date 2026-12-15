@@ -104,7 +104,8 @@ public class JooqPurchasingExportRepository implements PurchasingExportRepositor
     private PurchaseOrderExportRow mapPurchaseOrder(Record r) {
         return new PurchaseOrderExportRow(r.get(field("po.id", Long.class)), r.get(field("po.store_id", Long.class)),
                 r.get(field("po.supplier_id", Long.class)), r.get(field("po.warehouse_id", Long.class)), r.get(field("po.order_no", String.class)),
-                r.get(field("po.order_date", LocalDate.class)), r.get(field("po.expected_date", LocalDate.class)), r.get(field("po.status", String.class)),
+                // get(name, type) converts the driver's java.sql.Date to LocalDate.
+                r.get("po.order_date", LocalDate.class), r.get("po.expected_date", LocalDate.class), r.get(field("po.status", String.class)),
                 r.get(field("po.version", Long.class)), r.get(field("pol.id", Long.class)), r.get(field("pol.product_id", Long.class)),
                 r.get(field("pol.product_unit_id", Long.class)), r.get(field("pol.ordered_qty", BigDecimal.class)),
                 r.get(field("pol.received_qty", BigDecimal.class)), r.get(field("pol.unit_cost", BigDecimal.class)));
@@ -116,14 +117,14 @@ public class JooqPurchasingExportRepository implements PurchasingExportRepositor
                 r.get(field("gr.receipt_no", String.class)), r.get(field("gr.received_at", OffsetDateTime.class)), r.get(field("gr.status", String.class)),
                 r.get(field("grl.id", Long.class)), r.get(field("grl.product_id", Long.class)), r.get(field("grl.product_batch_id", Long.class)),
                 r.get(field("grl.product_unit_id", Long.class)), r.get(field("grl.received_qty", BigDecimal.class)),
-                r.get(field("grl.unit_cost", BigDecimal.class)), r.get(field("grl.expiry_date", LocalDate.class)),
+                r.get(field("grl.unit_cost", BigDecimal.class)), r.get("grl.expiry_date", LocalDate.class),
                 r.get(field("grl.landed_cost", BigDecimal.class)));
     }
 
     private PurchaseInvoiceExportRow mapPurchaseInvoice(Record r) {
         return new PurchaseInvoiceExportRow(r.get(field("pi.id", Long.class)), r.get(field("pi.store_id", Long.class)),
-                r.get(field("pi.supplier_id", Long.class)), r.get(field("pi.invoice_no", String.class)), r.get(field("pi.invoice_date", LocalDate.class)),
-                r.get(field("pi.due_date", LocalDate.class)), r.get(field("pi.subtotal", BigDecimal.class)), r.get(field("pi.tax_amount", BigDecimal.class)),
+                r.get(field("pi.supplier_id", Long.class)), r.get(field("pi.invoice_no", String.class)), r.get("pi.invoice_date", LocalDate.class),
+                r.get("pi.due_date", LocalDate.class), r.get(field("pi.subtotal", BigDecimal.class)), r.get(field("pi.tax_amount", BigDecimal.class)),
                 r.get(field("pi.grand_total", BigDecimal.class)), r.get(field("pi.status", String.class)), r.get(field("pil.id", Long.class)),
                 r.get(field("pil.product_id", Long.class)), r.get(field("pil.product_batch_id", Long.class)), r.get(field("pil.quantity", BigDecimal.class)),
                 r.get(field("pil.unit_cost", BigDecimal.class)), r.get(field("pil.discount_amount", BigDecimal.class)),

@@ -3,12 +3,14 @@ package com.none.erp.barcode.infrastructure.persistence.jooq;
 import com.none.erp.barcode.domain.exception.BarcodeExceptions;
 import com.none.erp.barcode.domain.model.Barcode;
 import com.none.erp.barcode.domain.repository.BarcodeRepository;
+import com.none.erp.shared.infrastructure.persistence.JooqConditions;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Repository;
 
+import java.math.BigDecimal;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -20,6 +22,8 @@ import java.util.Optional;
 
 import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.lower;
+import static org.jooq.impl.DSL.max;
+import static org.jooq.impl.DSL.min;
 import static org.jooq.impl.DSL.select;
 import static org.jooq.impl.DSL.table;
 
@@ -39,8 +43,91 @@ public class JooqBarcodeRepository implements BarcodeRepository {
         return dsl.fetchExists(
                 dsl.selectFrom(table("products"))
                         .where(field("id", Long.class).eq(productId))
-                        .and(field("organization_id", Long.class).eq(organizationId))
+                        .and(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId))
         );
+    }
+
+    @Override
+    public Optional<ProductSummary> findProductSummary(Long productId, Long organizationId) {
+        return dsl.select(field("sku", String.class), field("name", String.class))
+                .from(table("products"))
+                .where(field("id", Long.class).eq(productId))
+                .and(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId))
+                .fetchOptional(record -> new ProductSummary(
+                        record.get("sku", String.class),
+                        record.get("name", String.class)
+                ));
+    }
+
+    @Override
+    public Optional<PricingSummary> findPricingSummary(Long productId, Long organizationId) {
+        BigDecimal mrp = dsl.select(max(field("mrp", BigDecimal.class)))
+                .from(table("product_batches"))
+                .where(field("product_id", Long.class).eq(productId))
+                .and(field("product_id", Long.class).in(
+                        select(field("id", Long.class))
+                                .from(table("products"))
+                                .where(JooqConditions.organizationScope(
+                                        field("organization_id", Long.class), organizationId))))
+                .fetchOne(0, BigDecimal.class);
+        OffsetDateTime now = OffsetDateTime.now();
+        BigDecimal ourPrice = dsl.select(min(field("price_list_items.price", BigDecimal.class)))
+                .from(table("price_list_items"))
+                .join(table("price_lists"))
+                .on(field("price_list_items.price_list_id", Long.class)
+                        .eq(field("price_lists.id", Long.class)))
+                .where(field("price_list_items.product_id", Long.class).eq(productId))
+                .and(field("price_lists.organization_id", Long.class).eq(organizationId))
+                .and(field("price_lists.is_active", Boolean.class).eq(true))
+                .and(field("price_lists.valid_from", OffsetDateTime.class).le(now))
+                .and(field("price_lists.valid_to", OffsetDateTime.class).gt(now))
+                .fetchOne(0, BigDecimal.class);
+        if (mrp == null && ourPrice == null) {
+            return Optional.empty();
+        }
+        return Optional.of(new PricingSummary(mrp, ourPrice));
+    }
+
+    @Override
+    public Optional<String> findOrganizationName(Long organizationId) {
+        return dsl.select(field("name", String.class))
+                .from(table("organizations"))
+                .where(field("id", Long.class).eq(organizationId))
+                .fetchOptional(record -> record.get("name", String.class));
+    }
+
+    @Override
+    public Optional<BarcodeLabelConfig> findLabelConfig(Long organizationId) {
+        return dsl.selectFrom(table("organization_barcode_configs"))
+                .where(field("organization_id", Long.class).eq(organizationId))
+                .fetchOptional(record -> new BarcodeLabelConfig(
+                        record.get("label_size", String.class),
+                        Boolean.TRUE.equals(record.get("show_organization_name", Boolean.class)),
+                        Boolean.TRUE.equals(record.get("show_mrp", Boolean.class)),
+                        Boolean.TRUE.equals(record.get("show_price", Boolean.class))));
+    }
+
+    @Override
+    public void saveLabelConfig(Long organizationId, String labelSize, boolean showOrganizationName,
+                                boolean showMrp, boolean showPrice) {
+        int updated = dsl.update(table("organization_barcode_configs"))
+                .set(field("label_size", String.class), labelSize)
+                .set(field("show_organization_name", Boolean.class), showOrganizationName)
+                .set(field("show_mrp", Boolean.class), showMrp)
+                .set(field("show_price", Boolean.class), showPrice)
+                .set(field("updated_at", OffsetDateTime.class), OffsetDateTime.now())
+                .where(field("organization_id", Long.class).eq(organizationId))
+                .execute();
+        if (updated == 0) {
+            dsl.insertInto(table("organization_barcode_configs"))
+                    .set(field("organization_id", Long.class), organizationId)
+                    .set(field("label_size", String.class), labelSize)
+                    .set(field("show_organization_name", Boolean.class), showOrganizationName)
+                    .set(field("show_mrp", Boolean.class), showMrp)
+                    .set(field("show_price", Boolean.class), showPrice)
+                    .set(field("updated_at", OffsetDateTime.class), OffsetDateTime.now())
+                    .execute();
+        }
     }
 
     @Override
@@ -234,7 +321,7 @@ public class JooqBarcodeRepository implements BarcodeRepository {
         return productIdField.in(
                 select(field("id", Long.class))
                         .from(table("products"))
-                        .where(field("organization_id", Long.class).eq(organizationId))
+                        .where(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId))
         );
     }
 

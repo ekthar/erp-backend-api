@@ -1,9 +1,13 @@
 package com.none.erp.employee.application.dto;
 
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 
 public class EmployeeDto {
@@ -32,5 +36,30 @@ public class EmployeeDto {
             Boolean isActive,
             OffsetDateTime createdAt,
             OffsetDateTime updatedAt
+    ) {}
+
+    public record AttendanceRequest(
+            @NotNull Long employeeId,
+            @NotNull LocalDate attendanceDate,
+            @NotBlank String status,
+            OffsetDateTime checkIn,
+            OffsetDateTime checkOut,
+            @Size(max = 300) String notes
+    ) {}
+
+    public record AttendanceResponse(
+            Long id, Long organizationId, Long employeeId, LocalDate attendanceDate,
+            String status, OffsetDateTime checkIn, OffsetDateTime checkOut, String notes
+    ) {}
+
+    public record SalaryRunRequest(
+            @NotNull LocalDate periodStart,
+            @NotNull LocalDate periodEnd,
+            @NotNull @DecimalMin("0.00") BigDecimal totalAmount
+    ) {}
+
+    public record SalaryRunResponse(
+            Long id, Long organizationId, LocalDate periodStart,
+            LocalDate periodEnd, String status, BigDecimal totalAmount
     ) {}
 }

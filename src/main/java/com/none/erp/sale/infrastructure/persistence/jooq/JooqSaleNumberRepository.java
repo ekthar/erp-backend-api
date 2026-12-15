@@ -4,7 +4,6 @@ import com.none.erp.sale.domain.repository.SaleNumberRepository;
 import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 
@@ -20,7 +19,6 @@ public class JooqSaleNumberRepository implements SaleNumberRepository {
     }
 
     @Override
-    @Transactional
     public long nextNumber(Long organizationId, Long storeId, LocalDate financialYearStart) {
         Record result = dsl.insertInto(table("sale_sequences"))
                 .set(field("organization_id", Long.class), organizationId)
@@ -30,7 +28,9 @@ public class JooqSaleNumberRepository implements SaleNumberRepository {
                 .onConflict(field("organization_id", Long.class), field("store_id", Long.class),
                         field("financial_year_start", LocalDate.class))
                 .doUpdate()
-                .set(field("last_number", Long.class), field("last_number", Long.class).add(1L))
+                // Table-qualified reference: an unqualified "last_number" is ambiguous in the
+                // ON CONFLICT DO UPDATE SET projection on Postgres 16 (excluded row vs target row).
+                .set(field("last_number", Long.class), field("sale_sequences.last_number", Long.class).add(1L))
                 .returning(field("last_number", Long.class))
                 .fetchOne();
         if (result == null || result.get(field("last_number", Long.class)) == null) {

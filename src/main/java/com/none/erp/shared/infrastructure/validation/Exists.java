@@ -6,23 +6,15 @@ import java.lang.annotation.*;
 
 @Documented
 @Constraint(validatedBy = ExistsValidator.class)
-@Target({ElementType.FIELD, ElementType.PARAMETER})
+@Target({ElementType.FIELD, ElementType.PARAMETER, ElementType.RECORD_COMPONENT})
 @Retention(RetentionPolicy.RUNTIME)
 public @interface Exists {
-
-    String message() default "The referenced resource does not exist";
-
-    Class<?>[] groups() default {};
-
-    Class<? extends Payload>[] payload() default {};
-
-    /**
-     * The table name to check against (e.g., "warehouses", "stores").
-     */
     String table();
-
-    /**
-     * The column name (defaults to "id").
-     */
     String column() default "id";
+    /** When true (default), the existence check is additionally scoped by organization_id
+        using the current user's effective organization. Set false for global tables. */
+    boolean organizationScoped() default true;
+    String message() default "Referenced entity does not exist";
+    Class<?>[] groups() default {};
+    Class<? extends Payload>[] payload() default {};
 }

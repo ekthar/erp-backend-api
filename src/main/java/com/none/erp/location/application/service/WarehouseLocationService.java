@@ -20,24 +20,29 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import com.none.erp.shared.infrastructure.validator.PageRequestValidator;
+import com.none.erp.shared.domain.type.ActionType;
+import com.none.erp.location.domain.validation.WarehouseLocationParentValidator;
 
 @Service
 public class WarehouseLocationService {
 
-    private static final int MAX_PAGE_SIZE = 100;
 
     private final WarehouseLocationRepository locationRepository;
     private final AuditLogWriter auditLogWriter;
     private final ObjectMapper objectMapper;
+    private final WarehouseLocationParentValidator parentValidator;
 
     public WarehouseLocationService(
             WarehouseLocationRepository locationRepository,
             AuditLogWriter auditLogWriter,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            WarehouseLocationParentValidator parentValidator
     ) {
         this.locationRepository = locationRepository;
         this.auditLogWriter = auditLogWriter;
         this.objectMapper = objectMapper;
+        this.parentValidator = parentValidator;
     }
 
     @Transactional
@@ -46,7 +51,7 @@ public class WarehouseLocationService {
     ) {
         Long organizationId = requiredOrganizationId();
         ensureWarehouseExists(request.warehouseId(), organizationId);
-        validateParent(request.parentId(), request.warehouseId(), organizationId);
+        parentValidator.validate(request.parentId(), request.warehouseId(), organizationId);
 
         String code = normalizeRequired(request.code()).toUpperCase(Locale.ROOT);
         if (locationRepository.existsByCodeAndWarehouseId(code, request.warehouseId())) {
@@ -72,7 +77,7 @@ public class WarehouseLocationService {
                 currentUserId(),
                 "WAREHOUSE_LOCATION",
                 saved.getId(),
-                "CREATE",
+                ActionType.CREATE.name(),
                 null,
                 toAuditJson(saved)
         );
@@ -95,7 +100,7 @@ public class WarehouseLocationService {
             int page,
             int size
     ) {
-        validatePage(page, size);
+        PageRequestValidator.validate(page, size);
         Long organizationId = requiredOrganizationId();
         ensureWarehouseExists(warehouseId, organizationId);
 
@@ -123,7 +128,12 @@ public class WarehouseLocationService {
         WarehouseLocation existing = locationRepository.findById(id, organizationId)
                 .orElseThrow(() -> new WarehouseLocationExceptions.NotFound(id));
 
-        validateParent(request.parentId(), existing.getWarehouseId(), organizationId);
+        // Serialize cycle-sensitive re-parenting per organization: the advisory lock
+        // is held until commit so a concurrent update cannot interleave between the
+        // parent-chain walk below and the parent write.
+        locationRepository.lockOrganizationForReparenting(organizationId);
+
+        parentValidator.validate(request.parentId(), existing.getWarehouseId(), organizationId);
         ensureNoCycle(id, request.parentId(), organizationId);
 
         WarehouseLocation changed = new WarehouseLocation(
@@ -150,7 +160,7 @@ public class WarehouseLocationService {
                 currentUserId(),
                 "WAREHOUSE_LOCATION",
                 saved.getId(),
-                "UPDATE",
+                ActionType.UPDATE.name(),
                 toAuditJson(existing),
                 toAuditJson(saved)
         );
@@ -192,7 +202,7 @@ public class WarehouseLocationService {
                 currentUserId(),
                 "WAREHOUSE_LOCATION",
                 saved.getId(),
-                active ? "ACTIVATE" : "DEACTIVATE",
+                active ? ActionType.ACTIVATE.name() : ActionType.DEACTIVATE.name(),
                 toAuditJson(existing),
                 toAuditJson(saved)
         );
@@ -203,13 +213,6 @@ public class WarehouseLocationService {
     private void ensureWarehouseExists(Long warehouseId, Long organizationId) {
         if (!locationRepository.warehouseExists(warehouseId, organizationId)) {
             throw new WarehouseLocationExceptions.WarehouseNotFound(warehouseId);
-        }
-    }
-
-    private void validateParent(Long parentId, Long warehouseId, Long organizationId) {
-        if (parentId != null
-                && !locationRepository.parentExistsInWarehouse(parentId, warehouseId, organizationId)) {
-            throw new WarehouseLocationExceptions.ParentNotFound(parentId);
         }
     }
 
@@ -272,12 +275,4 @@ public class WarehouseLocationService {
         );
     }
 
-    private void validatePage(int page, int size) {
-        if (page < 0) {
-            throw new IllegalArgumentException("Page must be greater than or equal to zero");
-        }
-        if (size <= 0 || size > MAX_PAGE_SIZE) {
-            throw new IllegalArgumentException("Page size must be between 1 and " + MAX_PAGE_SIZE);
-        }
-    }
 }

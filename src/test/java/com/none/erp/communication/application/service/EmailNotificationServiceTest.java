@@ -17,7 +17,8 @@ class EmailNotificationServiceTest {
         CommunicationOutboxRepository repository = mock(CommunicationOutboxRepository.class);
         SesEmailProperties properties = new SesEmailProperties();
         properties.setFrontendBaseUrl("https://erp.example.com/");
-        EmailNotificationService service = new EmailNotificationService(repository, properties);
+        EmailNotificationService service = new EmailNotificationService(
+                repository, new NotificationTemplateService(), properties);
 
         service.enqueueAccountCreated(42L, 7L, "user@example.com", "user<1>", "<Admin>");
 
@@ -36,7 +37,8 @@ class EmailNotificationServiceTest {
         SesEmailProperties properties = new SesEmailProperties();
         properties.setFrontendBaseUrl("https://erp.example.com");
         properties.setResetTokenMinutes(15);
-        EmailNotificationService service = new EmailNotificationService(repository, properties);
+        EmailNotificationService service = new EmailNotificationService(
+                repository, new NotificationTemplateService(), properties);
 
         service.enqueuePasswordReset(42L, 7L, "user@example.com", "user", "raw-token");
 

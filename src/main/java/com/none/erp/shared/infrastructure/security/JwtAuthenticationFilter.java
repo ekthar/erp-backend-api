@@ -30,14 +30,17 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtTokenService jwtTokenService;
     private final UserPermissionCacheService permissionCacheService;
+    private final TokenDenylistService tokenDenylistService;
     private final HandlerExceptionResolver exceptionResolver;
 
     public JwtAuthenticationFilter(
             JwtTokenService jwtTokenService,
             UserPermissionCacheService permissionCacheService,
+            TokenDenylistService tokenDenylistService,
             @Qualifier("handlerExceptionResolver") HandlerExceptionResolver exceptionResolver) {
         this.jwtTokenService = jwtTokenService;
         this.permissionCacheService = permissionCacheService;
+        this.tokenDenylistService = tokenDenylistService;
         this.exceptionResolver = exceptionResolver;
     }
 
@@ -61,7 +64,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         try {
-            if (jwtTokenService.validateToken(token)) {
+            if (jwtTokenService.validateToken(token) && !isRevoked(token)) {
                 authenticate(request, token);
             }
             filterChain.doFilter(request, response);
@@ -74,6 +77,26 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
     }
 
+    /**
+     * Rejects revoked tokens. Checks both granularities: the per-token {@code jti} list and the
+     * subject-level list used by force logout (refresh-token rows do not record the access-token
+     * {@code jti}, so a forced logout can only denylist the user as a whole). Only called after
+     * {@link JwtTokenService#validateToken(String)} has succeeded, so parsing cannot fail here.
+     */
+    private boolean isRevoked(String token) {
+        Claims claims = jwtTokenService.extractAllClaims(token);
+        if (tokenDenylistService.isUserRevoked(claimAsLong(claims, "userId"))) {
+            return true;
+        }
+        // Session-level list: a session revoked via the session-management endpoints
+        // denylists the sid its outstanding access tokens were minted with.
+        Long sessionId = claimAsLong(claims, "sid");
+        if (sessionId != null && tokenDenylistService.isSessionRevoked(sessionId)) {
+            return true;
+        }
+        return tokenDenylistService.isRevoked(claims.getId());
+    }
+
     private void authenticate(HttpServletRequest request, String token) {
         Claims claims = jwtTokenService.extractAllClaims(token);
         String username = claims.getSubject();
@@ -82,6 +105,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         List<String> roleCodes = claimAsStrings(claims.get("roles"));
         Long storeId = claimAsLong(claims, "storeId");
         CurrentUserContext.set(userId, organizationId, roleCodes, storeId);
+        CurrentUserContext.setCurrentSessionId(claimAsLong(claims, "sid"));
 
         if (username == null || SecurityContextHolder.getContext().getAuthentication() != null) {
             return;

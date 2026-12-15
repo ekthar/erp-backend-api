@@ -49,6 +49,9 @@ class StockAdjustmentServiceTest {
     @Mock
     private AuditLogWriter auditLogWriter;
 
+    @Mock
+    private com.none.erp.outbox.application.OutboxEventAppender outboxEventAppender;
+
     private StockAdjustmentService adjustmentService;
 
     @BeforeEach
@@ -59,7 +62,8 @@ class StockAdjustmentServiceTest {
                 balanceRepository,
                 inventoryMovementService,
                 auditLogWriter,
-                new ObjectMapper()
+                new ObjectMapper(),
+                outboxEventAppender
         );
         CurrentUserContext.set(7L, 42L);
     }

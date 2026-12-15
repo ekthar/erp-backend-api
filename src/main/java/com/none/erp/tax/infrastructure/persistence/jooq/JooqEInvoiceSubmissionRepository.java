@@ -1,12 +1,13 @@
 package com.none.erp.tax.infrastructure.persistence.jooq;
 
 import com.none.erp.tax.domain.model.EInvoiceSubmission;
+import com.none.erp.tax.domain.model.EInvoiceSubmissionStatus;
 import com.none.erp.tax.domain.repository.EInvoiceSubmissionRepository;
+import com.none.erp.shared.infrastructure.persistence.JooqConditions;
 import org.jooq.DSLContext;
 import org.jooq.JSONB;
 import org.jooq.Record;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.util.Optional;
@@ -36,7 +37,7 @@ public class JooqEInvoiceSubmissionRepository implements EInvoiceSubmissionRepos
     public Optional<EInvoiceSubmission> findByTaxDocumentId(Long organizationId, Long taxDocumentId) {
         return dsl.select()
                 .from(table("e_invoice_submissions"))
-                .where(field("organization_id", Long.class).eq(organizationId))
+                .where(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId))
                 .and(field("tax_document_id", Long.class).eq(taxDocumentId))
                 .fetchOptional(this::map);
     }
@@ -47,7 +48,7 @@ public class JooqEInvoiceSubmissionRepository implements EInvoiceSubmissionRepos
                 .set(field("organization_id", Long.class), organizationId)
                 .set(field("tax_document_id", Long.class), taxDocumentId)
                 .set(field("idempotency_key", String.class), idempotencyKey)
-                .set(field("status", String.class), "PENDING")
+                .set(field("status", String.class), EInvoiceSubmissionStatus.PENDING.code())
                 .execute();
         return findByTaxDocumentId(organizationId, taxDocumentId).orElseThrow();
     }
@@ -64,8 +65,8 @@ public class JooqEInvoiceSubmissionRepository implements EInvoiceSubmissionRepos
                 .set(field("error_message", String.class), errorMessage)
                 .set(field("attempt_count", Integer.class), attemptCount)
                 .set(field("last_attempt_at", OffsetDateTime.class), OffsetDateTime.now())
-                .set(field("updated_at", OffsetDateTime.class), OffsetDateTime.now());
-        update.set(field("response_json", JSONB.class), responseJson == null ? null : JSONB.valueOf(responseJson));
+                .set(field("updated_at", OffsetDateTime.class), OffsetDateTime.now())
+                .set(field("response_json", JSONB.class), responseJson == null ? null : JSONB.valueOf(responseJson));
         update.where(field("id", Long.class).eq(id)).execute();
     }
 
@@ -85,15 +86,15 @@ public class JooqEInvoiceSubmissionRepository implements EInvoiceSubmissionRepos
     }
 
     @Override
-    @Transactional
     public boolean claimForSubmission(Long id, OffsetDateTime staleBefore) {
         return dsl.update(table("e_invoice_submissions"))
-                .set(field("status", String.class), "SUBMITTING")
+                .set(field("status", String.class), EInvoiceSubmissionStatus.SUBMITTING.code())
                 .set(field("last_attempt_at", OffsetDateTime.class), OffsetDateTime.now())
                 .set(field("updated_at", OffsetDateTime.class), OffsetDateTime.now())
                 .where(field("id", Long.class).eq(id))
-                .and(field("status", String.class).in("PENDING", "RETRYABLE_FAILURE")
-                        .or(field("status", String.class).eq("SUBMITTING")
+                .and(field("status", String.class)
+                        .in(EInvoiceSubmissionStatus.PENDING.code(), EInvoiceSubmissionStatus.RETRYABLE_FAILURE.code())
+                        .or(field("status", String.class).eq(EInvoiceSubmissionStatus.SUBMITTING.code())
                                 .and(field("last_attempt_at", OffsetDateTime.class)
                                         .le(staleBefore))))
                 .execute() == 1;

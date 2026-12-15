@@ -11,6 +11,7 @@ public final class CurrentUserContext {
     private static final ThreadLocal<Long> CURRENT_ORGANIZATION_ID = new ThreadLocal<>();
     private static final ThreadLocal<List<String>> CURRENT_ROLE_CODES = new ThreadLocal<>();
     private static final ThreadLocal<Long> CURRENT_ACTIVE_STORE_ID = new ThreadLocal<>();
+    private static final ThreadLocal<Long> CURRENT_SESSION_ID = new ThreadLocal<>();
 
     private CurrentUserContext() {
     }
@@ -40,6 +41,50 @@ public final class CurrentUserContext {
 
     public static Optional<Long> getCurrentActiveStoreId() {
         return Optional.ofNullable(CURRENT_ACTIVE_STORE_ID.get());
+    }
+
+    /**
+     * Session id ({@code sid} claim) of the refresh session the presented access token was
+     * minted alongside. Empty for tokens issued before the claim existed; used by the
+     * session-management endpoints to flag/keep the caller's current session.
+     */
+    public static void setCurrentSessionId(Long sessionId) {
+        CURRENT_SESSION_ID.set(sessionId);
+    }
+
+    public static Optional<Long> getCurrentSessionId() {
+        return Optional.ofNullable(CURRENT_SESSION_ID.get());
+    }
+
+    /**
+     * Immutable copy of the current thread's security context. Used by flows that must
+     * temporarily act as another user (for example public tenant provisioning) and then
+     * restore the caller's context, including role codes.
+     */
+    public record Snapshot(Long userId, Long organizationId, List<String> roleCodes,
+                           Long activeStoreId, Long sessionId) {
+    }
+
+    public static Snapshot snapshot() {
+        List<String> roles = CURRENT_ROLE_CODES.get();
+        return new Snapshot(
+                CURRENT_USER_ID.get(),
+                CURRENT_ORGANIZATION_ID.get(),
+                roles == null ? List.of() : List.copyOf(roles),
+                CURRENT_ACTIVE_STORE_ID.get(),
+                CURRENT_SESSION_ID.get()
+        );
+    }
+
+    public static void restore(Snapshot snapshot) {
+        clear();
+        if (snapshot == null) {
+            return;
+        }
+        set(snapshot.userId(), snapshot.organizationId(), snapshot.roleCodes(), snapshot.activeStoreId());
+        if (snapshot.sessionId() != null) {
+            setCurrentSessionId(snapshot.sessionId());
+        }
     }
 
     public static boolean isSuperAdmin() {
@@ -100,5 +145,6 @@ public final class CurrentUserContext {
         CURRENT_ORGANIZATION_ID.remove();
         CURRENT_ROLE_CODES.remove();
         CURRENT_ACTIVE_STORE_ID.remove();
+        CURRENT_SESSION_ID.remove();
     }
 }

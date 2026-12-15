@@ -1,18 +1,27 @@
 package com.none.erp.payment.presentation.rest;
 
-import com.none.erp.payment.application.dto.PaymentRefundDto.*;
+import com.none.erp.payment.application.dto.PaymentRefundDto.AuthorizeRefundRequest;
+import com.none.erp.payment.application.dto.PaymentRefundDto.CreateRefundRequest;
+import com.none.erp.payment.application.dto.PaymentRefundDto.RefundResponse;
+import com.none.erp.payment.application.dto.PaymentRefundDto.UpdateRefundRequest;
 import com.none.erp.payment.application.service.RefundService;
 import com.none.erp.shared.application.dto.PageResponse;
-
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.web.bind.annotation.*;
-
-import java.util.List;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/v1/refunds")
@@ -42,20 +51,6 @@ public class RefundController {
         return ResponseEntity.ok(refundService.getRefundById(id));
     }
 
-    @GetMapping("/sale/{saleId}")
-    @PreAuthorize("hasAuthority('refunds:read')")
-    @Operation(summary = "Get all refunds for a specific sale")
-    public ResponseEntity<List<RefundResponse>> getBySaleId(@PathVariable Long saleId) {
-        return ResponseEntity.ok(refundService.getRefundsBySaleId(saleId));
-    }
-
-    @GetMapping("/payment/{paymentId}")
-    @PreAuthorize("hasAuthority('refunds:read')")
-    @Operation(summary = "Get all refunds for a specific payment")
-    public ResponseEntity<List<RefundResponse>> getByPaymentId(@PathVariable Long paymentId) {
-        return ResponseEntity.ok(refundService.getRefundsByPaymentId(paymentId));
-    }
-
     @GetMapping
     @PreAuthorize("hasAuthority('refunds:read')")
     @Operation(summary = "List all refunds with pagination and search filtering")
@@ -63,7 +58,6 @@ public class RefundController {
             @RequestParam(required = false) String search,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        
         return ResponseEntity.ok(refundService.getAllRefunds(search, page, size));
     }
 
@@ -86,10 +80,10 @@ public class RefundController {
 
     @PostMapping("/{id}/authorize")
     @PreAuthorize("hasAuthority('refunds:authorize')")
+    @Operation(summary = "Approve or reject a pending refund")
     public ResponseEntity<RefundResponse> authorizeRefund(
             @PathVariable Long id,
-            @Valid @RequestBody
-            AuthorizeRefundRequest request) {
+            @Valid @RequestBody AuthorizeRefundRequest request) {
         return ResponseEntity.ok(refundService.authorize(id, request.approved(), request.reason()));
     }
 }

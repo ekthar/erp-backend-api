@@ -23,6 +23,19 @@ public final class StockTransferExceptions {
         }
     }
 
+    public static class DestinationStoreMismatch extends RuntimeException {
+        public DestinationStoreMismatch(Long warehouseId, Long storeId) {
+            super("Destination warehouse " + warehouseId
+                    + " does not belong to the destination branch (store) " + storeId);
+        }
+    }
+
+    public static class BranchTransferSameStore extends RuntimeException {
+        public BranchTransferSameStore() {
+            super("Destination branch equals the source branch; omit toStoreId for intra-branch transfers");
+        }
+    }
+
     public static class SameWarehouse extends RuntimeException {
         public SameWarehouse() {
             super("Source and destination warehouses must be different");

@@ -1,14 +1,13 @@
 package com.none.erp.payment.infrastructure.persistence.jooq;
 
 import com.none.erp.payment.application.dto.PaymentDto.PageResult;
-import com.none.erp.payment.application.dto.PaymentRefundDto;
+import com.none.erp.payment.domain.enums.RefundStatus;
 import com.none.erp.payment.domain.model.Refund;
 import com.none.erp.payment.domain.repository.RefundRepository;
 import org.jooq.*;
 import org.jooq.Record;
 import org.jooq.impl.DSL;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -26,13 +25,20 @@ public class JooqRefundRepository implements RefundRepository {
     private final Field<Long> saleIdField = field("sale_id", Long.class);
     private final Field<Long> paymentIdField = field("payment_id", Long.class);
     private final Field<String> statusField = field("status", String.class);
+    /**
+     * Statuses that count against the remaining-refundable cap. PENDING_AUTHORIZATION is
+     * excluded because it is only a request, while FAILED and REJECTED never moved money.
+     */
+    private static final List<String> CAP_CONTRIBUTING_STATUSES = List.of(
+            RefundStatus.APPROVED.code(),
+            RefundStatus.PROCESSING.code(),
+            RefundStatus.PROCESSED.code());
 
     public JooqRefundRepository(DSLContext dsl) {
         this.dsl = dsl;
     }
 
     @Override
-    @Transactional
     public Refund save(Refund refund) {
         Record record = dsl.insertInto(REFUNDS)
                 .set(field("organization_id"), refund.getOrganizationId())
@@ -45,6 +51,9 @@ public class JooqRefundRepository implements RefundRepository {
                 .set(field("refunded_at"), refund.getRefundedAt())
                 .returning(field("id"))
                 .fetchOne();
+        if (record == null) {
+            throw new IllegalStateException("Refund insert did not return the generated id");
+        }
 
         return new Refund(
                 record.get(field("id"), Long.class),
@@ -126,7 +135,6 @@ public class JooqRefundRepository implements RefundRepository {
     }
 
     @Override
-    @Transactional
     public void update(Long id, Refund refund) {
         dsl.update(REFUNDS)
                 .set(field("organization_id"), refund.getOrganizationId())
@@ -142,7 +150,6 @@ public class JooqRefundRepository implements RefundRepository {
     }
 
     @Override
-    @Transactional
     public void deleteById(Long id) {
         dsl.deleteFrom(REFUNDS)
                 .where(field("id").eq(id))
@@ -179,7 +186,7 @@ public class JooqRefundRepository implements RefundRepository {
         BigDecimal total = dsl.select(DSL.coalesce(DSL.sum(amountField), BigDecimal.ZERO))
                 .from(REFUNDS)
                 .where(saleIdField.eq(saleId))
-                .and(statusField.eq(PaymentRefundDto.RefundStatus.APPROVED.name()))
+                .and(statusField.in(CAP_CONTRIBUTING_STATUSES))
                 .fetchOne(0, BigDecimal.class);
 
         return Optional.of(total != null ? total : BigDecimal.ZERO);
@@ -194,7 +201,7 @@ public class JooqRefundRepository implements RefundRepository {
         BigDecimal total = dsl.select(DSL.coalesce(DSL.sum(amountField), BigDecimal.ZERO))
                 .from(REFUNDS)
                 .where(paymentIdField.eq(paymentId))
-                .and(statusField.eq(PaymentRefundDto.RefundStatus.APPROVED.name()))
+                .and(statusField.in(CAP_CONTRIBUTING_STATUSES))
                 .fetchOne(0, BigDecimal.class);
 
         return Optional.of(total != null ? total : BigDecimal.ZERO);
@@ -228,14 +235,13 @@ public class JooqRefundRepository implements RefundRepository {
         );
     }
 
-    
     public Optional<BigDecimal> findTotalRefundedAmountBySaleId(Long saleId, Long organizationId) {
         Field<BigDecimal> amountField = field("amount", BigDecimal.class);
         BigDecimal total = dsl.select(DSL.coalesce(DSL.sum(amountField), BigDecimal.ZERO))
                 .from(REFUNDS)
                 .where(saleIdField.eq(saleId))
                 .and(DSL.field("organization_id", Long.class).eq(organizationId))
-                .and(statusField.eq(PaymentRefundDto.RefundStatus.APPROVED.name()))
+                .and(statusField.in(CAP_CONTRIBUTING_STATUSES))
                 .fetchOne(0, BigDecimal.class);
         return Optional.of(total != null ? total : BigDecimal.ZERO);
     }
@@ -247,7 +253,7 @@ public class JooqRefundRepository implements RefundRepository {
                 .from(REFUNDS)
                 .where(paymentIdField.eq(paymentId))
                 .and(DSL.field("organization_id", Long.class).eq(organizationId))
-                .and(statusField.eq(PaymentRefundDto.RefundStatus.APPROVED.name()))
+                .and(statusField.in(CAP_CONTRIBUTING_STATUSES))
                 .fetchOne(0, BigDecimal.class);
         return Optional.of(total != null ? total : BigDecimal.ZERO);
     }
@@ -271,13 +277,19 @@ public class JooqRefundRepository implements RefundRepository {
     }
 
     @Override
-    @Transactional
+    public void lockRefundCapKey(Long organizationId, Long paymentId, Long saleId) {
+        String lockKey = organizationId + ":refund-cap:"
+                + (paymentId != null ? "payment:" + paymentId : "sale:" + saleId);
+        dsl.fetch("SELECT pg_advisory_xact_lock(hashtext(?))", lockKey);
+    }
+
+    @Override
     public boolean claimApprovedForProcessing(Long refundId, Long organizationId) {
         return dsl.update(REFUNDS)
-                .set(statusField, "PROCESSING")
+                .set(statusField, RefundStatus.PROCESSING.code())
                 .where(field("id", Long.class).eq(refundId))
                 .and(DSL.field("organization_id", Long.class).eq(organizationId))
-                .and(statusField.eq(PaymentRefundDto.RefundStatus.APPROVED.name()))
+                .and(statusField.eq(RefundStatus.APPROVED.code()))
                 .execute() == 1;
     }
 }

@@ -9,6 +9,9 @@ import com.none.erp.product.application.dto.ProductDto;
 import com.none.erp.product.application.dto.ProductExcelDto;
 import com.none.erp.product.domain.exception.ProductAlreadyExistsException;
 import com.none.erp.product.domain.exception.ProductExcelImportExceptions;
+import com.none.erp.product.domain.model.CategoryResolutionStatus;
+import com.none.erp.product.domain.model.ImportBatchStatus;
+import com.none.erp.product.domain.model.ImportRowStatus;
 import com.none.erp.product.domain.repository.ProductImportRepository;
 import com.none.erp.product.domain.repository.ProductRepository;
 import com.none.erp.shared.infrastructure.audit.AuditLogWriter;
@@ -36,7 +39,6 @@ import java.time.OffsetDateTime;
 import java.time.Duration;
 import java.util.UUID;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -45,6 +47,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
+import com.none.erp.shared.domain.type.ActionType;
 
 @Service
 public class ProductExcelService {
@@ -91,7 +94,7 @@ public class ProductExcelService {
         String commitToken = UUID.randomUUID().toString();
         OffsetDateTime now = OffsetDateTime.now();
         ProductExcelDto.PreviewResponse response = new ProductExcelDto.PreviewResponse(
-                null, "PREVIEWED", hash, commitToken, rows.size(), importable, warnings, rejected, rows, groups);
+                null, ImportBatchStatus.PREVIEWED.code(), hash, commitToken, rows.size(), importable, warnings, rejected, rows, groups);
         try {
             Long id = importRepository.createPreview(
                     organizationId,
@@ -134,11 +137,11 @@ public class ProductExcelService {
         Long organizationId = requiredOrganizationId();
         ProductImportRepository.ImportBatch batch = importRepository.findByIdAndOrganizationId(id, organizationId)
                 .orElseThrow(() -> new ProductExcelImportExceptions.ImportNotFound(id));
-        if ("COMMITTED".equals(batch.status())) {
+        if (ImportBatchStatus.COMMITTED.code().equals(batch.status())) {
             return new ProductExcelDto.CommitResponse(id, batch.status(), batch.committedRows(), batch.skippedRows(),
                     "Import was already committed");
         }
-        if (!"PREVIEWED".equals(batch.status())) {
+        if (!ImportBatchStatus.PREVIEWED.code().equals(batch.status())) {
             throw new ProductExcelImportExceptions.ImportNotCommitable(id, batch.status());
         }
         if (commitToken == null || !sha256Hex(commitToken).equals(batch.commitToken())) {
@@ -192,7 +195,7 @@ public class ProductExcelService {
         if (!importRepository.markCommitted(id, organizationId, committed, skipped, OffsetDateTime.now())) {
             throw new ProductExcelImportExceptions.ImportNotCommitable(id, "CONCURRENT_UPDATE");
         }
-        return new ProductExcelDto.CommitResponse(id, "COMMITTED", committed, skipped,
+        return new ProductExcelDto.CommitResponse(id, ImportBatchStatus.COMMITTED.code(), committed, skipped,
                 "Valid product rows were imported; existing and invalid rows were left unchanged");
     }
 
@@ -220,7 +223,7 @@ public class ProductExcelService {
 
         ProductImportRepository.ImportBatch batch = importRepository.findByIdAndOrganizationId(id, organizationId)
                 .orElseThrow(() -> new ProductExcelImportExceptions.ImportNotFound(id));
-        if (!"PREVIEWED".equals(batch.status())) {
+        if (!ImportBatchStatus.PREVIEWED.code().equals(batch.status())) {
             throw new ProductExcelImportExceptions.ImportNotCommitable(id, batch.status());
         }
         if (batch.previewVersion() != request.expectedPreviewVersion()) {
@@ -243,7 +246,7 @@ public class ProductExcelService {
         int rejected = updatedRows.size() - importable;
         long nextVersion = batch.previewVersion() + 1;
         ProductExcelDto.PreviewResponse updated = new ProductExcelDto.PreviewResponse(
-                id, "PREVIEWED", current.fileHash(), null, current.totalRows(), importable,
+                id, ImportBatchStatus.PREVIEWED.code(), current.fileHash(), null, current.totalRows(), importable,
                 warnings, rejected, updatedRows, duplicateGroups(updatedRows), nextVersion);
         try {
             boolean saved = importRepository.updateCategoryAssignment(
@@ -260,7 +263,7 @@ public class ProductExcelService {
                 details.put("categoryId", category.getId());
                 details.put("subcategoryId", subcategory == null ? null : subcategory.getId());
                 auditLogWriter.write(organizationId, CurrentUserContext.getCurrentUserId().orElse(null),
-                        "PRODUCT_IMPORT_BATCH", id, "CATEGORY_BULK_ASSIGN", current.fileHash(),
+                        "PRODUCT_IMPORT_BATCH", id, ActionType.CATEGORY_BULK_ASSIGN.name(), current.fileHash(),
                         objectMapper.writeValueAsString(details));
             }
             return updated;
@@ -269,30 +272,55 @@ public class ProductExcelService {
         }
     }
 
-    // TODO(pagination): filtering/sorting runs against the serialized preview held
-    //  in memory. Acceptable at the current MAX_ROWS=5_000 ceiling; once imports grow,
-    //  product_import_rows should become the query source for true server-side
-    //  pagination instead.
+    /**
+     * Server-side filtered, sorted, paginated query over the persisted import rows.
+     * Filtering, sorting, aggregate counters, and duplicate groups are computed in SQL
+     * against {@code product_import_rows} (see {@link ProductImportRepository#queryRows}),
+     * so the response no longer depends on deserializing the potentially large preview
+     * blob and scales past the original in-memory {@code MAX_ROWS} ceiling.
+     */
     @Transactional(readOnly = true)
     public ProductExcelDto.PreviewResponse queryRows(Long id, ProductExcelDto.PreviewQuery query) {
-        ProductExcelDto.PreviewResponse preview = getPreview(id);
+        Long organizationId = requiredOrganizationId();
+        ProductImportRepository.ImportBatch batch = importRepository.findByIdAndOrganizationId(id, organizationId)
+                .orElseThrow(() -> new ProductExcelImportExceptions.ImportNotFound(id));
         ProductExcelDto.PreviewQuery effective = query == null
                 ? new ProductExcelDto.PreviewQuery(0, 100, null, null, null, null, "rowNumber", "asc")
                 : query;
         int page = Math.max(0, effective.page());
         int size = effective.size() <= 0 ? 100 : Math.min(effective.size(), 100);
-        List<ProductExcelDto.RowResult> filtered = preview.rows().stream()
-                .filter(row -> matches(row, effective))
-                .sorted(rowComparator(effective.sortBy(), effective.direction()))
+        boolean descending = "desc".equalsIgnoreCase(effective.direction());
+        ProductImportRepository.RowPage result = importRepository.queryRows(id, organizationId,
+                blankToNull(effective.status()), blankToNull(effective.sku()), blankToNull(effective.name()),
+                blankToNull(effective.categoryStatus()), effective.sortBy(), descending, (long) page * size, size);
+        List<ProductExcelDto.RowResult> rows = result.rows().stream().map(this::toRowResult).toList();
+        List<ProductExcelDto.DuplicateGroup> groups = result.duplicateGroups().stream()
+                .map(group -> new ProductExcelDto.DuplicateGroup(group.type(), group.normalizedValue(), group.rowNumbers()))
                 .toList();
-        int from = (int) Math.min((long) page * size, filtered.size());
-        int to = Math.min(from + size, filtered.size());
-        List<ProductExcelDto.RowResult> pageRows = filtered.subList(from, to);
-        int importable = importableCount(filtered);
-        int warnings = warningCount(filtered);
-        return new ProductExcelDto.PreviewResponse(preview.importBatchId(), preview.status(), preview.fileHash(),
-                null, filtered.size(), importable, warnings, filtered.size() - importable,
-                pageRows, duplicateGroups(filtered), preview.previewVersion());
+        int total = (int) result.totalRows();
+        int importable = (int) result.importableRows();
+        return new ProductExcelDto.PreviewResponse(id, batch.status(), batch.fileHash(), null,
+                total, importable, (int) result.warningRows(), total - importable, rows, groups, batch.previewVersion());
+    }
+
+    private ProductExcelDto.RowResult toRowResult(ProductImportRepository.QueryRow row) {
+        List<ProductExcelDto.RowIssue> errors = toRowIssues(row.errors());
+        List<ProductExcelDto.RowIssue> warnings = toRowIssues(row.warnings());
+        return new ProductExcelDto.RowResult(row.rowNumber(), row.status(), row.sku(), row.name(), row.description(),
+                row.productType(), row.trackBatch(), row.trackSerial(), row.trackExpiry(), row.manualBarcode(),
+                errors, warnings, row.classificationCategoryId(), row.categoryId(), row.categoryCode(),
+                row.categoryName(), row.subcategoryId(), row.subcategoryCode(), row.subcategoryName(),
+                row.categoryStatus());
+    }
+
+    private static List<ProductExcelDto.RowIssue> toRowIssues(List<ProductImportRepository.RowIssue> issues) {
+        return issues.stream()
+                .map(issue -> new ProductExcelDto.RowIssue(issue.rowNumber(), issue.column(), issue.code(), issue.message()))
+                .toList();
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 
     private static int importableCount(List<ProductExcelDto.RowResult> rows) {
@@ -305,43 +333,24 @@ public class ProductExcelService {
                 .count();
     }
 
+    private static String rowStatus(List<ProductExcelDto.RowIssue> errors, List<ProductExcelDto.RowIssue> warnings) {
+        if (!errors.isEmpty()) {
+            return ImportRowStatus.REJECTED.code();
+        }
+        return warnings.isEmpty() ? ImportRowStatus.IMPORTABLE.code() : ImportRowStatus.IMPORTABLE_WITH_WARNING.code();
+    }
+
     private ProductExcelDto.RowResult withClassification(ProductExcelDto.RowResult row, Category category, Category subcategory) {
         List<ProductExcelDto.RowIssue> errors = row.errors().stream()
                 .filter(issue -> !issue.column().toLowerCase(Locale.ROOT).contains("category"))
                 .toList();
         Long classificationId = subcategory == null ? category.getId() : subcategory.getId();
-        String status = errors.isEmpty()
-                ? (row.warnings().isEmpty() ? "IMPORTABLE" : "IMPORTABLE_WITH_WARNING")
-                : "REJECTED";
+        String status = rowStatus(errors, row.warnings());
         return new ProductExcelDto.RowResult(row.rowNumber(), status, row.sku(), row.name(), row.description(),
                 row.productType(), row.trackBatch(), row.trackSerial(), row.trackExpiry(), row.manualBarcode(),
                 errors, row.warnings(), classificationId, category.getId(), category.getCode(), category.getName(),
                 subcategory == null ? null : subcategory.getId(), subcategory == null ? null : subcategory.getCode(),
-                subcategory == null ? null : subcategory.getName(), "ASSIGNED");
-    }
-
-    private boolean matches(ProductExcelDto.RowResult row, ProductExcelDto.PreviewQuery query) {
-        return contains(row.status(), query.status())
-                && contains(row.sku(), query.sku())
-                && contains(row.name(), query.name())
-                && contains(row.categoryStatus(), query.categoryStatus());
-    }
-
-    private boolean contains(String value, String filter) {
-        return filter == null || filter.isBlank() || (value != null && value.toLowerCase(Locale.ROOT).contains(filter.trim().toLowerCase(Locale.ROOT)));
-    }
-
-    private Comparator<ProductExcelDto.RowResult> rowComparator(String sortBy, String direction) {
-        Comparator<ProductExcelDto.RowResult> comparator = switch (sortBy == null ? "rowNumber" : sortBy) {
-            case "sku" -> Comparator.comparing(ProductExcelDto.RowResult::sku, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER));
-            case "name" -> Comparator.comparing(ProductExcelDto.RowResult::name, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER));
-            case "status" -> Comparator.comparing(ProductExcelDto.RowResult::status, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER));
-            case "categoryStatus" -> Comparator.comparing(ProductExcelDto.RowResult::categoryStatus, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER));
-            case "categoryName" -> Comparator.comparing(ProductExcelDto.RowResult::categoryName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER));
-            case "subcategoryName" -> Comparator.comparing(ProductExcelDto.RowResult::subcategoryName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER));
-            default -> Comparator.comparingInt(ProductExcelDto.RowResult::rowNumber);
-        };
-        return "desc".equalsIgnoreCase(direction) ? comparator.reversed() : comparator;
+                subcategory == null ? null : subcategory.getName(), CategoryResolutionStatus.ASSIGNED.code());
     }
 
     @Transactional(readOnly = true)
@@ -451,7 +460,6 @@ public class ProductExcelService {
     private ParsedRow parseRow(Row row, Map<String, Integer> columns) {
         int rowNumber = row.getRowNum() + 1;
         List<ProductExcelDto.RowIssue> errors = new ArrayList<>();
-        List<ProductExcelDto.RowIssue> warnings = new ArrayList<>();
         String sku = text(cell(row, columns, "SKU"), rowNumber, "SKU", errors);
         String name = text(cell(row, columns, "Name"), rowNumber, "Name", errors);
         String description = nullableText(cell(row, columns, "Description"), rowNumber, "Description", errors);
@@ -479,7 +487,7 @@ public class ProductExcelService {
         }
         return new ParsedRow(rowNumber, sku, name, description, productType, trackBatch, trackSerial, trackExpiry,
                 manualBarcode, categoryCode, categoryName, subcategoryCode, subcategoryName,
-                List.copyOf(errors), List.copyOf(warnings));
+                List.copyOf(errors), List.of());
     }
 
     private List<ProductExcelDto.RowResult> finalizeRows(List<ParsedRow> parsed, Long organizationId) {
@@ -515,9 +523,7 @@ public class ProductExcelService {
                 warnings.add(issue(parsedRow.rowNumber(), "Name", "POSSIBLE_DUPLICATE_NAME",
                         "A product with the same name already exists"));
             }
-            String status = errors.isEmpty()
-                    ? (warnings.isEmpty() ? "IMPORTABLE" : "IMPORTABLE_WITH_WARNING")
-                    : "REJECTED";
+            String status = rowStatus(errors, warnings);
             rows.add(new ProductExcelDto.RowResult(parsedRow.rowNumber(), status, parsedRow.sku(), parsedRow.name(),
                     parsedRow.description(), parsedRow.productType(), parsedRow.trackBatch(), parsedRow.trackSerial(),
                     parsedRow.trackExpiry(), parsedRow.manualBarcode(), List.copyOf(errors), List.copyOf(warnings),
@@ -558,53 +564,53 @@ public class ProductExcelService {
                                                        List<ProductExcelDto.RowIssue> errors,
                                                        List<ProductExcelDto.RowIssue> warnings) {
         if (categoryCode == null && categoryName == null && subcategoryCode == null && subcategoryName == null) {
-            return new ClassificationResult(null, null, null, null, null, null, null, "MISSING");
+            return new ClassificationResult(null, null, null, null, null, null, null, CategoryResolutionStatus.MISSING.code());
         }
         if (categoryCode == null && categoryName == null) {
             errors.add(issue(rowNumber, "Category", "CATEGORY_REQUIRED", "Category is required when a subcategory is supplied"));
-            return new ClassificationResult(null, null, null, null, null, subcategoryCode, subcategoryName, "NOT_FOUND");
+            return new ClassificationResult(null, null, null, null, null, subcategoryCode, subcategoryName, CategoryResolutionStatus.NOT_FOUND.code());
         }
         if (categoryCode == null && nameMatchesMultiple(categories, categoryName)) {
             errors.add(issue(rowNumber, "Category", "CATEGORY_AMBIGUOUS", "Category name matches multiple categories; provide a category code or select one in preview"));
-            return new ClassificationResult(null, null, categoryCode, categoryName, null, subcategoryCode, subcategoryName, "AMBIGUOUS");
+            return new ClassificationResult(null, null, null, categoryName, null, subcategoryCode, subcategoryName, CategoryResolutionStatus.AMBIGUOUS.code());
         }
         Category category = resolveCategory(categories, categoryCode, categoryName);
         if (category == null) {
             errors.add(issue(rowNumber, "Category", "CATEGORY_NOT_FOUND", "Category could not be resolved in the current organization"));
-            return new ClassificationResult(null, null, categoryCode, categoryName, null, subcategoryCode, subcategoryName, "NOT_FOUND");
+            return new ClassificationResult(null, null, categoryCode, categoryName, null, subcategoryCode, subcategoryName, CategoryResolutionStatus.NOT_FOUND.code());
         }
         if (!category.isActive()) {
             errors.add(issue(rowNumber, "Category", "CATEGORY_INACTIVE", "Category is inactive"));
             return new ClassificationResult(null, category.getId(), category.getCode(), category.getName(), null,
-                    subcategoryCode, subcategoryName, "INACTIVE");
+                    subcategoryCode, subcategoryName, CategoryResolutionStatus.INACTIVE.code());
         }
         if (subcategoryCode == null && subcategoryName == null) {
             return new ClassificationResult(category.getId(), category.getId(), category.getCode(), category.getName(),
-                    null, null, null, "ASSIGNED");
+                    null, null, null, CategoryResolutionStatus.ASSIGNED.code());
         }
         if (subcategoryCode == null && nameMatchesMultiple(categories, subcategoryName)) {
             errors.add(issue(rowNumber, "Subcategory", "SUBCATEGORY_AMBIGUOUS", "Subcategory name matches multiple categories; provide a subcategory code or select one in preview"));
             return new ClassificationResult(null, category.getId(), category.getCode(), category.getName(), null,
-                    subcategoryCode, subcategoryName, "AMBIGUOUS");
+                    null, subcategoryName, CategoryResolutionStatus.AMBIGUOUS.code());
         }
         Category subcategory = resolveCategory(categories, subcategoryCode, subcategoryName);
         if (subcategory == null) {
             errors.add(issue(rowNumber, "Subcategory", "SUBCATEGORY_NOT_FOUND", "Subcategory could not be resolved in the current organization"));
             return new ClassificationResult(null, category.getId(), category.getCode(), category.getName(), null,
-                    subcategoryCode, subcategoryName, "NOT_FOUND");
+                    subcategoryCode, subcategoryName, CategoryResolutionStatus.NOT_FOUND.code());
         }
         if (!subcategory.isActive()) {
             errors.add(issue(rowNumber, "Subcategory", "SUBCATEGORY_INACTIVE", "Subcategory is inactive"));
             return new ClassificationResult(null, category.getId(), category.getCode(), category.getName(), subcategory.getId(),
-                    subcategory.getCode(), subcategory.getName(), "INACTIVE");
+                    subcategory.getCode(), subcategory.getName(), CategoryResolutionStatus.INACTIVE.code());
         }
         if (!category.getId().equals(subcategory.getParentId())) {
             errors.add(issue(rowNumber, "Subcategory", "SUBCATEGORY_NOT_CHILD", "Subcategory does not belong to the selected category"));
             return new ClassificationResult(null, category.getId(), category.getCode(), category.getName(), subcategory.getId(),
-                    subcategory.getCode(), subcategory.getName(), "INVALID_PARENT");
+                    subcategory.getCode(), subcategory.getName(), CategoryResolutionStatus.INVALID_PARENT.code());
         }
         return new ClassificationResult(subcategory.getId(), category.getId(), category.getCode(), category.getName(),
-                subcategory.getId(), subcategory.getCode(), subcategory.getName(), "ASSIGNED");
+                subcategory.getId(), subcategory.getCode(), subcategory.getName(), CategoryResolutionStatus.ASSIGNED.code());
     }
 
     private boolean nameMatchesMultiple(CategoryIndex categories, String name) {
@@ -652,9 +658,7 @@ public class ProductExcelService {
             if (row.manualBarcode() != null && barcodeGroups.getOrDefault(row.manualBarcode().toLowerCase(Locale.ROOT), List.of()).size() > 1) {
                 errors.add(issue(row.rowNumber(), "Manual Barcode", "DUPLICATE_BARCODE_IN_FILE", "Manual barcode occurs more than once in this workbook"));
             }
-            String status = errors.isEmpty()
-                    ? (row.warnings().isEmpty() ? "IMPORTABLE" : "IMPORTABLE_WITH_WARNING")
-                    : "REJECTED";
+            String status = rowStatus(errors, row.warnings());
             changed.add(new ProductExcelDto.RowResult(row.rowNumber(), status, row.sku(), row.name(), row.description(),
                     row.productType(), row.trackBatch(), row.trackSerial(), row.trackExpiry(), row.manualBarcode(),
                     List.copyOf(errors), row.warnings(), row.classificationCategoryId(), row.categoryId(), row.categoryCode(),

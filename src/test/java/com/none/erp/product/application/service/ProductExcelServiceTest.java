@@ -273,7 +273,8 @@ class ProductExcelServiceTest {
 
     private ProductDto.ProductResponse productResponse(long id, String sku) {
         return new ProductDto.ProductResponse(id, 42L, sku, "Rice", null, null, null, "FOOD",
-                false, false, false, true, 0L, OffsetDateTime.now(), OffsetDateTime.now());
+                false, false, false, true, 0L, OffsetDateTime.now(), OffsetDateTime.now(),
+                false, null, null);
     }
 
     private ProductImportRepository.ImportBatch batch(String status, List<ProductExcelDto.RowResult> rows,

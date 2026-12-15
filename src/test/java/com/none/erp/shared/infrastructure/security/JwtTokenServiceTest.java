@@ -45,4 +45,51 @@ class JwtTokenServiceTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("expiration must be positive");
     }
+
+    @Test
+    void issuedTokenCarriesUniqueTokenId() {
+        JwtTokenService service = new JwtTokenService(SECRET, 900_000L);
+
+        String first = service.generateAccessToken(7L, 42L, "u", List.of("R"), List.of(), null);
+        String second = service.generateAccessToken(7L, 42L, "u", List.of("R"), List.of(), null);
+
+        assertThat(service.extractTokenId(first)).isNotBlank();
+        assertThat(service.extractTokenId(first)).isNotEqualTo(service.extractTokenId(second));
+    }
+
+    @Test
+    void tokenFromAnotherIssuerOrAudienceIsRejected() {
+        JwtTokenService issuer = new JwtTokenService(SECRET, 900_000L, "", "issuer-a", "aud-a");
+        JwtTokenService validator = new JwtTokenService(SECRET, 900_000L, "", "issuer-b", "aud-b");
+
+        String token = issuer.generateAccessToken(7L, 42L, "u", List.of("R"), List.of(), null);
+
+        // Same signing key, but issuer and audience do not match the validator's required values.
+        assertThat(validator.validateToken(token)).isFalse();
+    }
+
+    @Test
+    void tokenSignedByPreviousKeyStillValidatesAfterRotation() {
+        String oldSecret = "previous-secret-that-is-at-least-32-characters";
+        String newSecret = "current-secret-that-is-at-least-32-characters!!";
+
+        // Before rotation the old secret was active and signed this token.
+        JwtTokenService beforeRotation = new JwtTokenService(oldSecret, 900_000L);
+        String token = beforeRotation.generateAccessToken(7L, 42L, "u", List.of("R"), List.of(), null);
+
+        // After rotation the new secret is active and the old one is kept for verification only.
+        JwtTokenService afterRotation = new JwtTokenService(newSecret, 900_000L, oldSecret, "none-erp", "none-erp-api");
+        assertThat(afterRotation.validateToken(token)).isTrue();
+        assertThat(afterRotation.extractUserId(token)).isEqualTo(7L);
+    }
+
+    @Test
+    void tokenSignedByAnUnknownKeyIsRejected() {
+        String strangerSecret = "stranger-secret-that-is-at-least-32-characters!";
+        JwtTokenService stranger = new JwtTokenService(strangerSecret, 900_000L);
+        String token = stranger.generateAccessToken(7L, 42L, "u", List.of("R"), List.of(), null);
+
+        JwtTokenService validator = new JwtTokenService(SECRET, 900_000L);
+        assertThat(validator.validateToken(token)).isFalse();
+    }
 }

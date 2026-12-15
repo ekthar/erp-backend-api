@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.none.erp.variant.domain.exception.VariantExceptions;
 import com.none.erp.variant.domain.model.Variant;
 import com.none.erp.variant.domain.repository.VariantRepository;
+import com.none.erp.shared.infrastructure.persistence.JooqConditions;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Field;
@@ -77,7 +78,7 @@ public class JooqVariantRepository implements VariantRepository {
         return dsl.fetchExists(
                 dsl.selectFrom(table("products"))
                         .where(field("id", Long.class).eq(productId))
-                        .and(field("organization_id", Long.class).eq(organizationId))
+                        .and(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId))
         );
     }
 
@@ -94,6 +95,7 @@ public class JooqVariantRepository implements VariantRepository {
     public Variant create(Variant variant, String attributesJson) {
         try {
             Record inserted = dsl.insertInto(table("product_variants"))
+                    .set(field("organization_id"), variant.getOrganizationId())
                     .set(field("product_id"), variant.getProductId())
                     .set(field("variant_code"), variant.getVariantCode())
                     .set(field("name"), variant.getName())
@@ -102,6 +104,8 @@ public class JooqVariantRepository implements VariantRepository {
                     .set(field("version"), variant.getVersion())
                     .set(field("created_at"), variant.getCreatedAt())
                     .set(field("updated_at"), variant.getUpdatedAt())
+                    .set(field("created_by"), variant.getCreatedBy())
+                    .set(field("updated_by"), variant.getUpdatedBy())
                     .returning(field("id", Long.class))
                     .fetchOne();
 
@@ -111,6 +115,7 @@ public class JooqVariantRepository implements VariantRepository {
 
             return new Variant(
                     inserted.get("id", Long.class),
+                    variant.getOrganizationId(),
                     variant.getProductId(),
                     variant.getVariantCode(),
                     variant.getName(),
@@ -118,7 +123,9 @@ public class JooqVariantRepository implements VariantRepository {
                     variant.isActive(),
                     variant.getVersion(),
                     variant.getCreatedAt(),
-                    variant.getUpdatedAt()
+                    variant.getUpdatedAt(),
+                    variant.getCreatedBy(),
+                    variant.getUpdatedBy()
             );
         } catch (DataAccessException exception) {
             if (isUniqueViolation(exception)) {
@@ -141,7 +148,9 @@ public class JooqVariantRepository implements VariantRepository {
                 .set(field("is_active"), variant.isActive())
                 .set(field("version"), field("version", Long.class).add(1L))
                 .set(field("updated_at"), variant.getUpdatedAt())
+                .set(field("updated_by"), variant.getUpdatedBy())
                 .where(field("id", Long.class).eq(variant.getId()))
+                .and(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId))
                 .and(organizationProductCondition(field("product_id", Long.class), organizationId))
                 .and(field("version", Long.class).eq(expectedVersion))
                 .execute();
@@ -155,7 +164,7 @@ public class JooqVariantRepository implements VariantRepository {
         return productIdField.in(
                 select(field("id", Long.class))
                         .from(table("products"))
-                        .where(field("organization_id", Long.class).eq(organizationId))
+                        .where(JooqConditions.organizationScope(field("organization_id", Long.class), organizationId))
         );
     }
 
@@ -182,6 +191,7 @@ public class JooqVariantRepository implements VariantRepository {
 
         return new Variant(
                 record.get("id", Long.class),
+                record.get("organization_id", Long.class),
                 record.get("product_id", Long.class),
                 record.get("variant_code", String.class),
                 record.get("name", String.class),
@@ -189,7 +199,9 @@ public class JooqVariantRepository implements VariantRepository {
                 record.get("is_active", Boolean.class),
                 record.get("version", Long.class),
                 record.get("created_at", OffsetDateTime.class),
-                record.get("updated_at", OffsetDateTime.class)
+                record.get("updated_at", OffsetDateTime.class),
+                record.get("created_by", Long.class),
+                record.get("updated_by", Long.class)
         );
     }
 

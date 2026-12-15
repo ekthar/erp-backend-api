@@ -3,7 +3,6 @@ package com.none.erp.user.infrastructure.persistence.jooq;
 import com.none.erp.user.domain.repository.UserStoreRepository;
 import org.jooq.DSLContext;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Optional;
@@ -51,7 +50,6 @@ public class JooqUserStoreRepository implements UserStoreRepository {
     }
 
     @Override
-    @Transactional
     public void assignStoresToUser(Long userId, List<Long> storeIds) {
         if (userId == null || storeIds == null || storeIds.isEmpty()) {
             return;
@@ -70,7 +68,6 @@ public class JooqUserStoreRepository implements UserStoreRepository {
     }
 
     @Override
-    @Transactional
     public void removeAllStoresFromUser(Long userId) {
         if (userId == null) {
             return;

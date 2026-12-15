@@ -1,0 +1,3 @@
+ticket_number,vehicle_number,material,gross_weight,tare_weight,unit,weighed_at
+TKT-0001,KA-01-AB-1234,Paddy,1250.500,320.000,KG,2026-09-03T10:30:00+05:30
+TKT-0002,KA-05-XY-9876,Wheat,980.000,300.500,KG,2026-09-03T11:15:00+05:30

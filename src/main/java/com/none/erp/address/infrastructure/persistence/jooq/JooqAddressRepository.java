@@ -93,7 +93,8 @@ public class JooqAddressRepository implements AddressRepository {
                     .set(field("created_at"), address.getCreatedAt())
                     .set(field("updated_at"), address.getUpdatedAt())
                     .returning(field("id", Long.class))
-                    .fetchOne()
+                    .fetchOptional()
+                    .orElseThrow(() -> new IllegalStateException("Address insert did not return the generated id"))
                     .get("id", Long.class);
 
             return new Address(
@@ -134,6 +135,17 @@ public class JooqAddressRepository implements AddressRepository {
     public boolean deleteById(Long id) {
         return dsl.deleteFrom(table("addresses"))
                 .where(field("id", Long.class).eq(id))
+                .execute() > 0;
+    }
+
+    @Override
+    public boolean deleteByIdAndOrganizationId(Long id, Long organizationId) {
+        if (organizationId == null) {
+            return false;
+        }
+        return dsl.deleteFrom(table("addresses"))
+                .where(field("id", Long.class).eq(id))
+                .and(field("organization_id", Long.class).eq(organizationId))
                 .execute() > 0;
     }
 

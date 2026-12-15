@@ -1,5 +1,6 @@
 package com.none.erp.register.application.service;
 
+import com.none.erp.shared.domain.security.DataScopeType;
 import com.none.erp.payment.application.dto.PaymentDto;
 import com.none.erp.payment.application.dto.PaymentRefundDto;
 import com.none.erp.payment.domain.model.Refund;
@@ -9,7 +10,6 @@ import com.none.erp.register.domain.repository.RegisterRepository;
 import com.none.erp.shared.application.dto.PageResponse;
 import com.none.erp.shared.application.dto.ResponseDto;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
-import com.none.erp.shared.infrastructure.security.DataScopeEvaluator;
 import com.none.erp.shared.infrastructure.security.SecurityUtils;
 import com.none.erp.store.domain.repository.StoreRepository;
 import org.springframework.stereotype.Service;
@@ -82,7 +82,7 @@ public class RegisterService {
         storeRepository.findByIdAndOrganizationId(storeId, organizationId)
                 .orElseThrow(() -> new IllegalArgumentException("Invalid store or access denied."));
 
-        DataScopeEvaluator.ScopeType evaluatedScope = securityUtils.resolveDataScopeForPermission("registers:read");
+        DataScopeType evaluatedScope = securityUtils.resolveDataScopeForPermission("registers:read");
 
         int offset = page * size;
         ResponseDto.PageResult<Register> pageResult = registerRepository.findAllByStoreId(organizationId, storeId, search, size, offset, evaluatedScope);

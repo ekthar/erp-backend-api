@@ -9,21 +9,26 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authorization.AuthorizationDeniedException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.FieldError;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.time.Instant;
-import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -33,49 +38,66 @@ public class GlobalExceptionHandler {
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     @ExceptionHandler(ExpiredJwtException.class)
-    public ResponseEntity<Map<String, Object>> handleExpiredJwt(
+    public ResponseEntity<ApiErrorResponse> handleExpiredJwt(
             ExpiredJwtException exception,
             HttpServletRequest request
     ) {
-        Map<String, Object> body = new HashMap<>();
-        body.put("timestamp", Instant.now().toString());
-        body.put("status", HttpStatus.UNAUTHORIZED.value());
-        body.put("error", "Unauthorized");
-        body.put("code", "TOKEN_EXPIRED");
-        body.put("message", "JWT token has expired. Please refresh your token.");
-        body.put("path", request.getServletPath());
-        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(body);
+        return responseWithCode(
+                HttpStatus.UNAUTHORIZED,
+                "JWT token has expired. Please refresh your token.",
+                "TOKEN_EXPIRED",
+                request.getRequestURI()
+        );
     }
 
     @ExceptionHandler(JwtException.class)
-    public ResponseEntity<Map<String, Object>> handleJwt(
+    public ResponseEntity<ApiErrorResponse> handleJwt(
             JwtException exception,
             HttpServletRequest request
     ) {
-        Map<String, Object> body = new HashMap<>();
-        body.put("timestamp", Instant.now().toString());
-        body.put("status", HttpStatus.UNAUTHORIZED.value());
-        body.put("error", "Unauthorized");
-        body.put("code", "INVALID_TOKEN");
-        body.put("message", "Invalid authentication token signature or format.");
-        body.put("path", request.getServletPath());
-        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(body);
+        return responseWithCode(
+                HttpStatus.UNAUTHORIZED,
+                "Invalid authentication token signature or format.",
+                "INVALID_TOKEN",
+                request.getRequestURI()
+        );
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<Map<String, Object>> handleValidation(
-            MethodArgumentNotValidException exception
+    public ResponseEntity<ApiErrorResponse> handleValidation(
+            MethodArgumentNotValidException exception,
+            HttpServletRequest request
     ) {
         Map<String, String> errors = new HashMap<>();
         for (FieldError fieldError : exception.getBindingResult().getFieldErrors()) {
             errors.put(fieldError.getField(), fieldError.getDefaultMessage());
         }
 
-        Map<String, Object> body = new HashMap<>();
-        body.put("status", HttpStatus.BAD_REQUEST.value());
-        body.put("error", "Validation Failed");
-        body.put("errors", errors);
-        return ResponseEntity.badRequest().body(body);
+        return ResponseEntity.badRequest().body(ApiErrorResponse.of(
+                HttpStatus.BAD_REQUEST.value(),
+                "Validation Failed",
+                "One or more request fields are invalid.",
+                request.getRequestURI(),
+                errors
+        ));
+    }
+
+    /**
+     * Licensing subscription gate: thrown by {@code LicensingContract.assertSubscriptionAllowsTransactions}
+     * (e.g. from sale draft creation) when the tenant's subscription state blocks new
+     * transactions. 409 CONFLICT, same semantics as the licensing module's own QuotaExceeded.
+     */
+    @ExceptionHandler(com.none.erp.licensing.domain.exception.LicensingExceptions.SubscriptionExpired.class)
+    public ResponseEntity<ApiErrorResponse> handleSubscriptionExpired(
+            com.none.erp.licensing.domain.exception.LicensingExceptions.SubscriptionExpired exception,
+            HttpServletRequest request
+    ) {
+        log.info("Subscription gate blocked operation at {}: {}", request.getRequestURI(), exception.getMessage());
+        return response(
+                HttpStatus.CONFLICT,
+                exception.getMessage(),
+                request.getRequestURI()
+        );
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
@@ -123,6 +145,94 @@ public class GlobalExceptionHandler {
         return response(
                 HttpStatus.BAD_REQUEST,
                 "Missing required request parameter: " + exception.getParameterName(),
+                request.getRequestURI()
+        );
+    }
+
+    @ExceptionHandler(org.springframework.web.multipart.support.MissingServletRequestPartException.class)
+    public ResponseEntity<ApiErrorResponse> handleMissingRequestPart(
+            org.springframework.web.multipart.support.MissingServletRequestPartException exception,
+            HttpServletRequest request
+    ) {
+        return response(
+                HttpStatus.BAD_REQUEST,
+                "Missing required file parameter: '" + exception.getRequestPartName() + "' must be provided.",
+                request.getRequestURI()
+        );
+    }
+
+    @ExceptionHandler(MultipartException.class)
+    public ResponseEntity<ApiErrorResponse> handleMultipart(
+            MultipartException exception,
+            HttpServletRequest request
+    ) {
+        return response(
+                HttpStatus.BAD_REQUEST,
+                "Invalid multipart request: a 'file' part must be provided.",
+                request.getRequestURI()
+        );
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ApiErrorResponse> handleTypeMismatch(
+            MethodArgumentTypeMismatchException exception,
+            HttpServletRequest request
+    ) {
+        return response(
+                HttpStatus.BAD_REQUEST,
+                "Invalid value for parameter '" + exception.getName() + "'.",
+                request.getRequestURI()
+        );
+    }
+
+    @ExceptionHandler(jakarta.validation.ConstraintViolationException.class)
+    public ResponseEntity<ApiErrorResponse> handleConstraintViolation(
+            jakarta.validation.ConstraintViolationException exception,
+            HttpServletRequest request
+    ) {
+        return response(
+                HttpStatus.BAD_REQUEST,
+                "Request validation failed: " + exception.getMessage(),
+                request.getRequestURI()
+        );
+    }
+
+//    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+//    public ResponseEntity<ApiErrorResponse> handleUnsupportedMediaType(
+//            HttpMediaTypeNotSupportedException exception,
+//            HttpServletRequest request
+//    ) {
+//        return response(
+//                HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+//                exception.getMessage(),
+//                request.getRequestURI()
+//        );
+//    }
+
+    @ExceptionHandler(AuthenticationException.class)
+    public ResponseEntity<ApiErrorResponse> handleAuthentication(
+            AuthenticationException exception,
+            HttpServletRequest request
+    ) {
+        return response(
+                HttpStatus.UNAUTHORIZED,
+                "Authentication is required to access this resource.",
+                request.getRequestURI()
+        );
+    }
+
+    @ExceptionHandler({
+            OptimisticLockingFailureException.class,
+            jakarta.persistence.OptimisticLockException.class
+    })
+    public ResponseEntity<ApiErrorResponse> handleOptimisticLocking(
+            RuntimeException exception,
+            HttpServletRequest request
+    ) {
+        log.warn("Optimistic locking conflict at {}: {}", request.getRequestURI(), exception.getMessage());
+        return response(
+                HttpStatus.CONFLICT,
+                "The record was modified by another request. Please reload it and try again.",
                 request.getRequestURI()
         );
     }
@@ -217,17 +327,14 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(NoResourceFoundException.class)
-    public ResponseEntity<Map<String, Object>> handleMissingResource(
+    public ResponseEntity<ApiErrorResponse> handleMissingResource(
             NoResourceFoundException exception
     ) {
-        Map<String, Object> body = Map.of(
-                "timestamp", LocalDateTime.now(),
-                "status", HttpStatus.NOT_FOUND.value(),
-                "error", "Not Found",
-                "message", "The requested resource or endpoint was not found: " + exception.getResourcePath(),
-                "path", exception.getResourcePath()
+        return response(
+                HttpStatus.NOT_FOUND,
+                "The requested resource or endpoint was not found: " + exception.getResourcePath(),
+                exception.getResourcePath()
         );
-        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(body);
     }
 
     @ExceptionHandler(Exception.class)
@@ -253,6 +360,17 @@ public class GlobalExceptionHandler {
         );
     }
 
+    private ResponseEntity<ApiErrorResponse> responseWithCode(
+            HttpStatus status,
+            String message,
+            String code,
+            String path
+    ) {
+        return ResponseEntity.status(status).body(
+                ApiErrorResponse.of(status.value(), status.getReasonPhrase(), message, path, code)
+        );
+    }
+
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ApiErrorResponse> handleDataIntegrityViolationException(
             DataIntegrityViolationException exception,
@@ -271,5 +389,57 @@ public class GlobalExceptionHandler {
                 userMessage,
                 request.getRequestURI()
         );
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ApiErrorResponse> handleHttpRequestMethodNotSupportedException(
+            HttpRequestMethodNotSupportedException ex,
+            HttpServletRequest request
+    ) {
+        String supportedMethods = ex.getSupportedHttpMethods() != null
+                ? ex.getSupportedHttpMethods().toString()
+                : "none";
+
+        String detailMessage = String.format(
+                "HTTP method '%s' is not supported for this endpoint. Supported method(s): %s",
+                ex.getMethod(),
+                supportedMethods
+        );
+
+        ApiErrorResponse errorResponse = new ApiErrorResponse(
+                Instant.now(),
+                HttpStatus.METHOD_NOT_ALLOWED.value(),
+                HttpStatus.METHOD_NOT_ALLOWED.getReasonPhrase(),
+                detailMessage,
+                request.getRequestURI(),
+                null,
+                null
+        );
+
+        return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED).body(errorResponse);
+    }
+
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ApiErrorResponse> handleHttpMediaTypeNotSupportedException(
+            HttpMediaTypeNotSupportedException ex,
+            HttpServletRequest request
+    ) {
+        String detailMessage = String.format(
+                "Content-Type '%s' is not supported. Supported media types are: %s",
+                ex.getContentType(),
+                ex.getSupportedMediaTypes()
+        );
+
+        ApiErrorResponse errorResponse = new ApiErrorResponse(
+                Instant.now(),
+                HttpStatus.UNSUPPORTED_MEDIA_TYPE.value(),
+                HttpStatus.UNSUPPORTED_MEDIA_TYPE.getReasonPhrase(),
+                detailMessage,
+                request.getRequestURI(),
+                null,
+                null
+        );
+
+        return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE).body(errorResponse);
     }
 }

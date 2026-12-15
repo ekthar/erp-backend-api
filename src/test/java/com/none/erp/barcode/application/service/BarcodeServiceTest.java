@@ -36,6 +36,9 @@ class BarcodeServiceTest {
     @Spy
     private ObjectMapper objectMapper = new ObjectMapper();
 
+    @Mock
+    private com.none.erp.shared.infrastructure.cache.ProductLookupCache productLookupCache;
+
     @InjectMocks
     private BarcodeService barcodeService;
 

@@ -167,7 +167,9 @@ class WarehouseServiceTest {
                 active,
                 version,
                 now,
-                now
+                now,
+                1L,
+                null
         );
     }
 }

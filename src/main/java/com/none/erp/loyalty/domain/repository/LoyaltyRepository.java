@@ -16,5 +16,12 @@ public interface LoyaltyRepository {
     Optional<LoyaltyAccount> updateBalance(Long organizationId, Long accountId, BigDecimal pointsDelta,
                                            BigDecimal amountDelta, Long expectedVersion);
     LoyaltyTransaction createTransaction(LoyaltyTransaction transaction);
+
+    /**
+     * Idempotency lookup for loyalty adjustments: the prior transaction created with this key
+     * for the account (whose owner belongs to the organization), or empty when the key is new.
+     */
+    Optional<LoyaltyTransaction> findTransactionByIdempotencyKey(Long organizationId, Long accountId,
+                                                                 String idempotencyKey);
     List<LoyaltyTransaction> findTransactions(Long organizationId, Long customerId, int limit, int offset);
 }

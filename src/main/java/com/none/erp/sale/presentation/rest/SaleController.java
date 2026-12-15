@@ -2,7 +2,6 @@ package com.none.erp.sale.presentation.rest;
 
 import com.none.erp.sale.application.dto.SaleDto;
 import com.none.erp.sale.application.service.SaleService;
-import com.none.erp.sale.application.service.SaleReturnService;
 import com.none.erp.shared.application.dto.PageResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -26,12 +25,11 @@ import java.time.LocalDate;
 @RequestMapping("/api/v1/sales")
 @Tag(name = "Sales", description = "POS sales and sales history")
 public class SaleController {
-    private final SaleService saleService;
-    private final SaleReturnService saleReturnService;
 
-    public SaleController(SaleService saleService, SaleReturnService saleReturnService) {
+    private final SaleService saleService;
+
+    public SaleController(SaleService saleService) {
         this.saleService = saleService;
-        this.saleReturnService = saleReturnService;
     }
 
     @PostMapping
@@ -44,46 +42,54 @@ public class SaleController {
     @PostMapping("/{id}/complete")
     @Operation(summary = "Complete a POS sale and capture payment")
     @PreAuthorize("hasAuthority('sales:complete')")
-    public SaleDto.CompletionResponse complete(@PathVariable Long id,
+    public ResponseEntity<SaleDto.CompletionResponse> complete(@PathVariable Long id,
                                          @Valid @RequestBody SaleDto.CompletionRequest request) {
-        return saleService.complete(id, request);
-    }
-
-    @PostMapping("/{id}/returns")
-    @Operation(summary = "Create an immediate full or partial return for a completed POS sale")
-    @PreAuthorize("hasAuthority('sales:return')")
-    public SaleDto.ReturnResponse createReturn(@PathVariable Long id,
-                                                @Valid @RequestBody SaleDto.CreateReturnRequest request) {
-        return saleReturnService.create(id, request);
+        return ResponseEntity.ok(saleService.complete(id, request));
     }
 
     @PostMapping("/{id}/void")
     @Operation(summary = "Void a POS sale")
     @PreAuthorize("hasAuthority('sales:void')")
-    public SaleDto.SaleResponse voidSale(@PathVariable Long id,
+    public ResponseEntity<SaleDto.SaleResponse> voidSale(@PathVariable Long id,
                                          @Valid @RequestBody SaleDto.VoidRequest request) {
-        return saleService.voidSale(id, request);
+        return ResponseEntity.ok(saleService.voidSale(id, request));
+    }
+
+    @PostMapping("/{id}/recalculate")
+    @Operation(summary = "Recalculate and persist authoritative totals and taxes for a draft sale")
+    @PreAuthorize("hasAuthority('sales:recalculate')")
+    public ResponseEntity<SaleDto.SaleResponse> recalculate(@PathVariable Long id,
+                                            @Valid @RequestBody SaleDto.RecalculateRequest request) {
+        return ResponseEntity.ok(saleService.recalculate(id, request.expectedVersion()));
     }
 
     @GetMapping("/{id}")
     @Operation(summary = "Get a POS sale")
     @PreAuthorize("hasAuthority('sales:read')")
-    public SaleDto.SaleResponse get(@PathVariable Long id) {
-        return saleService.get(id);
+    public ResponseEntity<SaleDto.SaleResponse> get(@PathVariable Long id) {
+        return ResponseEntity.ok(saleService.get(id));
     }
 
     @GetMapping
     @Operation(summary = "Search sales history")
     @PreAuthorize("hasAuthority('sales:access')")
-    public PageResponse<SaleDto.SaleResponse> list(
+    public ResponseEntity<PageResponse<SaleDto.SaleResponse>> list(
             @RequestParam(required = false) String status,
             @RequestParam(required = false) Long storeId,
             @RequestParam(required = false) Long registerId,
             @RequestParam(required = false) Long employeeId,
             @RequestParam(required = false) LocalDate businessDate,
             @RequestParam(required = false) String search,
+            @RequestParam(required = false) @Min(1) Long afterId,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
-        return saleService.list(status, storeId, registerId, employeeId, businessDate, search, page, size);
+        // Keyset (cursor) mode: afterId selects rows with id < afterId ordered by id DESC;
+        // totals are unknown (totalElements = -1). Without afterId the classic page/size
+        // offset path is preserved unchanged.
+        if (afterId != null) {
+            return ResponseEntity.ok(
+                    saleService.list(status, storeId, registerId, employeeId, businessDate, search, afterId, size));
+        }
+        return ResponseEntity.ok(saleService.list(status, storeId, registerId, employeeId, businessDate, search, page, size));
     }
 }

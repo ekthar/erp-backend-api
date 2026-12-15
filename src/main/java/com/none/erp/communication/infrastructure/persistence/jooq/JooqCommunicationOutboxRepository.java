@@ -7,8 +7,8 @@ import com.none.erp.communication.domain.model.CommunicationOutboxMessage;
 import com.none.erp.communication.domain.port.CommunicationOutboxRepository;
 import org.jooq.DSLContext;
 import org.jooq.Record;
+import org.jooq.Record1;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -68,7 +68,6 @@ public class JooqCommunicationOutboxRepository implements CommunicationOutboxRep
     }
 
     @Override
-    @Transactional
     public List<CommunicationOutboxMessage> claimDue(Channel channel, int limit, OffsetDateTime now, OffsetDateTime staleBefore) {
         List<Record> records = dsl.selectFrom(table("communication_outbox"))
                 .where(
@@ -116,19 +115,19 @@ public class JooqCommunicationOutboxRepository implements CommunicationOutboxRep
     }
 
     @Override
-    public void markFailure(Long id,
-                            boolean retryable,
-                            String errorCode,
-                            String errorMessage,
-                            OffsetDateTime nextAttemptAt,
-                            int maxAttempts,
-                            OffsetDateTime updatedAt) {
+    public DeliveryStatus markFailure(Long id,
+                                      boolean retryable,
+                                      String errorCode,
+                                      String errorMessage,
+                                      OffsetDateTime nextAttemptAt,
+                                      int maxAttempts,
+                                      OffsetDateTime updatedAt) {
         var statusExpression = retryable
                 ? when(field("attempt_count", Integer.class).add(1).ge(Math.max(1, maxAttempts)),
                         inline(DeliveryStatus.PERMANENT_FAILURE.name()))
                         .otherwise(inline(DeliveryStatus.RETRYABLE_FAILURE.name()))
                 : inline(DeliveryStatus.PERMANENT_FAILURE.name());
-        dsl.update(table("communication_outbox"))
+        Record1<String> updated = dsl.update(table("communication_outbox"))
                 .set(field("status", String.class), statusExpression)
                 .set(field("attempt_count", Integer.class), field("attempt_count", Integer.class).add(1))
                 .set(field("last_error_code", String.class), errorCode)
@@ -138,7 +137,9 @@ public class JooqCommunicationOutboxRepository implements CommunicationOutboxRep
                 .set(field("updated_at", OffsetDateTime.class), updatedAt)
                 .where(field("id", Long.class).eq(id))
                 .and(field("status", String.class).eq(DeliveryStatus.SENDING.name()))
-                .execute();
+                .returningResult(field("status", String.class))
+                .fetchOne();
+        return updated == null ? null : DeliveryStatus.valueOf(updated.value1());
     }
 
     @Override

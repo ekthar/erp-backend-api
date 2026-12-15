@@ -3,6 +3,8 @@ package com.none.erp.variant.application.service;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.none.erp.shared.infrastructure.audit.AuditLogWriter;
 import com.none.erp.shared.infrastructure.security.CurrentUserContext;
+import com.none.erp.shared.infrastructure.constant.SecurityConstants;
+
 import com.none.erp.variant.application.dto.VariantDto;
 import com.none.erp.variant.domain.exception.VariantExceptions;
 import com.none.erp.variant.domain.model.Variant;
@@ -16,7 +18,9 @@ import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Map;
+
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -97,6 +101,27 @@ class VariantServiceTest {
     }
 
     @Test
+    void superadminCanUpdateVariantFromAnotherOrganization() {
+        CurrentUserContext.set(1L, 42L, List.of(SecurityConstants.ROLE_SUPER_ADMIN), null);
+        OffsetDateTime now = OffsetDateTime.now();
+        Variant existing = new Variant(200L, 99L, 100L, "BLUE-L", "Blue Large",
+                Map.of("size", "Large"), true, 3L, now, now, 7L, null);
+        Variant saved = new Variant(200L, 99L, 100L, "BLUE-L", "Updated variant",
+                Map.of("size", "XL"), true, 4L, now, now, 7L, 1L);
+        when(variantRepository.findById(200L, null)).thenReturn(Optional.of(existing));
+        when(variantRepository.update(any(Variant.class), eq(null), eq(3L), any(String.class)))
+                .thenReturn(Optional.of(saved));
+
+        VariantDto.VariantResponse response = variantService.update(200L,
+                new VariantDto.UpdateVariantRequest("Updated variant", Map.of("size", "XL"), true, 3L));
+
+        assertThat(response.organizationId()).isEqualTo(99L);
+        verify(variantRepository).findById(200L, null);
+        verify(variantRepository).update(any(Variant.class), eq(null), eq(3L), any(String.class));
+        verify(auditLogWriter).write(eq(99L), eq(1L), eq("PRODUCT_VARIANT"), eq(200L), eq("UPDATE"), any(), any());
+    }
+
+    @Test
     void updateVariantPassesExpectedVersionAndReturnsConflictWhenStale() {
         CurrentUserContext.set(7L, 42L);
         when(variantRepository.findById(200L, 42L))
@@ -150,7 +175,9 @@ class VariantServiceTest {
                 true,
                 version,
                 now,
-                now
+                now,
+                1L,
+                null
         );
     }
 }

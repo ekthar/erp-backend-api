@@ -4,6 +4,7 @@ import com.none.erp.organization.domain.model.Organization;
 import com.none.erp.organization.domain.repository.OrganizationRepository;
 import com.none.erp.shared.application.dto.ResponseDto;
 import org.jooq.Condition;
+import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.jooq.impl.DSL;
@@ -29,6 +30,18 @@ public class JooqOrganizationRepository implements OrganizationRepository {
     public Optional<Organization> findById(Long id) {
         return dsl.selectFrom(table("organizations"))
                 .where(field("id", Long.class).eq(id))
+                .fetchOptional()
+                .map(this::mapRecordToOrganization);
+    }
+
+    @Override
+    public Optional<Organization> findByIdAndOrganizationId(Long id, Long organizationId) {
+        Condition condition = field("id", Long.class).eq(id);
+        if (organizationId != null) {
+            condition = condition.and(field("id", Long.class).eq(organizationId));
+        }
+        return dsl.selectFrom(table("organizations"))
+                .where(condition)
                 .fetchOptional()
                 .map(this::mapRecordToOrganization);
     }
@@ -81,6 +94,9 @@ public class JooqOrganizationRepository implements OrganizationRepository {
     @Override
     public Organization save(Organization organization) {
         if (organization.getId() == null) {
+            // V524 enforces created_by NOT NULL on organizations; the actor comes from the
+            // authenticated request context (same convention as the promotion repository).
+            Long actorId = CurrentUserContext.getCurrentUserId().orElse(null);
             Long generatedId = dsl.insertInto(table("organizations"))
                     .set(field("code"), organization.getCode())
                     .set(field("name"), organization.getName())
@@ -90,8 +106,12 @@ public class JooqOrganizationRepository implements OrganizationRepository {
                     .set(field("is_active"), organization.isActive())
                     .set(field("created_at"), organization.getCreatedAt())
                     .set(field("updated_at"), organization.getUpdatedAt())
+                    .set(field("onboarding_completed_at"), organization.getOnboardingCompletedAt())
+                    .set(field("created_by"), actorId)
+                    .set(field("updated_by"), actorId)
                     .returning(field("id", Long.class))
-                    .fetchOne()
+                    .fetchOptional()
+                    .orElseThrow(() -> new IllegalStateException("Organization insert did not return the generated id"))
                     .get("id", Long.class);
 
             return new Organization(
@@ -103,7 +123,8 @@ public class JooqOrganizationRepository implements OrganizationRepository {
                     organization.getTimezone(),
                     organization.isActive(),
                     organization.getCreatedAt(),
-                    organization.getUpdatedAt()
+                    organization.getUpdatedAt(),
+                    organization.getOnboardingCompletedAt()
             );
         } else {
             dsl.update(table("organizations"))
@@ -113,6 +134,7 @@ public class JooqOrganizationRepository implements OrganizationRepository {
                     .set(field("timezone"), organization.getTimezone())
                     .set(field("is_active"), organization.isActive())
                     .set(field("updated_at"), organization.getUpdatedAt())
+                    .set(field("onboarding_completed_at"), organization.getOnboardingCompletedAt())
                     .where(field("id", Long.class).eq(organization.getId()))
                     .execute();
             return organization;
@@ -129,7 +151,8 @@ public class JooqOrganizationRepository implements OrganizationRepository {
                 r.get("timezone", String.class),
                 r.get("is_active", Boolean.class),
                 r.get("created_at", OffsetDateTime.class),
-                r.get("updated_at", OffsetDateTime.class)
+                r.get("updated_at", OffsetDateTime.class),
+                r.get("onboarding_completed_at", OffsetDateTime.class)
         );
     }
 

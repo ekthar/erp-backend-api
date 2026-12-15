@@ -1,10 +1,10 @@
 package com.none.erp.payment.domain.validation;
 
 import com.none.erp.payment.application.dto.PaymentRefundDto;
+import com.none.erp.payment.domain.enums.RefundStatus;
 import com.none.erp.payment.domain.repository.PaymentRepository;
 import com.none.erp.payment.domain.repository.RefundRepository;
 import com.none.erp.payment.domain.repository.SalexRepository;
-import com.none.erp.shared.infrastructure.security.CurrentUserContext;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -25,35 +25,31 @@ public class RefundValidationPolicy {
         this.refundRepository = refundRepository;
     }
 
-    public PaymentRefundDto.RefundCalculationResult validateAndCalculate(PaymentRefundDto.CreateRefundRequest request) {
-        return validateAndCalculate(request, CurrentUserContext.getEffectiveOrganizationId());
-    }
-
     public PaymentRefundDto.RefundCalculationResult validateAndCalculate(
             PaymentRefundDto.CreateRefundRequest request, Long organizationId) {
+        // Serialize check-then-insert for the same payment/sale so two concurrent refund
+        // requests cannot both pass the remaining-refundable cap before either commits.
+        refundRepository.lockRefundCapKey(organizationId, request.paymentId(), request.saleId());
+
         boolean hasPendingRefund = request.paymentId() != null
                 ? refundRepository.existsByPaymentIdAndStatusIn(request.paymentId(), List.of(
-                PaymentRefundDto.RefundStatus.PENDING_AUTHORIZATION.name()), organizationId)
+                RefundStatus.PENDING_AUTHORIZATION.code()), organizationId)
                 : refundRepository.existsBySaleIdAndStatusIn(request.saleId(), List.of(
-                PaymentRefundDto.RefundStatus.PENDING_AUTHORIZATION.name()), organizationId);
+                RefundStatus.PENDING_AUTHORIZATION.code()), organizationId);
         if (hasPendingRefund) {
             throw new IllegalStateException("An active refund request is already being processed for this transaction.");
         }
 
         BigDecimal totalPaymentAmount;
-        BigDecimal totalAlreadyRefunded;
 
         if (request.paymentId() != null) {
             totalPaymentAmount = paymentRepository.findAmountById(request.paymentId(), organizationId)
                     .orElseThrow(() -> new IllegalArgumentException("Payment not found with ID: " + request.paymentId()));
-            totalAlreadyRefunded = refundRepository.findTotalRefundedAmountByPaymentId(request.paymentId(), organizationId)
-                    .orElse(BigDecimal.ZERO);
         } else {
             totalPaymentAmount = salexRepository.findTotalAmountById(request.saleId(), organizationId)
                     .orElseThrow(() -> new IllegalArgumentException("Sale not found with ID: " + request.saleId()));
-            totalAlreadyRefunded = refundRepository.findTotalRefundedAmountBySaleId(request.saleId(), organizationId)
-                    .orElse(BigDecimal.ZERO);
         }
+        BigDecimal totalAlreadyRefunded = totalRefundedAgainst(request.paymentId(), request.saleId(), organizationId);
 
         BigDecimal maxRefundable = totalPaymentAmount.subtract(totalAlreadyRefunded);
 
@@ -69,5 +65,38 @@ public class RefundValidationPolicy {
                 : PaymentRefundDto.RefundType.PARTIAL;
 
         return new PaymentRefundDto.RefundCalculationResult(totalPaymentAmount, totalAlreadyRefunded, maxRefundable, type);
+    }
+
+    /**
+     * Re-validates a refund amount against the remaining-refundable cap without the
+     * pending-refund check, used when an existing PENDING_AUTHORIZATION refund is edited.
+     * Pending refunds do not count toward the cap, so the refund being edited is not
+     * double-counted against its own new amount.
+     */
+    public void validateAmountWithinRemainingCap(Long saleId, Long paymentId, BigDecimal amount, Long organizationId) {
+        BigDecimal totalPaymentAmount;
+        if (paymentId != null) {
+            totalPaymentAmount = paymentRepository.findAmountById(paymentId, organizationId)
+                    .orElseThrow(() -> new IllegalArgumentException("Payment not found with ID: " + paymentId));
+        } else {
+            totalPaymentAmount = salexRepository.findTotalAmountById(saleId, organizationId)
+                    .orElseThrow(() -> new IllegalArgumentException("Sale not found with ID: " + saleId));
+        }
+        BigDecimal maxRefundable = totalPaymentAmount.subtract(totalRefundedAgainst(paymentId, saleId, organizationId));
+
+        if (amount.compareTo(maxRefundable) > 0) {
+            throw new IllegalArgumentException(
+                    String.format("Refund amount (%s) exceeds maximum remaining refundable balance (%s).",
+                            amount, maxRefundable)
+            );
+        }
+    }
+
+    private BigDecimal totalRefundedAgainst(Long paymentId, Long saleId, Long organizationId) {
+        return paymentId != null
+                ? refundRepository.findTotalRefundedAmountByPaymentId(paymentId, organizationId)
+                        .orElse(BigDecimal.ZERO)
+                : refundRepository.findTotalRefundedAmountBySaleId(saleId, organizationId)
+                        .orElse(BigDecimal.ZERO);
     }
 }

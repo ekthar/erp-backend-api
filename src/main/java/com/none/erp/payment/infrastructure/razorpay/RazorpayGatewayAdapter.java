@@ -13,6 +13,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
+import com.none.erp.shared.domain.type.CurrencyCode;
 
 @Component
 @ConditionalOnProperty(prefix = "payments.razorpay", name = "enabled", havingValue = "true")
@@ -78,7 +79,7 @@ public class RazorpayGatewayAdapter implements RazorpayGatewayPort {
 
     @Override
     public RefundResult createRefund(String paymentId, BigDecimal amount, String receipt) {
-        long amountInMinorUnits = toMinorUnits(amount, "INR");
+        long amountInMinorUnits = toMinorUnits(amount, CurrencyCode.INR.code());
         JSONObject request = new JSONObject()
                 .put("amount", amountInMinorUnits)
                 .put("receipt", receipt);
@@ -94,7 +95,7 @@ public class RazorpayGatewayAdapter implements RazorpayGatewayPort {
         if (amount == null || amount.signum() <= 0) {
             throw new IllegalArgumentException("Razorpay amount must be positive");
         }
-        if (!"INR".equalsIgnoreCase(currency)) {
+        if (!CurrencyCode.INR.code().equalsIgnoreCase(currency)) {
             throw new IllegalArgumentException("Razorpay integration currently supports INR only");
         }
         try {

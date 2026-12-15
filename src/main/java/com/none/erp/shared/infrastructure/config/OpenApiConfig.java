@@ -18,12 +18,12 @@ public class OpenApiConfig {
 
         return new OpenAPI()
                 .info(new Info()
-                        .title("RULEDBOOK ERP Engine API")
+                        .title("N-ONE ERP Engine API")
                         .version("v1.0.0")
-                        .description("REST API documentation for Ruledbook Enterprise Resource Planning System")
+                        .description("REST API documentation for N-ONE Enterprise Resource Planning System")
                         .contact(new Contact()
                                 .name("API Support")
-                                .email("support@ruledbook.com")))
+                                .email("support@example.com")))
                 .addSecurityItem(new SecurityRequirement().addList(securitySchemeName))
                 .components(new Components()
                         .addSecuritySchemes(securitySchemeName,

@@ -1,6 +1,7 @@
 package com.none.erp.tax.application.service;
 
 import com.none.erp.tax.application.dto.TaxDto;
+import com.none.erp.tax.domain.model.GstStateCodes;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -12,8 +13,7 @@ import java.util.List;
 @Service
 public class TaxService {
 
-    private static final BigDecimal ONE_HUNDRED = new BigDecimal("100");
-    private static final BigDecimal TWO_HUNDRED = new BigDecimal("200");
+    private final GstCalculator gstCalculator = new GstCalculator();
 
     @Transactional(readOnly = true)
     public TaxDto.CalculateResponse calculate(TaxDto.CalculateRequest request) {
@@ -25,48 +25,37 @@ public class TaxService {
         BigDecimal sgst = zero();
         BigDecimal igst = zero();
         BigDecimal cess = zero();
-        boolean intraState = request.registrationState().trim()
-                .equalsIgnoreCase(request.placeOfSupplyState().trim());
+        String registrationState = canonicalState(request.registrationState());
+        String placeOfSupplyState = canonicalState(request.placeOfSupplyState());
+        boolean intraState = registrationState.equalsIgnoreCase(placeOfSupplyState);
 
         for (TaxDto.Line line : request.lines()) {
-            BigDecimal gstRate = line.gstRate().setScale(4, RoundingMode.UNNECESSARY);
-            BigDecimal cessRate = line.cessRate() == null
-                    ? zero()
-                    : line.cessRate().setScale(4, RoundingMode.UNNECESSARY);
-            BigDecimal lineTaxableAmount = taxableAmount(line, request.taxInclusive(), gstRate, cessRate);
-
-            BigDecimal lineCgst = intraState
-                    ? money(lineTaxableAmount.multiply(gstRate)
-                    .divide(TWO_HUNDRED, 8, RoundingMode.HALF_UP))
-                    : zero();
-            BigDecimal lineSgst = intraState ? lineCgst : zero();
-            BigDecimal lineIgst = intraState
-                    ? zero()
-                    : money(lineTaxableAmount.multiply(gstRate)
-                    .divide(ONE_HUNDRED, 8, RoundingMode.HALF_UP));
-            BigDecimal lineCess = money(lineTaxableAmount.multiply(cessRate)
-                    .divide(ONE_HUNDRED, 8, RoundingMode.HALF_UP));
-            BigDecimal halfRate = gstRate.divide(BigDecimal.valueOf(2), 4, RoundingMode.HALF_UP);
+            GstCalculator.LineTax lineTax = gstCalculator.calculateLine(
+                    line.taxableAmount(),
+                    line.gstRate(),
+                    line.cessRate(),
+                    intraState,
+                    request.taxInclusive());
 
             lineResults.add(new TaxDto.LineResult(
                     line.productId(),
                     line.hsnSac(),
                     line.categoryCode(),
-                    money(lineTaxableAmount),
-                    intraState ? halfRate : zero(),
-                    lineCgst,
-                    intraState ? halfRate : zero(),
-                    lineSgst,
-                    intraState ? zero() : gstRate,
-                    lineIgst,
-                    cessRate,
-                    lineCess));
+                    lineTax.taxableAmount(),
+                    lineTax.cgstRate(),
+                    lineTax.cgst(),
+                    lineTax.sgstRate(),
+                    lineTax.sgst(),
+                    lineTax.igstRate(),
+                    lineTax.igst(),
+                    lineTax.cessRate(),
+                    lineTax.cess()));
 
-            taxableAmount = taxableAmount.add(lineTaxableAmount);
-            cgst = cgst.add(lineCgst);
-            sgst = sgst.add(lineSgst);
-            igst = igst.add(lineIgst);
-            cess = cess.add(lineCess);
+            taxableAmount = taxableAmount.add(lineTax.taxableAmount());
+            cgst = cgst.add(lineTax.cgst());
+            sgst = sgst.add(lineTax.sgst());
+            igst = igst.add(lineTax.igst());
+            cess = cess.add(lineTax.cess());
         }
 
         BigDecimal totalTax = cgst.add(sgst).add(igst).add(cess);
@@ -84,20 +73,15 @@ public class TaxService {
         if (request.registrationState().isBlank() || request.placeOfSupplyState().isBlank()) {
             throw new IllegalArgumentException("Registration and place-of-supply states are required");
         }
+        // Raw client input: reject anything that is not a canonical GST state code before the
+        // intra/inter-state comparison, so a non-canonical spelling of the same state cannot
+        // silently flip CGST+SGST into IGST.
+        canonicalState(request.registrationState());
+        canonicalState(request.placeOfSupplyState());
     }
 
-    private BigDecimal taxableAmount(
-            TaxDto.Line line,
-            boolean taxInclusive,
-            BigDecimal gstRate,
-            BigDecimal cessRate) {
-        if (!taxInclusive) {
-            return line.taxableAmount();
-        }
-        BigDecimal gstFraction = gstRate.divide(ONE_HUNDRED, 8, RoundingMode.HALF_UP);
-        BigDecimal cessFraction = cessRate.divide(ONE_HUNDRED, 8, RoundingMode.HALF_UP);
-        return line.taxableAmount()
-                .divide(BigDecimal.ONE.add(gstFraction).add(cessFraction), 2, RoundingMode.HALF_UP);
+    private String canonicalState(String stateCode) {
+        return GstStateCodes.canonical(stateCode);
     }
 
     private BigDecimal money(BigDecimal value) {
@@ -105,6 +89,6 @@ public class TaxService {
     }
 
     private BigDecimal zero() {
-        return BigDecimal.ZERO.setScale(2);
+        return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
     }
 }
